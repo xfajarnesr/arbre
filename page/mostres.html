@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbre · tres direccions visuals</title>
+<style>
+/*FONTS*/
+:root { --ink:#24262b; --muted:#5d6270; --rule:#d9dbe0; }
+* { box-sizing: border-box; }
+body { margin:0; font-family:'Plex Cond', system-ui, sans-serif; color:var(--ink); background:#f7f7f5; }
+header { max-width:68rem; margin:0 auto; padding:2.2rem 1.25rem 1rem; }
+h1 { font-family:'Spectral', serif; font-weight:500; font-size:2rem; line-height:1.15; margin:0 0 .6rem; }
+header p { max-width:44rem; margin:.4rem 0; line-height:1.5; color:var(--muted); }
+section.dir { margin:2.2rem 0 3rem; }
+.dir .intro { max-width:68rem; margin:0 auto; padding:0 1.25rem; display:grid; grid-template-columns: minmax(0,1fr) auto; gap:1rem; align-items:end; }
+.dir h2 { font-size:1.45rem; margin:0 0 .3rem; font-weight:600; }
+.dir .intro p { margin:.2rem 0; color:var(--muted); line-height:1.45; max-width:46rem; }
+.tokens { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:.55rem; }
+.tok { width:1.35rem; height:1.35rem; border-radius:3px; border:1px solid rgba(0,0,0,.12); }
+.seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; overflow:hidden; background:#fff; }
+.seg button { font:inherit; font-size:.95rem; border:0; background:none; padding:.55rem .9rem; cursor:pointer; color:var(--muted); min-height:44px; }
+.seg button[aria-pressed=true] { background:var(--ink); color:#fff; }
+.seg button:focus-visible { outline:2px solid #3b6fd8; outline-offset:-2px; }
+.stage { margin:.9rem 0 0; overflow-x:auto; -webkit-overflow-scrolling:touch; display:flex; }
+.stage svg.gut { position:sticky; left:0; z-index:1; flex:none; box-shadow: 6px 0 10px -8px rgba(0,0,0,.35); }
+.stage svg.body { flex:none; }
+.stage svg { display:block; }
+.far { overflow-x:auto; margin-top:.4rem; }
+.far svg { display:block; }
+.caption { max-width:68rem; margin:.4rem auto 0; padding:0 1.25rem; font-size:.9rem; color:var(--muted); }
+footer { max-width:68rem; margin:0 auto 4rem; padding:0 1.25rem; color:var(--muted); line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tres maneres de dibuixar el mateix arbre</h1>
+  <p>El tros de sota és el mateix a les tres: dues famílies de la branca materna, dels besavis de l'arrel fins a la seva generació, amb la disposició D (separacions de D2) i fitxes de 120 × 56. Les posicions i les línies no canvien; només canvia com es pinten.</p>
+  <p>Fitxa: nom, dos cognoms, anys i lloc. Els homes tenen cantonades rectes i les dones, arrodonides. El color és el llinatge: una de les vuit línies dels besavis, agrupades en parelles de to per a cada avi o àvia. Cada mostra es pot veure de prop (fitxa) o a mitja distància (només noms); a sota hi ha l'arbre sencer vist de lluny (blocs), que es desplaça cap als costats.</p>
+</header>
+<main id="dirs"></main>
+<footer>Digues quina prefereixes, o què agafaries de cadascuna (per exemple, les bandes d'una i les línies d'una altra). Amb la triada es fa el visor complet.</footer>
+<script>
+const DATA = /*DATA*/null;
+const { md, fragment } = DATA;
+const CW = md.card.w, CH = md.card.h, AF = md.altFila;
+const NS = 'http://www.w3.org/2000/svg';
+const byId = new Map(md.persones.map(p => [p.id, p]));
+const band = g => md.bands.find(b => b.g === g);
+const GEN_NOM = { 1:'Fills', 0:'Arrel i cosins', '-1':'Pares', '-2':'Avis', '-3':'Besavis', '-4':'Rebesavis', '-5':'Cinquena generació', '-6':'Sisena generació', '-7':'Setena generació', '-8':'Vuitena generació', '-9':'Novena generació' };
+const anys = b => b ? `${b.est ? 'cap a ' : ''}${b.de}–${b.fins}` : '';
+
+// ---- Direccions ------------------------------------------------------------------------------
+const DIRS = [
+  {
+    id:'topo', nom:'Topogràfic',
+    text:"Les generacions com a cotes d'un mapa: com més antiga, més «alta» i més torrada la banda, com les tintes hipsomètriques. Noms en una sans condensada, anys i llocs en cursiva serif, com els topònims. El sexe és el símbol clàssic de genealogia (quadrat o cercle) pintat amb el color del llinatge.",
+    bg:'#FAFAF7', ink:'#3A2F26',
+    pal:['#B07A12','#D8A73A','#A8322D','#D9685A','#2C5F8A','#6C9CC4','#2F6B3F','#6FA36B'],
+    bandFill: g => ({1:'#E3ECD9',0:'#EAF0DC','-1':'#F1F1DA','-2':'#F3EBCF','-3':'#F0E2C4','-4':'#EAD6B6','-5':'#E3CAA8','-6':'#DBBE9B','-7':'#D2B18F','-8':'#C9A585','-9':'#C09A7C'})[g],
+    bandRule:{ stroke:'#A88E70', w:.7, dash:'2 3' },
+    line:{ stroke:'#5C4B3B', w:1.15, r:2 },
+    fName:"600 12.5px 'Plex Cond'", fSur:"400 11px 'Plex Cond'", fMeta:"italic 400 10px 'Spectral'",
+    labelName:"600 15px 'Plex Cond'", labelYears:"italic 400 22px 'Spectral'", farLabel:"600 120px 'Plex Cond'",
+    card(g, p, c, d) {
+      const r = rect(g, -CW/2, -CH/2, CW, CH, 2, { fill:'#FFFEFB', stroke:'#8C7B68', 'stroke-width':.8 });
+      sexMark(g, p, -CW/2+9, -CH/2+11, 4.2, c);
+      text(g, p.n || '?', -CW/2+17, -CH/2+15, d.fName, '#2a221b', CW-22);
+      text(g, sur(p), -CW/2+6, -CH/2+30, d.fSur, '#3A2F26', CW-12);
+      text(g, meta(p), -CW/2+6, -CH/2+46, d.fMeta, '#6b5a48', CW-12);
+    },
+    nameCard(g, p, c, d) {
+      sexMark(g, p, -CW/2+6, 0, 5, c);
+      text(g, p.n || '?', -CW/2+15, -3, "600 17px 'Plex Cond'", '#2a221b', CW-14);
+      text(g, p.c1, -CW/2+15, 14, "400 14px 'Plex Cond'", '#5d4c3b', CW-14);
+    },
+  },
+  {
+    id:'senyal', nom:'Senyalística',
+    text:"Com la senyalització d'una xarxa de transport: fons blanc, colors plens i cada línia de filiació pintada amb el llinatge del fill, de manera que una família es llegeix com un recorregut. La fitxa és una placa amb capçalera de color. Tipografia Overpass, derivada de la lletra de les senyals de carretera.",
+    bg:'#FFFFFF', ink:'#222222',
+    pal:['#E09B12','#F0C443','#D7263D','#F07A8A','#1B6AC9','#5FA2EE','#178F51','#6FC48A'],
+    bandFill: g => (g % 2 === 0 ? '#FFFFFF' : '#F1F2F4'),
+    bandRule:null,
+    line:{ stroke:'#222', w:2.2, r:8, byLineage:true },
+    fName:"700 12px 'Overpass'", fSur:"400 11px 'Overpass'", fMeta:"300 10px 'Overpass'",
+    labelName:"700 14px 'Overpass'", labelYears:"300 25px 'Overpass'", farLabel:"700 120px 'Overpass'",
+    card(g, p, c, d) {
+      const rx = p.s === 'F' ? 10 : 0;
+      el(g, 'path', { d: topRounded(-CW/2, -CH/2, CW, 19, rx), fill:c });
+      el(g, 'path', { d: botRounded(-CW/2, -CH/2+19, CW, CH-19, rx), fill:'#fff' });
+      rect(g, -CW/2, -CH/2, CW, CH, rx, { fill:'none', stroke:c, 'stroke-width':1.6 });
+      text(g, p.n || '?', -CW/2+7, -CH/2+14, d.fName, textOn(c), CW-14);
+      text(g, sur(p), -CW/2+7, -CH/2+33, d.fSur, '#222', CW-14);
+      text(g, meta(p), -CW/2+7, -CH/2+48, d.fMeta, '#444', CW-14);
+    },
+    nameCard(g, p, c, d) {
+      const rx = p.s === 'F' ? 18 : 0;
+      rect(g, -CW/2, -18, CW, 36, rx, { fill:c });
+      text(g, p.n || '?', 0, -2, "700 15px 'Overpass'", textOn(c), CW-12, 'middle');
+      text(g, p.c1, 0, 13, "400 12px 'Overpass'", textOn(c), CW-12, 'middle');
+    },
+  },
+  {
+    id:'cian', nom:'Cianotip',
+    text:"El blau dels plànols i de les primeres fotografies del segle XIX: fons de cianotip amb una retícula fina, línies blanques de traç tècnic i el llinatge com un traç de tinta pàl·lida al costat del nom. És la més tranquil·la de llegir de nit i la que fa destacar més el mode focus.",
+    bg:'#1D4870', ink:'#F2F7FB', grid:true,
+    pal:['#F4D58D','#E9DFB5','#F29E8E','#F7C9BF','#8ECDF2','#C6E6F8','#A3DDB3','#D2EFD9'],
+    bandFill: g => (g % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0)'),
+    bandRule:{ stroke:'rgba(255,255,255,.28)', w:.8, dash:'6 4' },
+    line:{ stroke:'#E6F0F8', w:1.1, r:5, op:.8 },
+    fName:"600 12.5px 'Barlow SC'", fSur:"400 11px 'Barlow SC'", fMeta:"italic 400 10px 'Barlow'",
+    labelName:"600 15px 'Barlow SC'", labelYears:"300 26px 'Barlow'", farLabel:"600 120px 'Barlow SC'",
+    card(g, p, c, d) {
+      const rx = p.s === 'F' ? 12 : 0;
+      rect(g, -CW/2, -CH/2, CW, CH, rx, { fill:'#1D4870', stroke:'#F2F7FB', 'stroke-width':1 });
+      el(g, 'rect', { x:-CW/2+5, y:-CH/2+7, width:3, height:CH-14, rx:1.5, fill:c });
+      text(g, p.n || '?', -CW/2+13, -CH/2+16, d.fName, '#FFFFFF', CW-18);
+      text(g, sur(p), -CW/2+13, -CH/2+32, d.fSur, '#E3EDF6', CW-18);
+      text(g, meta(p), -CW/2+13, -CH/2+47, d.fMeta, '#BFD4E6', CW-18);
+    },
+    nameCard(g, p, c, d) {
+      el(g, 'rect', { x:-CW/2+4, y:-16, width:3, height:32, rx:1.5, fill:c });
+      text(g, p.n || '?', -CW/2+13, -2, "600 17px 'Barlow SC'", '#FFFFFF', CW-16);
+      text(g, p.c1, -CW/2+13, 14, "400 13px 'Barlow SC'", '#CFE0EE', CW-16);
+    },
+  },
+];
+
+// ---- Utilitats -------------------------------------------------------------------------------
+function el(parent, tag, attrs = {}) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.appendChild(e);
+  return e;
+}
+function rect(g, x, y, w, h, rx, a) { return el(g, 'rect', { x, y, width:w, height:h, rx, ...a }); }
+const cv = document.createElement('canvas').getContext('2d');
+function measure(s, font) { cv.font = font; return cv.measureText(s).width; }
+function fit(s, font, max) {
+  if (measure(s, font) <= max) return s;
+  while (s.length > 1 && measure(s + '…', font) > max) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
+}
+function text(g, s, x, y, font, fill, max, anchor = 'start') {
+  const m = font.match(/^(italic )?(\d+) ([\d.]+)px '(.+)'$/);
+  const t = el(g, 'text', { x, y, fill, 'font-family':m[4], 'font-weight':m[2], 'font-size':m[3], 'text-anchor':anchor });
+  if (m[1]) t.setAttribute('font-style', 'italic');
+  t.textContent = max ? fit(s, font, max) : s;
+  return t;
+}
+const sur = p => [p.c1, p.c2].filter(Boolean).join(' ') || '—';
+function meta(p) {
+  const a = p.a ? (p.b ? `${p.a}–${p.b}` : (p.d ? `${p.a}–†` : `${p.a}`)) : (p.b ? `†${p.b}` : (p.d ? '†' : ''));
+  return [a, p.l].filter(Boolean).join(', ');
+}
+function sexMark(g, p, x, y, r, c) {
+  if (p.s === 'F') el(g, 'circle', { cx:x, cy:y, r, fill:c });
+  else el(g, 'rect', { x:x-r, y:y-r, width:2*r, height:2*r, fill:c });
+}
+function topRounded(x, y, w, h, r) { return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`; }
+function botRounded(x, y, w, h, r) { return `M${x},${y}H${x+w}V${y+h-r}Q${x+w},${y+h} ${x+w-r},${y+h}H${x+r}Q${x},${y+h} ${x},${y+h-r}Z`; }
+function textOn(hex) {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299*r + 0.587*g + 0.114*b) > 165 ? '#222' : '#fff';
+}
+function roundPath(pts, r) {
+  const P = []; for (let i = 0; i < pts.length; i += 2) P.push([pts[i], pts[i+1]]);
+  if (!r || P.length < 3) return 'M' + P.map(q => q.join(',')).join('L');
+  let d = `M${P[0][0]},${P[0][1]}`;
+  for (let i = 1; i < P.length - 1; i++) {
+    const [ax, ay] = P[i-1], [bx, by] = P[i], [cx, cy] = P[i+1];
+    const l1 = Math.hypot(bx-ax, by-ay), l2 = Math.hypot(cx-bx, cy-by);
+    const k = Math.min(r, l1/2, l2/2);
+    const p1 = [bx - (bx-ax)/l1*k, by - (by-ay)/l1*k], p2 = [bx + (cx-bx)/l2*k, by + (cy-by)/l2*k];
+    d += `L${p1[0]},${p1[1]}Q${bx},${by} ${p2[0]},${p2[1]}`;
+  }
+  const L = P[P.length-1]; return d + `L${L[0]},${L[1]}`;
+}
+
+// ---- Dibuix ----------------------------------------------------------------------------------
+const GUT = 190;
+function drawDetail(gut, svg, d, mode) {
+  svg.innerHTML = ''; gut.innerHTML = '';
+  const b0 = band(fragment.g0), b1 = band(fragment.g1);
+  const vx = fragment.x0 - 20, vy = b0.y0, vw = fragment.x1 - fragment.x0 + 40, vh = b1.y1 - b0.y0;
+  svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+  svg.setAttribute('width', vw); svg.setAttribute('height', vh);
+  gut.setAttribute('viewBox', `0 ${vy} ${GUT} ${vh}`);
+  gut.setAttribute('width', GUT); gut.setAttribute('height', vh);
+  svg.style.background = d.bg; gut.style.background = d.bg;
+  if (d.grid) for (const [S, x0, w] of [[svg, vx, vw], [gut, 0, GUT]]) {
+    const gr = el(S, 'g', { stroke:'rgba(255,255,255,.07)', 'stroke-width':.6 });
+    for (let x = Math.ceil(x0/30)*30; x < x0+w; x += 30) el(gr, 'line', { x1:x, x2:x, y1:vy, y2:vy+vh });
+    for (let y = Math.ceil(vy/30)*30; y < vy+vh; y += 30) el(gr, 'line', { y1:y, y2:y, x1:x0, x2:x0+w });
+  }
+  const ink = d.id === 'cian' ? '#F2F7FB' : d.ink;
+  for (const b of md.bands) {
+    if (b.g < fragment.g0 || b.g > fragment.g1) continue;
+    for (const [S, x0, w] of [[svg, vx, vw], [gut, 0, GUT]]) {
+      el(S, 'rect', { x:x0, y:b.y0, width:w, height:b.y1-b.y0, fill:d.bandFill(b.g) });
+      if (d.bandRule && b.g > fragment.g0) el(S, 'line', { x1:x0, x2:x0+w, y1:b.y0, y2:b.y0, stroke:d.bandRule.stroke, 'stroke-width':d.bandRule.w, 'stroke-dasharray':d.bandRule.dash });
+    }
+    text(gut, GEN_NOM[b.g], 16, (b.y0+b.y1)/2 - 8, d.labelName, ink, GUT - 24);
+    text(gut, anys(b), 16, (b.y0+b.y1)/2 + 20, d.labelYears, ink, GUT - 20).setAttribute('opacity', .75);
+  }
+  const lines = el(svg, 'g', { fill:'none', 'stroke-linejoin':'round', 'stroke-linecap':'round' });
+  const inBox = l => { for (let i = 0; i < l.pts.length; i += 2) if (l.pts[i] > fragment.x0 - 400 && l.pts[i] < fragment.x1 + 400) return true; return false; };
+  for (const l of md.links) {
+    if (!inBox(l)) continue;
+    const p = byId.get(l.p);
+    let stroke = d.line.stroke;
+    if (d.line.byLineage && l.t === 'f' && p) stroke = d.pal[p.ll];
+    el(lines, 'path', { d: roundPath(l.pts, d.line.r), stroke, 'stroke-width':d.line.w, opacity:d.line.op ?? 1 });
+  }
+  const cards = el(svg, 'g');
+  for (const p of md.persones) {
+    if (p.g < fragment.g0 || p.g > fragment.g1 || p.x - CW/2 < fragment.x0 - 12 || p.x + CW/2 > fragment.x1 + 12) continue;
+    const g = el(cards, 'g', { transform:`translate(${p.x},${p.y})` });
+    (mode === 'noms' ? d.nameCard : d.card).call(d, g, p, d.pal[p.ll], d);
+  }
+}
+
+/** Trams de cada bloc per fila: fitxes del mateix bloc a menys d'una fitxa de distància es fonen. */
+function runs(bl) {
+  const out = [];
+  const perG = new Map();
+  for (const id of bl.membres) { const p = byId.get(id); perG.set(p.g, [...(perG.get(p.g) ?? []), p.x]); }
+  for (const [g, xs] of perG) {
+    xs.sort((a, b) => a - b);
+    let s0 = xs[0], s1 = xs[0];
+    for (const x of xs.slice(1)) { if (x - s1 <= CW + 30) s1 = x; else { out.push([g, s0, s1]); s0 = s1 = x; } }
+    out.push([g, s0, s1]);
+  }
+  return out;
+}
+function drawFar(svg, d) {
+  svg.innerHTML = '';
+  const B = md.bounds, s = 0.15;
+  const vw = B.x1 - B.x0, vh = B.y1 - B.y0;
+  svg.setAttribute('viewBox', `${B.x0} ${B.y0} ${vw} ${vh}`);
+  svg.setAttribute('width', Math.round(vw*s)); svg.setAttribute('height', Math.round(vh*s));
+  svg.style.background = d.bg;
+  for (const b of md.bands) el(svg, 'rect', { x:B.x0, y:b.y0, width:vw, height:b.y1-b.y0, fill:d.bandFill(b.g) });
+  const lines = el(svg, 'g', { fill:'none', stroke: d.id === 'cian' ? 'rgba(230,240,248,.5)' : 'rgba(60,50,40,.4)', 'stroke-width':7 });
+  for (const l of md.links) el(lines, 'path', { d: roundPath(l.pts, 0) });
+  const labels = [];
+  for (const bl of md.blocs) {
+    const c = d.pal[bl.ll];
+    let best = null;
+    for (const [g, x0, x1] of runs(bl)) {
+      const b = band(g), yc = (b.y0+b.y1)/2;
+      rect(svg, x0 - CW/2 - 6, yc - CH/2 - 14, x1 - x0 + CW + 12, CH + 28, 42, { fill:c });
+      if (!best || x1 - x0 > best[2] - best[1]) best = [g, x0, x1];
+    }
+    if (bl.membres.length >= 5) labels.push({ nom: bl.nom, x: (best[1]+best[2])/2, y: (band(best[0]).y0 + band(best[0]).y1)/2 + 40, n: bl.membres.length });
+  }
+  labels.sort((a, b) => b.n - a.n);
+  const placed = [];
+  for (const L of labels) {
+    const w = measure(L.nom, d.farLabel) + 40;
+    const box = [L.x - w/2, L.y - 110, L.x + w/2, L.y + 10];
+    if (placed.some(q => !(box[2] < q[0] || box[0] > q[2] || box[3] < q[1] || box[1] > q[3]))) continue;
+    placed.push(box);
+    const lab = text(svg, L.nom, L.x, L.y, d.farLabel, d.id === 'cian' ? '#FFFFFF' : d.ink, 0, 'middle');
+    lab.setAttribute('paint-order', 'stroke'); lab.setAttribute('stroke', d.bg); lab.setAttribute('stroke-width', 26); lab.setAttribute('stroke-linejoin', 'round');
+  }
+  const b0 = band(fragment.g0), b1 = band(fragment.g1);
+  rect(svg, fragment.x0, b0.y0, fragment.x1 - fragment.x0, b1.y1 - b0.y0, 0, { fill:'none', stroke: d.id === 'cian' ? '#fff' : '#000', 'stroke-width':14, 'stroke-dasharray':'40 24' });
+  return s;
+}
+
+document.fonts.ready.then(() => {
+  const main = document.getElementById('dirs');
+  DIRS.forEach((d, i) => {
+    const sec = main.appendChild(document.createElement('section')); sec.className = 'dir';
+    sec.innerHTML = `<div class="intro"><div><h2>${String.fromCharCode(65+i)}. ${d.nom}</h2><p>${d.text}</p><div class="tokens">${[d.bg, ...d.pal].map(c => `<span class="tok" style="background:${c}" title="${c}"></span>`).join('')}</div></div>
+      <div class="seg" role="group" aria-label="Distància"><button aria-pressed="true" data-m="fitxa">De prop</button><button aria-pressed="false" data-m="noms">Mitja distància</button></div></div>
+      <div class="stage"></div><p class="caption">L'arbre sencer, de lluny: cada bloc pintat amb el seu llinatge i el cognom principal. El requadre és el tros de dalt.</p><div class="far"></div>`;
+    const gut = document.createElementNS(NS, 'svg'); gut.setAttribute('class', 'gut'); sec.querySelector('.stage').appendChild(gut);
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'body'); sec.querySelector('.stage').appendChild(svg);
+    const far = document.createElementNS(NS, 'svg'); sec.querySelector('.far').appendChild(far);
+    drawDetail(gut, svg, d, 'fitxa');
+    const s = drawFar(far, d);
+    const farDiv = sec.querySelector('.far');
+    farDiv.scrollLeft = (fragment.x0 - md.bounds.x0) * s - 200;
+    sec.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+      sec.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+      drawDetail(gut, svg, d, b.dataset.m);
+    }));
+  });
+});
+</script>
+</body>
+</html>

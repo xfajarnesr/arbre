@@ -1,0 +1,147 @@
+// Tema «Senyalística» (sessió 0.5): plaques amb capçalera del color del llinatge, línies de filiació
+// pintades pel llinatge del fill i bandes de generació en degradat lila (més fosc com més antiga).
+// Tot genera cadenes SVG perquè el mateix codi serveixi al visor (navegador) i al pòster (Node).
+import type { MapData, VBand, VPerson } from './mapData';
+
+/** Mesura l'amplada d'un text (px) amb una font CSS curta: "700 12px Overpass". */
+export type Measure = (text: string, font: string) => number;
+
+export const FONT = 'Overpass';
+export const INK = '#222222';
+export const INK_SOFT = '#4a4a4a';
+/** Un color per llinatge (vegeu MapData.llinatges): parelles de to per a cada avi o àvia. */
+export const PALETTE = ['#E09B12', '#F0C443', '#D7263D', '#F07A8A', '#1B6AC9', '#5FA2EE', '#178F51', '#6FC48A'];
+export const BAND_YOUNG = '#FBFAFE';
+export const BAND_OLD = '#CEC5E2';
+export const BAND_INK = '#2E2744';
+/** Rampa del mode focus (distància 0, 1, 2, 3…). */
+export const FOCUS = ['#111111', '#5B2BB5', '#8E6AD8', '#B9A6EA', '#D6CCF2'];
+
+export const GEN_NOM: Record<number, string> = {
+  2: 'Néts', 1: 'Fills', 0: "L'arrel i cosins", [-1]: 'Pares', [-2]: 'Avis', [-3]: 'Besavis', [-4]: 'Rebesavis',
+  [-5]: 'Cinquena generació', [-6]: 'Sisena generació', [-7]: 'Setena generació', [-8]: 'Vuitena generació', [-9]: 'Novena generació',
+};
+export const genNom = (g: number) => GEN_NOM[g] ?? `Generació ${g}`;
+export const anysBanda = (b?: VBand) => (b && b.de !== undefined ? `${b.est ? 'cap a ' : ''}${b.de}–${b.fins}` : '');
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+function hex(c: string) {
+  const n = parseInt(c.slice(1), 16);
+  return [n >> 16, (n >> 8) & 255, n & 255];
+}
+export function mix(a: string, b: string, t: number) {
+  const A = hex(a), B = hex(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+export function textOn(c: string) {
+  const [r, g, b] = hex(c);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 165 ? INK : '#ffffff';
+}
+export function bandColor(md: MapData, g: number) {
+  const gs = md.bands.map((b) => b.g);
+  const lo = Math.min(...gs), hi = Math.max(...gs);
+  return mix(BAND_YOUNG, BAND_OLD, hi === lo ? 0 : (hi - g) / (hi - lo));
+}
+
+export const sur = (p: VPerson) => [p.c1, p.c2].filter(Boolean).join(' ') || '—';
+export const nomComplet = (p: VPerson) => [p.n || '?', p.c1, p.c2].filter(Boolean).join(' ');
+export function anysPersona(p: VPerson) {
+  if (p.a) return p.b ? `${p.a}–${p.b}` : p.d ? `${p.a}–†` : `${p.a}`;
+  return p.b ? `†${p.b}` : p.d ? '†' : '';
+}
+export const meta = (p: VPerson) => [anysPersona(p), p.l].filter(Boolean).join(', ');
+
+export function fit(m: Measure, s: string, font: string, max: number) {
+  if (m(s, font) <= max) return s;
+  while (s.length > 1 && m(s + '…', font) > max) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
+}
+const txt = (x: number, y: number, size: number, weight: number, fill: string, s: string, anchor = 'start') =>
+  `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" font-weight="${weight}" fill="${fill}"${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''}>${esc(s)}</text>`;
+
+export function roundPath(pts: number[], r: number) {
+  const P: [number, number][] = [];
+  for (let i = 0; i < pts.length; i += 2) P.push([pts[i], pts[i + 1]]);
+  if (!r || P.length < 3) return 'M' + P.map((q) => q.join(',')).join('L');
+  let d = `M${P[0][0]},${P[0][1]}`;
+  for (let i = 1; i < P.length - 1; i++) {
+    const [ax, ay] = P[i - 1], [bx, by] = P[i], [cx, cy] = P[i + 1];
+    const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by);
+    if (!l1 || !l2) continue;
+    const k = Math.min(r, l1 / 2, l2 / 2);
+    const r2 = (v: number) => Math.round(v * 10) / 10;
+    d += `L${r2(bx - ((bx - ax) / l1) * k)},${r2(by - ((by - ay) / l1) * k)}Q${bx},${by} ${r2(bx + ((cx - bx) / l2) * k)},${r2(by + ((cy - by) / l2) * k)}`;
+  }
+  const L = P[P.length - 1];
+  return d + `L${L[0]},${L[1]}`;
+}
+
+const topRounded = (x: number, y: number, w: number, h: number, r: number) =>
+  r ? `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z` : `M${x},${y}H${x + w}V${y + h}H${x}Z`;
+
+/** Fitxa completa (de prop): placa amb capçalera de color (nom), cognoms, anys i lloc. Centrada a (0,0). */
+export function cardNear(p: VPerson, w: number, h: number, m: Measure) {
+  const c = PALETTE[p.ll] ?? '#888';
+  const rx = p.s === 'F' ? 10 : 0;
+  const x = -w / 2, y = -h / 2, hh = 19;
+  const fN = `700 12px ${FONT}`, fS = `400 11px ${FONT}`, fM = `300 10px ${FONT}`;
+  return (
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#fff"/>` +
+    `<path d="${topRounded(x, y, w, hh, rx)}" fill="${c}"/>` +
+    `<rect class="ol" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${c}" stroke-width="1.6"/>` +
+    txt(x + 7, y + 14, 12, 700, textOn(c), fit(m, p.n || '?', fN, w - 14)) +
+    txt(x + 7, y + 33, 11, 400, INK, fit(m, sur(p), fS, w - 14)) +
+    txt(x + 7, y + 48, 10, 300, INK_SOFT, fit(m, meta(p), fM, w - 14))
+  );
+}
+
+/** Fitxa a mitja distància: només nom i primer cognom, grans, sobre el color del llinatge. */
+export function cardMid(p: VPerson, w: number, m: Measure) {
+  const c = PALETTE[p.ll] ?? '#888';
+  const h = 44, rx = p.s === 'F' ? 22 : 0;
+  const fN = `700 19px ${FONT}`, fS = `400 14px ${FONT}`;
+  return (
+    `<rect class="ol" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${rx}" fill="${c}"/>` +
+    txt(0, -1, 19, 700, textOn(c), fit(m, p.n || p.c1 || '?', fN, w - 12), 'middle') +
+    txt(0, 16, 14, 400, textOn(c), fit(m, p.n ? p.c1 : '', fS, w - 12), 'middle')
+  );
+}
+
+/** Trams d'un bloc per fila (fitxes del mateix bloc a menys d'una fitxa de distància es fonen). */
+export function runs(md: MapData, membres: string[]): [g: number, x0: number, x1: number][] {
+  const byId = new Map(md.persones.map((p) => [p.id, p]));
+  const perG = new Map<number, number[]>();
+  for (const id of membres) {
+    const p = byId.get(id);
+    if (p) perG.set(p.g, [...(perG.get(p.g) ?? []), p.x]);
+  }
+  const out: [number, number, number][] = [];
+  for (const [g, xs] of perG) {
+    xs.sort((a, b) => a - b);
+    let s0 = xs[0], s1 = xs[0];
+    for (const x of xs.slice(1)) {
+      if (x - s1 <= md.card.w + 30) s1 = x;
+      else {
+        out.push([g, s0, s1]);
+        s0 = s1 = x;
+      }
+    }
+    out.push([g, s0, s1]);
+  }
+  return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/** Stroke d'una línia: les de filiació, del color del llinatge del fill; la resta, tinta. */
+export function linkColor(md: MapData, t: 'c' | 'f' | 'b', persona?: VPerson) {
+  return t === 'f' && persona ? PALETTE[persona.ll] ?? INK : INK;
+}
+
+/** Fonts que fa servir el tema (per incrustar-les). */
+export const THEME_FACES: [string, string, number, 'normal' | 'italic', string?, string?][] = [
+  // La creu (†) no és al subconjunt llatí: ve del llatí ampliat només per a aquest caràcter.
+  [FONT, 'overpass', 300, 'normal', 'latin-ext', 'U+2020'],
+  [FONT, 'overpass', 300, 'normal'],
+  [FONT, 'overpass', 400, 'normal'],
+  [FONT, 'overpass', 700, 'normal'],
+];

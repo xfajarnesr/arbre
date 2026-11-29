@@ -1,0 +1,195 @@
+// Pestanyes del full → model. Llegeix per nom de columna (no per posició) i ignora les columnes derivades i les afegides a mà.
+// L'origen de les pestanyes és indiferent: l'API de Google Sheets, un .xlsx exportat o un CSV per pestanya.
+import type { Correccio, EstatCorreccio } from '../corrections/types';
+import type { CrossLink, Event, Layout, Person, Point, Sex, Tree, Union, UnionType } from '../model/types';
+import { COLUMNS, COLUMNES_LLOC, SEP, TABS, type Cell, type TabName } from '../sheet/schema';
+import { parseDate } from './common';
+
+export type Fulls = Record<string, Cell[][]>;
+
+export interface FullData {
+  arbres: { id: string; arrel: string; tree: Tree }[];
+  layouts: { disposicio: string; layout: Layout }[];
+  llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; nota: string }[];
+  fonts: { arbre: string; id: string; titol: string }[];
+  canvis: { arbre: string; c: Correccio }[];
+  /** Enllaços entre arbres, amb els identificadors d'arbre del full. */
+  enllacos: CrossLink[];
+  config: Record<string, string>;
+  /** Problemes no fatals: tipus de cel·la inesperat, referències que no existeixen, llocs fora de la taula… */
+  avisos: string[];
+}
+
+type Fila = Record<string, string> & { _fila: number };
+
+export const str = (c: Cell | undefined): string => (c == null ? '' : typeof c === 'boolean' ? (c ? 'TRUE' : 'FALSE') : String(c));
+const bool = (s: string) => /^(true|1|sí|si|yes)$/i.test(s.trim());
+const num = (s: string): number | undefined => (s.trim() === '' ? undefined : Number(s));
+const llista = (s: string) => s.split(SEP).map((x) => x.trim()).filter(Boolean);
+
+function taula(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
+  const rows = fulls[tab];
+  if (!rows?.length) throw new Error(`Falta la pestanya «${tab}» o no té capçalera`);
+  const idx = new Map(rows[0].map((c, i) => [str(c).trim(), i]));
+  for (const col of COLUMNS[tab]) if (!idx.has(col.nom)) throw new Error(`${tab}: falta la columna «${col.nom}»`);
+  const out: Fila[] = [];
+  let tipusDolents = 0;
+  rows.slice(1).forEach((r, i) => {
+    if (r.every((c) => str(c) === '')) return;
+    const f = { _fila: i + 2 } as Fila;
+    for (const col of COLUMNS[tab]) {
+      const raw = r[idx.get(col.nom)!];
+      f[col.nom] = str(raw);
+      const mal =
+        (col.kind === 'text' && typeof raw === 'number') ||
+        (col.kind === 'num' && raw != null && raw !== '' && (typeof raw !== 'number' && Number.isNaN(Number(raw)))) ||
+        (col.kind === 'bool' && raw != null && raw !== '' && typeof raw !== 'boolean' && !/^(true|false)$/i.test(str(raw)));
+      if (mal && tipusDolents++ < 15) avisos.push(`${tab}!${col.nom} fila ${f._fila}: tipus inesperat (${typeof raw}: «${str(raw)}»)`);
+    }
+    out.push(f);
+  });
+  if (tipusDolents > 15) avisos.push(`${tab}: ${tipusDolents - 15} cel·les més amb tipus inesperat`);
+  return out;
+}
+
+function event(date: string, place: string): Event {
+  const e: Event = { ...parseDate(date) };
+  if (place) e.place = place;
+  return e;
+}
+
+export function readFull(fulls: Fulls): FullData {
+  for (const tab of TABS) if (!fulls[tab]) throw new Error(`Falta la pestanya «${tab}»`);
+  const avisos: string[] = [];
+  const T = Object.fromEntries(TABS.map((tab) => [tab, taula(fulls, tab, avisos)])) as Record<TabName, Fila[]>;
+
+  const config: Record<string, string> = {};
+  for (const r of T.Config) config[r.clau] = r.valor;
+  if (config.versio_esquema !== '1') throw new Error(`Versió d'esquema no suportada: «${config.versio_esquema}»`);
+
+  // Arbres, en l'ordre de Config.
+  const ids = [...new Set(Object.keys(config).map((k) => k.match(/^arbre\.([^.]+)\./)?.[1]).filter((x): x is string => !!x))];
+  const arbres = ids.map((id) => {
+    const persones: Record<string, Person> = {};
+    const ordre: string[] = [];
+    for (const r of T.Persones.filter((x) => x.arbre === id)) {
+      if (persones[r.id]) throw new Error(`Persones fila ${r._fila}: l'id ${r.id} ja existeix a l'arbre ${id}`);
+      const revisar = llista(r.revisar);
+      persones[r.id] = {
+        id: r.id,
+        noms: r.noms,
+        cognom1: r.cognom1,
+        cognom2: r.cognom2,
+        sexe: (['M', 'F'].includes(r.sexe.toUpperCase()) ? r.sexe.toUpperCase() : 'U') as Sex,
+        naixement: event(r.naix_data, r.naix_lloc),
+        defuncio: { ...event(r.mort_data, r.mort_lloc), ...(bool(r.difunt) ? { isDead: true } : {}) },
+        notes: r.notes,
+        fonts: llista(r.fonts),
+        ...(revisar.length ? { revisar } : {}),
+      };
+      ordre.push(r.id);
+    }
+    const fills = new Map<string, { ordre: number; fill: string }[]>();
+    for (const r of T.Fills.filter((x) => x.arbre === id)) {
+      const l = fills.get(r.unio) ?? [];
+      l.push({ ordre: num(r.ordre) ?? Infinity, fill: r.fill });
+      fills.set(r.unio, l);
+    }
+    const unions: Record<string, Union> = {};
+    for (const r of T.Unions.filter((x) => x.arbre === id)) {
+      if (unions[r.id]) throw new Error(`Unions fila ${r._fila}: l'id ${r.id} ja existeix a l'arbre ${id}`);
+      const d = event(r.data, r.lloc);
+      const fonts = llista(r.fonts);
+      unions[r.id] = {
+        id: r.id,
+        parella: [r.parella1, r.parella2].filter(Boolean),
+        fills: (fills.get(r.id) ?? []).sort((a, b) => a.ordre - b.ordre).map((x) => x.fill),
+        tipus: (['matrimoni', 'parella'].includes(r.tipus) ? r.tipus : 'desconegut') as UnionType,
+        ...(r.subtipus ? { subtipus: r.subtipus } : {}),
+        ...(d.date || d.place ? { data: d } : {}),
+        ...(r.notes ? { notes: r.notes } : {}),
+        ...(fonts.length ? { fonts } : {}),
+      };
+      fills.delete(r.id);
+    }
+    for (const u of fills.keys()) avisos.push(`Fills: la unió ${u} (arbre ${id}) no existeix a Unions`);
+    for (const u of Object.values(unions))
+      for (const p of [...u.parella, ...u.fills]) if (!persones[p]) avisos.push(`${id}: la unió ${u.id} fa referència a ${p}, que no és a Persones`);
+
+    const tree: Tree = {
+      id,
+      nom: config[`arbre.${id}.nom`] ?? id,
+      font: { fitxer: config[`arbre.${id}.fitxer`] ?? '', format: config[`arbre.${id}.format`] === 'gno' ? 'gno' : 'gedcom' },
+      persones,
+      unions,
+      ordre,
+    };
+    return { id, arrel: config[`arbre.${id}.arrel`] ?? '', tree };
+  });
+  for (const r of T.Persones) if (!ids.includes(r.arbre)) avisos.push(`Persones fila ${r._fila}: l'arbre «${r.arbre}» no és a Config`);
+
+  // Disposicions.
+  const grups = new Map<string, Layout>();
+  for (const r of T.Posicions) {
+    let l = grups.get(r.disposicio);
+    if (!l) {
+      l = { nom: config[`disposicio.${r.disposicio}.nom`] ?? r.disposicio, arbre: r.arbre, font: config[`disposicio.${r.disposicio}.font`] ?? '', persones: {}, unions: {} };
+      grups.set(r.disposicio, l);
+    }
+    const p: Point = { x: Number(r.x), y: Number(r.y) };
+    if (Number.isNaN(p.x) || Number.isNaN(p.y)) avisos.push(`Posicions fila ${r._fila}: coordenades no numèriques`);
+    (r.element === 'unio' ? l.unions : l.persones)[r.id] = p;
+  }
+
+  // Llocs: tot lloc usat ha de ser a la taula del seu arbre.
+  const taulaLlocs = new Set(T.Llocs.map((l) => `${l.arbre}\u0000${l.nom}`));
+  for (const [tab, cols] of Object.entries(COLUMNES_LLOC) as [TabName, string[]][])
+    for (const r of T[tab])
+      for (const c of cols) if (r[c] && !taulaLlocs.has(`${r.arbre}\u0000${r[c]}`)) avisos.push(`${tab} fila ${r._fila}: el lloc «${r[c]}» no és a Llocs`);
+
+  const canvis = T.Canvis.map((r) => ({
+    arbre: r.arbre,
+    c: {
+      id: r.id,
+      tipus: r.entitat as Correccio['tipus'],
+      objecte: r.id_entitat,
+      camp: r.camp,
+      antic: r.valor_antic === '' ? null : r.valor_antic,
+      nou: r.valor_nou === '' ? null : r.valor_nou,
+      motiu: r.motiu,
+      font: r.font,
+      categoria: r.categoria,
+      estat: r.estat as EstatCorreccio,
+      ...(r.context ? { context: JSON.parse(r.context) as Record<string, unknown> } : {}),
+    },
+  }));
+
+  const enllacos: CrossLink[] = [];
+  for (const r of T.Compartides) {
+    let e = enllacos.find((x) => x.id === r.id_global);
+    if (!e) enllacos.push((e = { id: r.id_global, propietari: '', membres: {} }));
+    e.membres[r.arbre] = r.id_persona;
+    if (bool(r.canonica)) {
+      e.propietari = r.arbre;
+      if (r.notes) e.notes = r.notes;
+    }
+  }
+  for (const e of enllacos) {
+    if (!e.propietari) avisos.push(`Compartides: ${e.id} no té cap fila canònica`);
+    for (const [arbre, p] of Object.entries(e.membres)) {
+      const a = arbres.find((x) => x.id === arbre);
+      if (!a?.tree.persones[p]) avisos.push(`Compartides: ${e.id} apunta a ${p} (${arbre}), que no existeix`);
+    }
+  }
+
+  return {
+    arbres,
+    layouts: [...grups.entries()].map(([disposicio, layout]) => ({ disposicio, layout })),
+    llocs: T.Llocs.map((l) => ({ arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, nota: l.notes })),
+    fonts: T.Fonts.map((f) => ({ arbre: f.arbre, id: f.id, titol: f.titol })),
+    canvis,
+    enllacos,
+    config,
+    avisos,
+  };
+}

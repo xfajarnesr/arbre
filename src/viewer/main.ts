@@ -1,0 +1,679 @@
+// Visor del mapa (sessió 0.5). Rep MapData ja calculat (window.__MAP__) i només pinta i interactua:
+// zoom semàntic de 3 nivells, mode focus, cercador, minimapa, plegar blocs, parentiu i exportació.
+// Sessió 0.6: en plegar blocs, el mapa es recompacta al navegador (src/viz/refold.ts).
+import type { MapData, VPerson } from '../viz/mapData';
+import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
+import { posterSvg } from '../viz/poster';
+import { amagats, blocsPlegables, linkKey, posicions, snapshot, traca } from '../viz/refold';
+import {
+  anysBanda, anysPersona, bandColor, cardMid, cardNear, esc, genNom, linkColor, meta, nomComplet,
+  PALETTE, roundPath, runs, textOn, type Measure,
+} from '../viz/theme';
+
+export interface OpcionsVisor {
+  /** CSS @font-face amb les fonts en base64, per incrustar-les al pòster SVG. */
+  fontCss: string;
+  /** Títol de la capçalera, del pòster i dels fulls A3 («Família …»). */
+  titol: string;
+}
+
+/** Munta el visor sobre el document (page/visor.html o page/web.html) amb unes dades ja calculades. */
+export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
+  const TITOL = opts.titol;
+  document.title = TITOL;
+  document.getElementById('titol')!.textContent = TITOL;
+  const CW = md.card.w, CH = md.card.h;
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
+  const byId = new Map(md.persones.map((p) => [p.id, p]));
+  const band = (g: number) => md.bands.find((b) => b.g === g)!;
+  const kin = new KinshipIndex(md);
+  const cv = document.createElement('canvas').getContext('2d')!;
+  const measure: Measure = (s, font) => ((cv.font = font), cv.measureText(s).width);
+  const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  // ---- Estat ---------------------------------------------------------------------------------
+  const view = { x: 0, y: 0, k: 0.3 };
+  let nivell: 'far' | 'mid' | 'near' = 'mid';
+  let focus: string | null = null;
+  let abast = 3;
+  let triantParentiu: string | null = null;
+  let parentiu: { a: string; b: string; k: Kinship } | null = null;
+  const plegats = new Set<string>();
+
+  // Blocs plegables: col·laterals amb persones per sota de la primera fila.
+  const blocs = blocsPlegables(md);
+  const blocDe = new Map<string, (typeof blocs)[number]>();
+  for (const b of blocs) for (const id of b.membres) blocDe.set(id, b);
+
+  // ---- Construcció del mapa -----------------------------------------------------------------
+  const svg = $<HTMLElement>('#map') as unknown as SVGSVGElement;
+  const world = document.createElementNS(NS, 'g');
+  world.id = 'world';
+  svg.appendChild(world);
+
+  function construeix() {
+    const B = md.bounds;
+    const h: string[] = [];
+    h.push('<g id="bands">');
+    for (const b of md.bands) h.push(`<rect x="${B.x0 - 4000}" y="${b.y0}" width="${B.x1 - B.x0 + 8000}" height="${b.y1 - b.y0}" fill="${bandColor(md, b.g)}"/>`);
+    h.push('</g><g id="far"></g>');
+    h.push('<g id="links" fill="none" stroke-linejoin="round" stroke-linecap="round">');
+    md.links.forEach((l, i) => {
+      h.push(`<path id="l${i}" d="${roundPath(l.pts, 8)}" stroke="${linkColor(md, l.t, byId.get(l.p))}"/>`);
+    });
+    h.push('</g><g id="people">');
+    for (const p of md.persones) {
+      const rx = p.s === 'F' ? 14 : 3;
+      h.push(
+        `<g class="p" id="p-${esc(p.id)}" data-id="${esc(p.id)}" style="transform:translate(${p.x}px,${p.y}px)">` +
+          `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${rx}"/>` +
+          `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g></g>`,
+      );
+    }
+    h.push('</g><g id="badges"></g><g id="farlabels"></g>');
+    world.innerHTML = h.join('');
+    capes();
+  }
+
+  /** Capes que depenen de les posicions: blocs de lluny, pastilles «+N» i noms dels blocs. */
+  function capes() {
+    const visible = (ids: string[]) => ids.filter((id) => !amagades.has(id));
+    const h: string[] = [];
+    for (const bl of md.blocs) {
+      const blo = blocDe.get(bl.membres[0]);
+      for (const [g, x0, x1] of runs(md, visible(bl.membres))) {
+        const yc = (band(g).y0 + band(g).y1) / 2;
+        const sota = blo && g > blo.g0 ? ` data-sota="${esc(blo.id)}"` : '';
+        h.push(`<rect${sota} x="${x0 - CW / 2 - 6}" y="${yc - CH / 2 - 14}" width="${x1 - x0 + CW + 12}" height="${CH + 28}" rx="42" fill="${PALETTE[bl.ll]}"/>`);
+      }
+    }
+    document.getElementById('far')!.innerHTML = h.join('');
+    const hb: string[] = [];
+    for (const b of blocs) {
+      const xs = b.top.map((p) => p.x);
+      const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = b.top[0].y + CH / 2 + 30;
+      const t = `+${b.sota.length}`;
+      hb.push(`<g class="badge${plegats.has(b.id) ? ' on' : ''}" data-bl="${esc(b.id)}" transform="translate(${x},${y})"><rect x="-30" y="-14" width="60" height="28" rx="14"/><text y="6" text-anchor="middle">${t}</text></g>`);
+    }
+    document.getElementById('badges')!.innerHTML = hb.join('');
+    const hl: string[] = [];
+    const labels = md.blocs
+      .map((b) => ({ b, ms: visible(b.membres) }))
+      .filter(({ ms }) => ms.length >= 5)
+      .map(({ b, ms }) => {
+        const rs = runs(md, ms).sort((a, c) => c[2] - c[1] - (a[2] - a[1]));
+        const [g, x0, x1] = rs[0];
+        return { nom: b.nom, x: (x0 + x1) / 2, y: (band(g).y0 + band(g).y1) / 2 + 40, n: ms.length };
+      })
+      .sort((a, b) => b.n - a.n);
+    const placed: number[][] = [];
+    for (const L of labels) {
+      const w = measure(L.nom, '700 120px Overpass') + 40;
+      const box = [L.x - w / 2, L.y - 110, L.x + w / 2, L.y + 10];
+      if (placed.some((q) => !(box[2] < q[0] || box[0] > q[2] || box[3] < q[1] || box[1] > q[3]))) continue;
+      placed.push(box);
+      hl.push(`<text x="${L.x}" y="${L.y}" text-anchor="middle">${esc(L.nom)}</text>`);
+    }
+    document.getElementById('farlabels')!.innerHTML = hl.join('');
+  }
+
+  // Índexs de línies per persona i per unió (focus, plegar, parentiu).
+  const linksDe = new Map<string, number[]>();
+  const linksU = new Map<string, number[]>();
+  md.links.forEach((l, i) => {
+    linksDe.set(l.p, [...(linksDe.get(l.p) ?? []), i]);
+    linksU.set(l.u, [...(linksU.get(l.u) ?? []), i]);
+  });
+
+  // ---- Vista: zoom i desplaçament -----------------------------------------------------------
+  const wrap = $<HTMLDivElement>('#mapwrap');
+  let raf = 0;
+  const kMin = () => Math.min(wrap.clientWidth / (md.bounds.x1 - md.bounds.x0), wrap.clientHeight / (md.bounds.y1 - md.bounds.y0)) * 0.9;
+  const K_MAX = 2.5;
+  function aplica() {
+    raf = 0;
+    world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+    const n = view.k < 0.16 ? 'far' : view.k < 0.55 ? 'mid' : 'near';
+    if (n !== nivell) {
+      svg.classList.remove(nivell);
+      nivell = n;
+      svg.classList.add(n);
+    }
+    etiquetes();
+    minimapVista();
+  }
+  const programa = () => raf || (raf = requestAnimationFrame(aplica));
+  function zoomA(k: number, cx: number, cy: number) {
+    k = Math.max(kMin(), Math.min(K_MAX, k));
+    view.x = cx - ((cx - view.x) * k) / view.k;
+    view.y = cy - ((cy - view.y) * k) / view.k;
+    view.k = k;
+    programa();
+  }
+  /** Desplaçament del centre útil quan el panell tapa part del mapa (a la dreta o, en pantalles estretes, a baix). */
+  function tapa() {
+    const obert = document.getElementById('panel')!.classList.contains('obert');
+    if (!obert) return { x: 0, y: 0 };
+    const pr = document.getElementById('panel')!.getBoundingClientRect();
+    return wrap.clientWidth > 760 ? { x: pr.width, y: 0 } : { x: 0, y: pr.height };
+  }
+  function centra(x: number, y: number, k = view.k, anima = true) {
+    const t = tapa();
+    const tx = (wrap.clientWidth - t.x) / 2 - x * k, ty = (wrap.clientHeight - t.y) / 2 - y * k;
+    if (!anima || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      Object.assign(view, { x: tx, y: ty, k });
+      return programa();
+    }
+    const a = { ...view }, t0 = performance.now(), D = 380;
+    const pas = (t: number) => {
+      const u = Math.min(1, (t - t0) / D), e = 1 - (1 - u) ** 3;
+      view.k = a.k + (k - a.k) * e;
+      view.x = a.x + (tx - a.x) * e;
+      view.y = a.y + (ty - a.y) * e;
+      aplica();
+      if (u < 1) requestAnimationFrame(pas);
+    };
+    requestAnimationFrame(pas);
+  }
+  function encaixa(ids: string[], anima = true) {
+    const ps = ids.map((i) => byId.get(i)!).filter(Boolean);
+    const x0 = Math.min(...ps.map((p) => p.x)) - CW, x1 = Math.max(...ps.map((p) => p.x)) + CW;
+    const y0 = Math.min(...ps.map((p) => p.y)) - CH * 2, y1 = Math.max(...ps.map((p) => p.y)) + CH * 2;
+    const t = tapa();
+    const k = Math.max(kMin(), Math.min(1.1, (wrap.clientWidth - t.x - 140) / (x1 - x0), (wrap.clientHeight - t.y - 40) / (y1 - y0)));
+    centra((x0 + x1) / 2, (y0 + y1) / 2, k, anima);
+  }
+
+  // Gestos: un dit desplaça, dos dits fan zoom; roda o trackpad fan zoom; tocar selecciona.
+  const ptrs = new Map<number, { x: number; y: number }>();
+  let gest: { x: number; y: number; t: number; mogut: boolean; d?: number } | null = null;
+  let darrerTap = 0;
+  wrap.addEventListener('pointerdown', (e) => {
+    if ((e.target as Element).closest('.overlay')) return;
+    try {
+      wrap.setPointerCapture(e.pointerId);
+    } catch {
+      /* alguns llapis i esdeveniments sintètics no ho permeten */
+    }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) gest = { x: e.clientX, y: e.clientY, t: performance.now(), mogut: false };
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      gest = { ...(gest ?? { x: 0, y: 0, t: 0 }), mogut: true, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    const r = wrap.getBoundingClientRect();
+    if (ptrs.size === 1) {
+      view.x += e.clientX - p.x;
+      view.y += e.clientY - p.y;
+      if (gest && Math.hypot(e.clientX - gest.x, e.clientY - gest.y) > 6) gest.mogut = true;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      programa();
+    } else if (ptrs.size === 2) {
+      const [a0, b0] = [...ptrs.values()];
+      const mid0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 };
+      p.x = e.clientX;
+      p.y = e.clientY;
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      view.x += mid.x - mid0.x;
+      view.y += mid.y - mid0.y;
+      if (gest?.d) zoomA((view.k * d) / gest.d, mid.x - r.left, mid.y - r.top);
+      if (gest) gest.d = d;
+      programa();
+    }
+  });
+  const fiPtr = (e: PointerEvent) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (ptrs.size === 0 && gest && !gest.mogut && performance.now() - gest.t < 500) {
+      const ara = performance.now();
+      const r = wrap.getBoundingClientRect();
+      if (ara - darrerTap < 300) zoomA(view.k * 2, e.clientX - r.left, e.clientY - r.top);
+      else toc(e.target as Element);
+      darrerTap = ara;
+    }
+    if (ptrs.size === 0) gest = null;
+    else if (ptrs.size === 1) {
+      const [q] = [...ptrs.values()];
+      gest = { x: q.x, y: q.y, t: 0, mogut: true };
+    }
+  };
+  wrap.addEventListener('pointerup', fiPtr);
+  wrap.addEventListener('pointercancel', fiPtr);
+  wrap.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const r = wrap.getBoundingClientRect();
+      if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX) * 1.2) zoomA(view.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX - r.left, e.clientY - r.top);
+      else {
+        view.x -= e.deltaX;
+        programa();
+      }
+    },
+    { passive: false },
+  );
+  addEventListener('resize', programa);
+
+  function toc(t: Element) {
+    const badge = t.closest('.badge') as SVGGElement | null;
+    if (badge) return plega(badge.dataset.bl!, false);
+    const g = t.closest('.p') as SVGGElement | null;
+    if (g) return selecciona(g.dataset.id!);
+    if (!triantParentiu) tancaPanel();
+  }
+
+  // ---- Etiquetes de generació ----------------------------------------------------------------
+  const gens = $<HTMLDivElement>('#gens');
+  gens.innerHTML = md.bands
+    .map((b) => `<div class="gen" data-g="${b.g}" style="background:${bandColor(md, b.g)}"><b>${esc(genNom(b.g))}</b><span>${esc(anysBanda(b))}</span></div>`)
+    .join('');
+  const genEls = [...gens.children] as HTMLElement[];
+  function etiquetes() {
+    md.bands.forEach((b, i) => {
+      const el = genEls[i];
+      const y0 = b.y0 * view.k + view.y, h = (b.y1 - b.y0) * view.k;
+      el.style.transform = `translateY(${y0}px)`;
+      el.style.height = `${h}px`;
+      el.dataset.mida = h < 26 ? 'xs' : h < 54 ? 's' : 'l';
+    });
+  }
+
+  // ---- Minimapa ------------------------------------------------------------------------------
+  const mm = $<HTMLCanvasElement>('#mini'), mmv = $<HTMLDivElement>('#minivista');
+  let mmS = 1, mmX = 0, mmY = 0;
+  function minimap() {
+    const W = mm.clientWidth, H = mm.clientHeight, dpr = devicePixelRatio || 1;
+    mm.width = W * dpr;
+    mm.height = H * dpr;
+    const c = mm.getContext('2d')!;
+    c.scale(dpr, dpr);
+    const B = md.bounds;
+    mmS = Math.min(W / (B.x1 - B.x0), H / (B.y1 - B.y0));
+    mmX = (W - (B.x1 - B.x0) * mmS) / 2 - B.x0 * mmS;
+    mmY = (H - (B.y1 - B.y0) * mmS) / 2 - B.y0 * mmS;
+    for (const b of md.bands) {
+      c.fillStyle = bandColor(md, b.g);
+      c.fillRect(0, b.y0 * mmS + mmY, W, (b.y1 - b.y0) * mmS + 0.5);
+    }
+    for (const bl of md.blocs) {
+      c.fillStyle = PALETTE[bl.ll];
+      const blo = blocDe.get(bl.membres[0]);
+      for (const [g, x0, x1] of runs(md, bl.membres)) {
+        if (blo && plegats.has(blo.id) && g > blo.g0) continue;
+        const yc = (band(g).y0 + band(g).y1) / 2;
+        c.fillRect((x0 - CW / 2) * mmS + mmX, (yc - CH / 2) * mmS + mmY, Math.max(1.5, (x1 - x0 + CW) * mmS), Math.max(1.5, CH * mmS));
+      }
+    }
+    minimapVista();
+  }
+  function minimapVista() {
+    const x0 = -view.x / view.k, y0 = -view.y / view.k;
+    const w = wrap.clientWidth / view.k, h = wrap.clientHeight / view.k;
+    Object.assign(mmv.style, {
+      left: `${x0 * mmS + mmX}px`,
+      top: `${Math.max(0, y0 * mmS + mmY)}px`,
+      width: `${Math.max(6, w * mmS)}px`,
+      height: `${Math.min(mm.clientHeight, h * mmS)}px`,
+    });
+  }
+  const mmMou = (e: PointerEvent) => {
+    const r = mm.getBoundingClientRect();
+    centra((e.clientX - r.left - mmX) / mmS, (e.clientY - r.top - mmY) / mmS, view.k, false);
+  };
+  mm.parentElement!.addEventListener('pointerdown', (e) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    mmMou(e);
+    const mv = (ev: PointerEvent) => mmMou(ev);
+    const up = () => (removeEventListener('pointermove', mv), removeEventListener('pointerup', up));
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', up);
+  });
+  addEventListener('resize', () => minimap());
+
+  // ---- Focus ---------------------------------------------------------------------------------
+  const pEl = (id: string) => document.getElementById(`p-${id}`) as SVGGElement | null;
+  const lEl = (i: number) => document.getElementById(`l${i}`) as SVGPathElement | null;
+  let marcats: Element[] = [];
+  function netejaMarques() {
+    for (const e of marcats) e.removeAttribute('data-f');
+    marcats = [];
+    svg.classList.remove('focusing');
+  }
+  function marca(e: Element | null, d: number) {
+    if (!e) return;
+    e.setAttribute('data-f', String(d));
+    marcats.push(e);
+  }
+  function aplicaFocus() {
+    netejaMarques();
+    if (parentiu) {
+      svg.classList.add('focusing');
+      const cami = parentiu.k.cami;
+      cami.forEach((id, i) => marca(pEl(id), i === 0 || i === cami.length - 1 ? 0 : 1));
+      // Línies del camí: entre dues persones consecutives, les de la unió que les uneix.
+      for (let i = 0; i + 1 < cami.length; i++) {
+        const [x, y] = [cami[i], cami[i + 1]];
+        for (const u of md.unions) {
+          const tx = u.p.includes(x) || u.f.includes(x), ty = u.p.includes(y) || u.f.includes(y);
+          if (!(tx && ty)) continue;
+          for (const li of linksU.get(u.id) ?? []) {
+            const l = md.links[li];
+            if (l.p === x || l.p === y || l.t === 'b') marca(lEl(li), 1);
+          }
+        }
+      }
+      return;
+    }
+    if (!focus) return;
+    svg.classList.add('focusing');
+    const d = kin.distancies(focus, abast);
+    for (const [id, k] of d) marca(pEl(id), k);
+    md.links.forEach((l, i) => {
+      const dp = d.get(l.p);
+      if (dp === undefined) return;
+      const u = md.unions.find((x) => x.id === l.u);
+      const altres = l.t === 'f' ? u?.p ?? [] : [...(u?.p ?? []).filter((x) => x !== l.p), ...(u?.f ?? [])];
+      const da = Math.min(...altres.map((x) => d.get(x) ?? Infinity));
+      if (da === Infinity) return;
+      marca(lEl(i), Math.max(dp, da));
+    });
+  }
+
+  // ---- Panell de persona i de parentiu ------------------------------------------------------
+  const panel = $<HTMLDivElement>('#panel'), cos = $<HTMLDivElement>('#panelcos');
+  function tancaPanel() {
+    panel.classList.remove('obert');
+    focus = null;
+    parentiu = null;
+    triantParentiu = null;
+    $('#avis').hidden = true;
+    aplicaFocus();
+  }
+  const chip = (id: string) => {
+    const p = byId.get(id);
+    if (!p) return '';
+    return `<button class="chip" data-go="${esc(id)}"><i style="background:${PALETTE[p.ll]}" class="${p.s === 'F' ? 'f' : ''}"></i>${esc(nomComplet(p))}<small>${esc(anysPersona(p))}</small></button>`;
+  };
+  const llista = (t: string, ids: string[]) => (ids.length ? `<h3>${t}</h3><div class="chips">${ids.map(chip).join('')}</div>` : '');
+  function selecciona(id: string, moure = false) {
+    const real = byId.get(id)?.pr ?? id;
+    if (triantParentiu && triantParentiu !== real) return mostraParentiu(triantParentiu, real);
+    focus = real;
+    parentiu = null;
+    const p = byId.get(real)!;
+    const ll = md.llinatges[p.ll];
+    const bl = blocDe.get(real);
+    cos.innerHTML =
+      `<div class="fitxa" style="--c:${PALETTE[p.ll]};--t:${textOn(PALETTE[p.ll])}"><h2>${esc(p.n || '?')}</h2><p class="cog">${esc([p.c1, p.c2].filter(Boolean).join(' ') || 'Cognoms desconeguts')}</p>` +
+      `<p>${esc(meta(p) || 'Sense dates ni lloc')}</p><p class="gn">${esc(genNom(p.g))}, llinatge ${esc(ll?.nom ?? '')}${p.col ? ', avantpassat directe' : ''}</p></div>` +
+      `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button>` +
+      (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}">${plegats.has(bl.id) ? 'Desplega' : 'Plega'} el bloc ${esc(bl.nom)}</button>` : '') +
+      `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
+      llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real));
+    panel.classList.add('obert');
+    aplicaFocus();
+    if (moure) encaixa([real, ...kin.veins(real)]);
+  }
+  function mostraParentiu(a: string, b: string) {
+    triantParentiu = null;
+    $('#avis').hidden = true;
+    const k = kin.parentiu(a, b);
+    parentiu = { a, b, k };
+    focus = null;
+    const A = byId.get(a)!, Bp = byId.get(b)!;
+    const pas = k.cami.map((id, i) => chip(id) + (i < k.cami.length - 1 ? '<span class="fl" aria-hidden="true">↓</span>' : '')).join('');
+    const comuns = k.comuns?.length ? `<p class="nota">Avantpassat${k.comuns.length > 1 ? 's' : ''} comú${k.comuns.length > 1 ? 'ns' : ''}: ${k.comuns.map((c) => esc(nomComplet(byId.get(c)!))).join(' i ')}.</p>` : '';
+    cos.innerHTML =
+      `<div class="parentiu"><p class="rel">${esc(k.nom)}</p><p>${esc(frase(k, nomComplet(A), nomComplet(Bp), Bp.s))}</p>${comuns}</div>` +
+      `<div class="accions"><button data-acc="inverteix">Al revés</button><button data-acc="centra-cami">Mostra el camí</button><button data-acc="tanca">Tanca</button></div>` +
+      `<h3>Camí (${k.cami.length - 1} passos)</h3><div class="cami">${pas}</div>`;
+    panel.classList.add('obert');
+    aplicaFocus();
+    encaixa(k.cami);
+  }
+  cos.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const go = t.closest('[data-go]') as HTMLElement | null;
+    if (go) return (selecciona(go.dataset.go!), encaixa([go.dataset.go!]));
+    const acc = (t.closest('[data-acc]') as HTMLElement | null)?.dataset.acc;
+    if (acc === 'parentiu' && focus) {
+      triantParentiu = focus;
+      $('#avis').hidden = false;
+      $('#avis').textContent = `Toca una altra persona del mapa o cerca-la per veure el parentiu amb ${nomComplet(byId.get(focus)!)}.`;
+    }
+    if (acc === 'centra' && focus) encaixa([focus]);
+    if (acc === 'plega') plega((t.closest('[data-acc]') as HTMLElement).dataset.bl!, true);
+    if (acc === 'inverteix' && parentiu) mostraParentiu(parentiu.b, parentiu.a);
+    if (acc === 'centra-cami' && parentiu) encaixa(parentiu.k.cami);
+    if (acc === 'tanca') tancaPanel();
+  });
+  cos.addEventListener('change', (e) => {
+    if ((e.target as HTMLElement).id === 'abast') {
+      abast = Number((e.target as HTMLSelectElement).value);
+      aplicaFocus();
+    }
+  });
+  $('#tancapanel').addEventListener('click', tancaPanel);
+
+  // ---- Plegar blocs --------------------------------------------------------------------------
+  let amagades = new Set<string>(), unionsAmagades = new Set<string>();
+  function actualitzaPlegats() {
+    const abans = amagades, abansU = unionsAmagades;
+    ({ amagades, unionsAmagades } = amagats(md, blocs, plegats));
+    // només es toquen els elements que canvien d'estat
+    for (const p of md.persones) if (abans.has(p.id) !== amagades.has(p.id)) pEl(p.id)?.classList.toggle('hid', amagades.has(p.id));
+    md.links.forEach((l, i) => {
+      const ara = amagades.has(l.p) || unionsAmagades.has(l.u);
+      if (ara !== (abans.has(l.p) || abansU.has(l.u))) lEl(i)?.classList.toggle('hid', ara);
+    });
+    $('#plegatots').textContent = plegats.size ? 'Desplega els blocs' : 'Plega els blocs';
+  }
+
+  // Recompactació: es calcula amb el mapa sencer com a base i els blocs plegats amagats. Les fitxes
+  // es desplacen amb una transició i les línies es tornen a pintar en acabar.
+  const base = snapshot(md);
+  const basePts = md.links.map((l) => l.pts);
+  const abansX = md.persones.map((p) => p.x);
+  const abansD = md.links.map((l) => l.pts);
+  const linksG = () => document.getElementById('links')!;
+  let reposT = 0;
+  function reposiciona(ref?: string) {
+    const blo = ref ? blocs.find((b) => b.id === ref) : undefined;
+    const cx = (b: (typeof blocs)[number]) => b.top.reduce((s, p) => s + p.x, 0) / b.top.length;
+    const x0 = blo ? cx(blo) : 0;
+    const t0 = performance.now();
+    const q = plegats.size ? posicions(md, base, plegats, blocs.length, amagades, unionsAmagades) : null;
+    const r = q ? { ...q.pos, links: traca(md, base, q.pos, amagades, unionsAmagades) } : null;
+    if (q) console.debug(`recompactació (${q.precalculat ? 'precalculada' : 'al navegador'}): ${Math.round(performance.now() - t0)} ms`);
+    for (const p of md.persones) p.x = r?.persones[p.id] ?? base.persones[p.id].x;
+    for (const u of md.unions) u.x = r?.unions[u.id] ?? base.unions[u.id].x;
+    md.links.forEach((l, i) => (l.pts = r?.links.get(linkKey(l.u, l.p, l.t)) ?? basePts[i]));
+    const xs = md.persones.filter((p) => !amagades.has(p.id)).map((p) => p.x);
+    md.bounds.x0 = Math.min(...xs) - CW;
+    md.bounds.x1 = Math.max(...xs) + CW;
+    const anima = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    svg.classList.toggle('anima', anima);
+    md.persones.forEach((p, i) => {
+      if (p.x === abansX[i]) return;
+      abansX[i] = p.x;
+      const el = pEl(p.id);
+      if (el) el.style.transform = `translate(${p.x}px,${p.y}px)`;
+    });
+    const pinta = () => {
+      md.links.forEach((l, i) => {
+        if (l.pts === abansD[i]) return;
+        abansD[i] = l.pts;
+        lEl(i)?.setAttribute('d', roundPath(l.pts, 8));
+      });
+      linksG().classList.remove('mou');
+      svg.classList.remove('anima');
+    };
+    clearTimeout(reposT);
+    if (anima) {
+      linksG().classList.add('mou');
+      reposT = window.setTimeout(pinta, 380);
+    } else pinta();
+    capes();
+    // el bloc que s'ha plegat o desplegat queda al mateix lloc de la pantalla
+    if (blo) {
+      const dx = (cx(blo) - x0) * view.k;
+      if (Math.abs(dx) > 0.5) {
+        const a = view.x, t0 = performance.now();
+        const pas = (t: number) => {
+          const u = anima ? Math.min(1, (t - t0) / 350) : 1;
+          view.x = a - dx * (1 - (1 - u) ** 3);
+          aplica();
+          if (u < 1) requestAnimationFrame(pas);
+        };
+        requestAnimationFrame(pas);
+      }
+    }
+    minimap();
+  }
+  function plega(id: string, toggle: boolean) {
+    if (plegats.has(id)) plegats.delete(id);
+    else if (toggle) plegats.add(id);
+    actualitzaPlegats();
+    const fes = () => {
+      reposiciona(id);
+      if (focus) selecciona(focus);
+    };
+    // si cal calcular al navegador (diversos blocs), primer es pinta el plegat i després es recompacta
+    if (plegats.size > 1 && plegats.size < blocs.length) requestAnimationFrame(() => setTimeout(fes, 0));
+    else fes();
+  }
+  $('#plegatots').addEventListener('click', () => {
+    if (plegats.size) plegats.clear();
+    else for (const b of blocs) plegats.add(b.id);
+    actualitzaPlegats();
+    reposiciona();
+  });
+
+  // ---- Cercador ------------------------------------------------------------------------------
+  const cerca = $<HTMLInputElement>('#cerca'), res = $<HTMLUListElement>('#resultats');
+  const index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: norm(`${nomComplet(p)} ${p.a ?? ''} ${p.l ?? ''}`) }));
+  let sel = 0, trobats: VPerson[] = [];
+  function mostraResultats() {
+    const q = norm(cerca.value.trim());
+    trobats = q ? index.filter((x) => q.split(/\s+/).every((w) => x.t.includes(w))).slice(0, 12).map((x) => x.p) : [];
+    sel = 0;
+    res.innerHTML = trobats.length
+      ? trobats.map((p, i) => `<li role="option" id="r${i}" data-i="${i}" aria-selected="${i === sel}"><i style="background:${PALETTE[p.ll]}"></i>${esc(nomComplet(p))}<small>${esc([anysPersona(p), genNom(p.g)].filter(Boolean).join(', '))}</small></li>`).join('')
+      : q
+        ? '<li class="buit">Cap persona amb aquest nom. Prova amb un sol cognom o sense accents.</li>'
+        : '';
+    res.hidden = !q;
+    cerca.setAttribute('aria-activedescendant', trobats.length ? 'r0' : '');
+  }
+  function tria(i: number) {
+    const p = trobats[i];
+    if (!p) return;
+    res.hidden = true;
+    cerca.value = '';
+    cerca.blur();
+    if (triantParentiu) return selecciona(p.id);
+    selecciona(p.id);
+    centra(p.x, p.y, Math.max(view.k, 0.9));
+  }
+  cerca.addEventListener('input', mostraResultats);
+  cerca.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + trobats.length) % Math.max(1, trobats.length);
+      res.querySelectorAll('li').forEach((li, i) => li.setAttribute('aria-selected', String(i === sel)));
+      cerca.setAttribute('aria-activedescendant', `r${sel}`);
+    }
+    if (e.key === 'Enter') tria(sel);
+    if (e.key === 'Escape') ((cerca.value = ''), mostraResultats());
+  });
+  res.addEventListener('click', (e) => {
+    const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+    if (li) tria(Number(li.dataset.i));
+  });
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    const c = { x: wrap.clientWidth / 2, y: wrap.clientHeight / 2 };
+    if (e.key === '/') (e.preventDefault(), cerca.focus());
+    if (e.key === '+' || e.key === '=') zoomA(view.k * 1.4, c.x, c.y);
+    if (e.key === '-') zoomA(view.k / 1.4, c.x, c.y);
+    if (e.key === 'Escape') tancaPanel();
+    const d = 120;
+    if (e.key === 'ArrowLeft') ((view.x += d), programa());
+    if (e.key === 'ArrowRight') ((view.x -= d), programa());
+    if (e.key === 'ArrowUp') ((view.y += d), programa());
+    if (e.key === 'ArrowDown') ((view.y -= d), programa());
+  });
+
+  // ---- Botons de zoom i llegenda -------------------------------------------------------------
+  $('#zin').addEventListener('click', () => zoomA(view.k * 1.5, wrap.clientWidth / 2, wrap.clientHeight / 2));
+  $('#zout').addEventListener('click', () => zoomA(view.k / 1.5, wrap.clientWidth / 2, wrap.clientHeight / 2));
+  $('#ztot').addEventListener('click', () => {
+    const B = md.bounds;
+    centra((B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, kMin() / 0.9);
+  });
+  $('#llegenda').innerHTML = md.llinatges
+    .map((l, i) => `<span><i style="background:${PALETTE[i]}"></i>${esc(l.nom)}</span>`)
+    .join('');
+
+  // ---- Exportació ----------------------------------------------------------------------------
+  const DATA = new Date().toLocaleDateString('ca', { day: 'numeric', month: 'long', year: 'numeric' });
+  const poster = (fonts: boolean) =>
+    posterSvg(md, measure, {
+      amagades,
+      unionsAmagades,
+      titol: TITOL,
+      subtitol: `${md.persones.filter((p) => !p.pr && !amagades.has(p.id)).length} persones en ${md.bands.length} generacions, a partir de ${nomComplet(byId.get(md.arrel)!)}. ${DATA}.`,
+      fontCss: fonts ? opts.fontCss : undefined,
+    });
+  function descarrega(nom: string, text: string, tipus: string) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: tipus }));
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
+  }
+  document.querySelectorAll('details.menu .opcions button').forEach((b) => b.addEventListener('click', () => b.closest('details')!.removeAttribute('open')));
+  $('#expsvg').addEventListener('click', () => descarrega(`arbre-${md.arbre}.svg`, poster(true).svg, 'image/svg+xml'));
+  $('#exppdf').addEventListener('click', () => {
+    // PDF en fulls A3 apaïsats: una portada amb el mapa sencer i després el mapa per trossos, per enganxar.
+    const P = poster(false);
+    const fullW = 420, fullH = 297; // mm
+    const escala = (fullH - 20) / P.mapa.h; // mm per unitat: el mapa ocupa l'alçada del full
+    const pas = (fullW - 20) / escala;
+    const n = Math.ceil(P.mapa.w / pas);
+    const pr = $<HTMLDivElement>('#print');
+    const body = P.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+    const fulls = [`<section><svg viewBox="0 0 ${P.width} ${P.height}" preserveAspectRatio="xMidYMid meet"><use href="#pmapa"/></svg></section>`];
+    for (let i = 0; i < n; i++) {
+      const x = P.mapa.x + i * pas;
+      fulls.push(`<section><svg viewBox="${x} ${P.mapa.y} ${pas} ${P.mapa.h}" preserveAspectRatio="xMinYMid meet"><use href="#pmapa"/></svg><p>Full ${i + 1} de ${n}. ${esc(TITOL)}.</p></section>`);
+    }
+    // El pòster es defineix un sol cop i cada full el reaprofita amb <use>.
+    pr.innerHTML = `<svg width="0" height="0" style="position:absolute"><defs><g id="pmapa">${body}</g></defs></svg>` + fulls.join('');
+    const st = document.getElementById('pagina') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'pagina' }));
+    st.textContent = `@page{size:${fullW}mm ${fullH}mm;margin:10mm}`;
+    setTimeout(() => print(), 50);
+  });
+
+  // ---- Inici ---------------------------------------------------------------------------------
+  document.fonts.ready.then(() => {
+    construeix();
+    actualitzaPlegats();
+    svg.classList.add(nivell);
+    const arrel = byId.get(md.arrel)!;
+    const B = md.bounds;
+    centra(arrel.x, (B.y0 + B.y1) / 2, Math.max(0.3, Math.min(0.5, wrap.clientHeight / (B.y1 - B.y0))), false);
+    aplica();
+    minimap();
+    document.body.classList.add('llest');
+  });
+}

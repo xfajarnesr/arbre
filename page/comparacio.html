@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparació de disposicions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: instrument de laboratori, sec i precís; les xifres manen.
+   IDEA: banc de proves: una placa (el mapa) sota la lupa i una fitxa de mesures al costat.
+   PICTURE: el mapa sencer, gran, navegable; marques vermelles (encreuaments), taronja (línia més llarga), blaves (casos).
+   COLOUR and TYPE: alumini #e9eaec, negre, punter taronja #ff4f00; nit #141517. Geist 400/500/600.
+   LAYOUT: barra de control a dalt; mapa a l'esquerra i mesures a la dreta; en mòbil, mapa a dalt i mesures a sota. */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1d1e21);--ink:light-dark(#121314,#ececee);--mute:light-dark(#5d6168,#9a9ea6);--line:light-dark(#c9cbcf,#33363b);--acc:#ff4f00;--red:#e5243b;--blue:#1f7ae0;--map:light-dark(#ffffff,#202226);--wire:light-dark(#5b5b5b,#a4a7ad)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Geist,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px max(2vw,12px);border-bottom:1px solid var(--line)}
+h1{font-size:17px;font-weight:600;margin:0 8px 0 0;letter-spacing:-.01em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{font:inherit;font-size:14px;border:0;background:none;color:var(--ink);padding:0 12px;min-height:38px;cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{color:var(--mute);opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tog{display:inline-flex;gap:6px;align-items:center;font-size:14px;cursor:pointer;min-height:38px}
+.tog input{width:18px;height:18px;accent-color:var(--acc)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:50%}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 440px;min-height:0}
+.fig{position:relative;background:var(--map);border-right:1px solid var(--line);touch-action:none;overflow:hidden}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;cursor:grab;user-select:none}
+.fig>svg.drag{cursor:grabbing}
+.tools{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.tools button{width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 20px Geist,sans-serif;cursor:pointer}
+.cap{position:absolute;left:8px;top:8px;max-width:calc(100% - 70px);font-size:13px;color:var(--mute);pointer-events:none;background:color-mix(in srgb,var(--map) 88%,transparent);padding:3px 8px;border-radius:6px}
+.cap b{color:var(--ink);font-weight:600}
+aside{overflow:auto;background:var(--panel);padding:14px 14px 28px}
+h2{font-size:15px;font-weight:600;margin:16px 0 8px}
+h2:first-child{margin-top:0}
+.find{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.hits{margin:4px 0 0;padding:0;list-style:none}
+.hits button{width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);padding:8px 4px;cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+thead th{font-weight:600;cursor:pointer}
+.cur{background:light-dark(#fff1ea,#3a2418)}
+.best{font-weight:600;color:light-dark(#0b7a3b,#5fd38d)}
+.scroll{overflow-x:auto}
+.who{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg)}
+.who .n{font-size:18px;font-weight:600;line-height:1.2}
+.who .s{color:var(--mute);font-size:13px;margin-top:2px}
+.note{color:var(--mute);font-size:13px;margin-top:8px}
+.empty{color:var(--mute);font-size:14px}
+@media(max-width:860px){main{grid-template-columns:1fr;grid-template-rows:62vh auto}.fig{border-right:0;border-bottom:1px solid var(--line)}aside{overflow:visible}body{overflow-y:auto}html,body{height:auto}}
+@media(prefers-reduced-motion:no-preference){.vp{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Arbre genealògic · comparació de disposicions</h1>
+  <div class="seg" id="arbres" role="group" aria-label="Arbre"></div>
+  <div class="seg" id="disps" role="group" aria-label="Disposició"></div>
+  <label class="tog"><input type="checkbox" id="tCreus" checked><span class="sw" style="background:var(--red)"></span>Encreuaments</label>
+  <label class="tog"><input type="checkbox" id="tLlarga" checked><span class="sw" style="background:var(--acc)"></span>Línia més llarga</label>
+  <label class="tog"><input type="checkbox" id="tMarc" checked><span class="sw" style="background:var(--blue)"></span>Casos marcats</label>
+</header>
+<main>
+  <div class="fig" id="fig">
+    <svg id="map" aria-label="Mapa de l'arbre"><g id="vp"></g></svg>
+    <div class="cap" id="cap"></div>
+    <div class="tools"><button id="zin" aria-label="Apropa">+</button><button id="zout" aria-label="Allunya">−</button><button id="zfit" aria-label="Ajusta" style="font-size:14px">⤢</button></div>
+  </div>
+  <aside>
+    <h2>Persona</h2>
+    <div id="who"><p class="empty">Toca una fitxa del mapa o cerca un nom.</p></div>
+    <input class="find" id="find" type="search" placeholder="Cerca un nom…" autocomplete="off" style="margin-top:10px">
+    <ul class="hits" id="hits"></ul>
+    <h2>Mètriques</h2>
+    <div class="scroll"><table id="mt"></table></div>
+    <p class="note">Mateix traçat i mateixes mètriques per a totes. En verd, el millor valor de cada fila. Toca una capçalera per canviar de disposició.</p>
+  </aside>
+</main>
+<script>
+{
+const EMB = /*__DADES__*/null;
+const NS = 'http://www.w3.org/2000/svg';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmt = (v, d = 0) => v == null ? '—' : Number(v).toLocaleString('ca-ES', { maximumFractionDigits: d });
+const SLOTS = [['A', 'A manual'], ['B', 'B auto'], ['C', 'C ELK'], ['D', 'D motor'], ['D2', 'D2 compacta']];
+const SEX = { M: '#2f6db5', F: '#b8458f', U: '#8a8a8a' };
+const HUES = [210, 160, 45, 280, 15, 120, 330, 190, 80, 250, 0];
+const genFill = (g) => `hsl(${HUES[(((g ?? 0) % 11) + 11) % 11]} 55% 93%)`;
+const ROWS = [
+  ['Encreuaments', 'encreuaments', 0, 1], ['Contactes', 'contactes', 0, 1], ['Superposicions', 'superposicions', 0, 1],
+  ['Longitud de línies (milers)', 'longitud', 1, 1, 1000], ['Línia més llarga', 'llarga', 0, 1], ['Colzes', 'colzes', 0, 1],
+  ['Amplada (milers)', 'amplada', 1, 1, 1000], ['Alçada (milers)', 'alcada', 1, 1, 1000], ['Àrea (M u²)', 'area', 1, 1, 1e6], ['Proporció', 'proporcio', 2, 1],
+  ['Fora de fila', 'foraDeFila', 0, 1], ['Fills a ≥ 2,5 files dels pares', 'lluny', 0, 1], ['Desviació fill–pares', 'desviacio', 2, 1],
+  ['Parelles desalineades', 'desalineades', 0, 1], ['Unions amb germans desordenats', 'unionsDesordenades', 0, 1], ['Inversions de germans', 'inversions', 0, 1],
+  ['Temps de càlcul (s)', 'ms', 1, 0, 1000],
+];
+const PROW = [['Encreuaments a les seves línies', 6, 0], ['Longitud de les seves línies', 5, 0], ['Fora de la fila (files)', 0, 1], ['Files sota els pares', 1, 1], ['Desplaçament respecte dels pares (fitxes)', 2, 1], ['Posició entre germans', 3], ['Cònjuge alineat', 4]];
+
+let D, tree = 'definitiu', slot = 'D', sel = null;
+const st = { k: 1, x: 0, y: 0 };
+const $ = (id) => document.getElementById(id);
+const svg = $('map'), vp = $('vp');
+const cur = () => D.disposicions.find((d) => d.arbre === tree && d.slot === slot);
+const ofTree = () => SLOTS.map(([s]) => D.disposicions.find((d) => d.arbre === tree && d.slot === s)).filter(Boolean);
+
+function controls() {
+  $('arbres').innerHTML = Object.entries(D.arbres).map(([k, a]) => `<button data-t="${esc(k)}" aria-pressed="${k === tree}">${k === 'definitiu' ? 'Definitiu' : 'Torres'}</button>`).join('');
+  $('disps').innerHTML = SLOTS.map(([s, l]) => { const ok = D.disposicions.some((d) => d.arbre === tree && d.slot === s); return `<button data-s="${s}" aria-pressed="${s === slot}" ${ok ? '' : 'disabled title="No hi ha aquesta disposició per a aquest arbre"'}>${l}</button>`; }).join('');
+}
+
+function draw() {
+  const d = cur(), A = D.arbres[tree];
+  const o = [];
+  o.push(`<g fill="none" stroke="var(--wire)" stroke-width="1.2" stroke-linecap="square">`);
+  for (const [x1, y1, x2, y2] of d.segs) o.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+  o.push(`</g>`);
+  if ($('tLlarga').checked && d.llarga) o.push(`<polyline points="${d.llarga.punts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="4" stroke-opacity=".85"/>`);
+  const marc = new Set($('tMarc').checked ? d.marcats : []);
+  for (const [id, x, y] of d.cards) {
+    const p = A.persones[id] ?? A.persones[id.replace(/^portal:/, '')];
+    if (!p) continue;
+    const [nom, cog, anys, sexe, gen] = p, x0 = x - 30, y0 = y - 20;
+    o.push(`<g class="c" data-id="${esc(id)}">`);
+    if (marc.has(id)) o.push(`<rect x="${x0 - 6}" y="${y0 - 6}" width="72" height="52" rx="8" fill="none" stroke="var(--blue)" stroke-width="3" stroke-dasharray="6 3"/>`);
+    if (sel === id) o.push(`<rect x="${x0 - 9}" y="${y0 - 9}" width="78" height="58" rx="10" fill="none" stroke="var(--acc)" stroke-width="4"/>`);
+    o.push(`<rect x="${x0}" y="${y0}" width="60" height="40" rx="4" fill="${genFill(gen)}" stroke="${SEX[sexe] ?? SEX.U}" stroke-width="1.6"/>`);
+    o.push(`<g fill="#222" text-anchor="middle"><text x="${x}" y="${y0 + 11}" font-size="8" font-weight="600"${nom.length * 5 > 54 ? ' textLength="54" lengthAdjust="spacingAndGlyphs"' : ''}>${esc(nom)}</text>`);
+    o.push(`<text x="${x}" y="${y0 + 21}" font-size="7"${cog.length * 3.9 > 54 ? ' textLength="54" lengthAdjust="spacingAndGlyphs"' : ''}>${esc(cog)}</text>`);
+    if (anys) o.push(`<text x="${x}" y="${y0 + 32}" font-size="6.5">${esc(anys)}</text>`);
+    o.push(`</g></g>`);
+  }
+  if ($('tCreus').checked) { o.push(`<g fill="var(--red)" fill-opacity=".25" stroke="var(--red)" stroke-width="2.5">`); for (const [x, y] of d.creus) o.push(`<circle cx="${x}" cy="${y}" r="10"/>`); o.push(`</g>`); }
+  vp.innerHTML = o.join('');
+  const m = d.m;
+  $('cap').innerHTML = `<b>${esc(d.key)}</b> · ${esc(d.desc)} · <b>${fmt(m.encreuaments)}</b> encreuaments · línia més llarga ${fmt(m.llarga)}${d.llarga ? ` (${esc(d.llarga.nom)})` : ''}`;
+}
+
+function bounds(d) {
+  let a = Infinity, b = Infinity, c = -Infinity, e = -Infinity;
+  for (const [, x, y] of d.cards) { a = Math.min(a, x - 30); b = Math.min(b, y - 20); c = Math.max(c, x + 30); e = Math.max(e, y + 20); }
+  for (const [x1, y1, x2, y2] of d.segs) { a = Math.min(a, x1); b = Math.min(b, y1); c = Math.max(c, x2); e = Math.max(e, y2); }
+  return { a, b, c, e };
+}
+const apply = () => vp.setAttribute('transform', `translate(${st.x},${st.y}) scale(${st.k})`);
+function fit() {
+  const { a, b, c, e } = bounds(cur()), W = svg.clientWidth, H = svg.clientHeight, pad = 30;
+  st.k = Math.min((W - 2 * pad) / (c - a), (H - 2 * pad - 30) / (e - b));
+  st.x = (W - (c - a) * st.k) / 2 - a * st.k; st.y = 30 + (H - 30 - (e - b) * st.k) / 2 - b * st.k; apply();
+}
+function centerOn(id) {
+  const c = cur().cards.find((q) => q[0] === id); if (!c) return;
+  const W = svg.clientWidth, H = svg.clientHeight; st.k = Math.max(st.k, 1.4);
+  st.x = W / 2 - c[1] * st.k; st.y = H / 2 - c[2] * st.k; apply();
+}
+function zoomAt(f, px, py) { const k = Math.min(12, Math.max(0.02, st.k * f)); st.x = px - (px - st.x) * (k / st.k); st.y = py - (py - st.y) * (k / st.k); st.k = k; apply(); }
+
+function table() {
+  const ds = ofTree();
+  const head = `<thead><tr><th>Mètrica</th>${ds.map((d) => `<th data-s="${d.slot}" class="${d.slot === slot ? 'cur' : ''}">${esc(d.key)}</th>`).join('')}</tr></thead>`;
+  const body = ROWS.map(([l, k, dec, low, div]) => {
+    const vs = ds.map((d) => d.m[k] == null ? null : d.m[k] / (div ?? 1));
+    const ok = vs.filter((v) => v != null), best = low && ok.length > 1 ? Math.min(...ok) : null;
+    return `<tr><td>${l}</td>${vs.map((v, i) => `<td class="${ds[i].slot === slot ? 'cur' : ''} ${best != null && v === best ? 'best' : ''}">${fmt(v, dec)}</td>`).join('')}</tr>`;
+  }).join('');
+  $('mt').innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+function who() {
+  const el = $('who');
+  if (!sel) { el.innerHTML = `<p class="empty">Toca una fitxa del mapa o cerca un nom.</p>`; return; }
+  const p = D.arbres[tree].persones[sel]; if (!p) { el.innerHTML = ''; return; }
+  const [nom, cog, anys, , gen, lloc] = p, ds = ofTree();
+  const val = (d, i, dec) => { const r = d.persones[sel]; if (!r) return '—'; const v = r[i]; if (v === null || v === undefined) return '—'; if (v === true) return 'sí'; if (v === false) return 'no'; return typeof v === 'number' ? fmt(v, dec ?? 0) : esc(v); };
+  el.innerHTML = `<div class="who"><div class="n">${esc(nom)} ${esc(cog)}</div><div class="s">${[anys, lloc].filter(Boolean).map(esc).join(' · ')}${anys || lloc ? ' · ' : ''}generació ${gen == null ? '?' : (gen > 0 ? '+' : '') + gen}</div>
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th></th>${ds.map((d) => `<th class="${d.slot === slot ? 'cur' : ''}">${esc(d.key)}</th>`).join('')}</tr></thead><tbody>
+  ${PROW.map(([l, i, dec]) => `<tr><td>${l}</td>${ds.map((d) => `<td class="${d.slot === slot ? 'cur' : ''}">${val(d, i, dec)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  ${D.disposicions.find((d) => d.arbre === tree && d.slot === slot).marcats.includes(sel) ? '<p class="note">És un dels casos marcats.</p>' : ''}</div>`;
+}
+
+function refresh(refit) { controls(); draw(); table(); who(); if (refit) { if (sel && cur().cards.some((c) => c[0] === sel)) { fit(); centerOn(sel); } else fit(); } try { history.replaceState(null, '', `#${tree}-${slot}`); } catch (e) {} }
+
+function search() {
+  const q = $('find').value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  if (q.length < 2) { $('hits').innerHTML = ''; return; }
+  const A = D.arbres[tree].persones;
+  const hits = Object.entries(A).filter(([, p]) => `${p[0]} ${p[1]}`.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').includes(q)).slice(0, 8);
+  $('hits').innerHTML = hits.length ? hits.map(([id, p]) => `<li><button data-id="${esc(id)}">${esc(p[0])} ${esc(p[1])} <span style="color:var(--mute)">${esc(p[2])}</span></button></li>`).join('') : `<li class="empty" style="padding:6px 4px">Cap coincidència.</li>`;
+}
+
+// --- Interacció
+$('arbres').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tree = b.dataset.t; sel = null; if (!cur()) slot = 'D'; $('find').value = ''; refresh(true); search(); });
+const pick = (s) => { if (!D.disposicions.some((d) => d.arbre === tree && d.slot === s)) return; slot = s; refresh(true); };
+$('disps').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) pick(b.dataset.s); });
+$('mt').addEventListener('click', (e) => { const th = e.target.closest('th[data-s]'); if (th) pick(th.dataset.s); });
+for (const id of ['tCreus', 'tLlarga', 'tMarc']) $(id).addEventListener('change', draw);
+$('find').addEventListener('input', search);
+$('hits').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (!b) return; sel = b.dataset.id; draw(); who(); centerOn(sel); });
+$('zin').addEventListener('click', () => zoomAt(1.4, svg.clientWidth / 2, svg.clientHeight / 2));
+$('zout').addEventListener('click', () => zoomAt(1 / 1.4, svg.clientWidth / 2, svg.clientHeight / 2));
+$('zfit').addEventListener('click', fit);
+svg.addEventListener('wheel', (e) => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+const pts = new Map(); let moved = 0, pinch = null;
+svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; svg.classList.add('drag'); if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; } });
+svg.addEventListener('pointermove', (e) => {
+  const p = pts.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; moved += Math.abs(dx) + Math.abs(dy);
+  if (pts.size === 1) { st.x += dx; st.y += dy; apply(); }
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = svg.getBoundingClientRect(); zoomAt(d / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); pinch.d = d; }
+});
+const up = (e) => {
+  const was = pts.size; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) svg.classList.remove('drag');
+  if (was === 1 && moved < 6) { const g = document.elementFromPoint(e.clientX, e.clientY)?.closest('g.c'); sel = g ? g.dataset.id : null; draw(); who(); }
+};
+svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; svg.classList.remove('drag'); });
+new ResizeObserver(() => { if (D) fit(); }).observe(svg);
+
+async function start() {
+  D = EMB ?? await (await fetch('comparacio.json')).json();
+  const h = location.hash.slice(1).match(/^(definitiu|torres)-(A|B|C|D2|D)$/);
+  if (h) { tree = h[1]; slot = h[2]; if (!cur()) slot = 'D'; }
+  refresh(true);
+}
+start().catch((e) => { $('cap').textContent = 'No s\'han pogut carregar les dades: ' + e.message; });
+}
+</script>
+</body>
+</html>

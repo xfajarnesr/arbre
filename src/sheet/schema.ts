@@ -1,0 +1,73 @@
+// Esquema del full de Google «Arbre Fajarnés Rosell»: pestanyes, columnes i tipus.
+// És l'única font de veritat per escriure el full (toSheet), llegir-lo (import/sheet) i pintar-lo (node/xlsx).
+
+export type Cell = string | number | boolean | null;
+export type Kind = 'text' | 'num' | 'bool';
+export interface Col {
+  nom: string;
+  kind: Kind;
+  /** Amplada en píxels. */
+  ample: number;
+}
+
+export const TABS = ['Persones', 'Unions', 'Fills', 'Llocs', 'Fonts', 'Posicions', 'Canvis', 'Config', 'Compartides'] as const;
+export type TabName = (typeof TABS)[number];
+export type Tabs = Record<TabName, Cell[][]>;
+
+/** Els identificadors d'arbre del full. Als fitxers locals l'arbre gran encara es diu «definitiu». */
+export const ARBRE_FAJARNES_ROSELL = 'fajarnes-rosell';
+export const ARBRE_ALIES: Record<string, string> = { definitiu: ARBRE_FAJARNES_ROSELL, torres: 'torres' };
+
+/** Separador de llistes dins d'una cel·la (fonts, motius de revisió). */
+export const SEP = ';';
+
+const t = (nom: string, ample = 110): Col => ({ nom, kind: 'text', ample });
+const n = (nom: string, ample = 80): Col => ({ nom, kind: 'num', ample });
+const b = (nom: string, ample = 70): Col => ({ nom, kind: 'bool', ample });
+
+/** Una data parcial: el text GEDCOM (font de veritat) i quatre columnes derivades que escriu el codi i la lectura ignora. */
+const data = (p: string): Col[] => [
+  t(p === 'data' ? 'data' : `${p}_data`, 120),
+  n(`${p}_any`, 70),
+  n(`${p}_ordre`, 90),
+  t(`${p}_precisio`, 90),
+  t(`${p}_qual`, 70),
+];
+
+export const PRECISIONS = ['dia', 'mes', 'any', 'sense_any'] as const;
+export const QUALIFICADORS = ['exacta', 'ABT', 'BEF', 'AFT', 'BET', 'EST', 'CAL'] as const;
+
+export const COLUMNS: Record<TabName, Col[]> = {
+  Persones: [
+    t('arbre'), t('id', 80), t('noms', 150), t('cognom1', 130), t('cognom2', 130), t('sexe', 50),
+    ...data('naix'), t('naix_lloc', 240),
+    ...data('mort'), t('mort_lloc', 240),
+    b('difunt'), t('notes', 320), t('fonts', 120), t('revisar', 160),
+  ],
+  Unions: [
+    t('arbre'), t('id', 80), t('parella1', 80), t('parella2', 80), t('tipus', 90), t('subtipus', 90),
+    ...data('data'), t('lloc', 240), t('notes', 280), t('fonts', 120),
+  ],
+  Fills: [t('arbre'), t('unio', 80), n('ordre', 60), t('fill', 80), t('relacio', 90)],
+  Llocs: [t('arbre'), t('nom', 260), t('nom_local', 200), t('comarca_o_provincia', 180), t('pais', 100), n('lat'), n('lon'), t('notes', 260)],
+  Fonts: [t('arbre'), t('id', 80), t('tipus', 100), t('titol', 260), t('cita_o_url', 300), t('notes', 260)],
+  Posicions: [t('arbre'), t('disposicio', 90), t('element', 80), t('id', 80), n('x'), n('y'), b('fixada')],
+  Canvis: [
+    t('id', 70), t('data_hora', 130), t('usuari', 90), t('arbre'), t('entitat', 80), t('id_entitat', 90), t('camp', 140),
+    t('valor_antic', 200), t('valor_nou', 200), t('motiu', 300), t('font', 220), t('categoria', 130), t('estat', 90), t('context', 260),
+  ],
+  Config: [t('clau', 260), t('valor', 300), t('descripcio', 380)],
+  Compartides: [t('id_global', 200), t('arbre'), t('id_persona', 90), b('canonica', 80), t('notes', 260)],
+};
+
+/** Columnes que han de dur el nom d'un lloc de la pestanya Llocs (validació de dades). */
+export const COLUMNES_LLOC: Partial<Record<TabName, string[]>> = {
+  Persones: ['naix_lloc', 'mort_lloc'],
+  Unions: ['lloc'],
+};
+
+export const capcalera = (tab: TabName): string[] => COLUMNS[tab].map((c) => c.nom);
+
+export function tabsBuits(): Tabs {
+  return Object.fromEntries(TABS.map((tab) => [tab, [capcalera(tab)]])) as Tabs;
+}

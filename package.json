@@ -1,0 +1,48 @@
+{
+  "name": "arbre-geno",
+  "version": "1.0.0",
+  "description": "Plataforma d'arbres genealògics (laboratori del mapa)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "import": "tsx scripts/import.ts",
+    "render": "tsx scripts/render.ts",
+    "compare": "tsx scripts/compare.ts",
+    "mostres": "tsx scripts/mostres.ts",
+    "visor": "tsx scripts/visor.ts",
+    "poster": "tsx scripts/poster.ts",
+    "bench": "tsx scripts/bench.ts",
+    "auditar": "tsx scripts/auditar.ts",
+    "corregir": "tsx scripts/corregir.ts",
+    "full": "tsx scripts/full.ts",
+    "web": "tsx scripts/web.ts",
+    "decisions": "tsx scripts/decisions.ts"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pdfkit": "^0.17.7",
+    "esbuild": "^0.28.2",
+    "pdfkit": "^0.21.0",
+    "svg-to-pdfkit": "^0.1.8",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/barlow-semi-condensed": "^5.3.0",
+    "@fontsource/ibm-plex-sans-condensed": "^5.3.0",
+    "@fontsource/overpass": "^5.3.0",
+    "@fontsource/spectral": "^5.3.0",
+    "elkjs": "^0.12.2",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.3"
+  },
+  "private": true,
+  "type": "module"
+}

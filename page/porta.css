@@ -1,0 +1,16 @@
+body.entrada #app { visibility:hidden; }
+#porta { position:fixed; inset:0; display:grid; place-items:center; padding:20px; z-index:50;
+  background:linear-gradient(180deg,#FBFAFE 0%,#E6E0F1 60%,#CEC5E2 100%); }
+#entrada { width:min(380px,100%); background:#fff; border:2px solid var(--ink); padding:26px 24px 20px; display:grid; gap:10px; }
+#entrada h1 { margin:0; font-size:26px; letter-spacing:-.01em; }
+#entrada p { margin:0; color:var(--soft); }
+#entrada label[for=codi] { font-weight:700; margin-top:6px; }
+#codi { height:48px; border:2px solid var(--ink); padding:0 14px; font-size:20px; letter-spacing:.06em; width:100%; }
+#entrada .recorda { display:flex; gap:8px; align-items:center; min-height:44px; }
+#entrada .recorda input { width:20px; height:20px; }
+#entra { width:100%; background:var(--ink); color:#fff; }
+#entra:disabled { opacity:.6; cursor:progress; }
+#estat { min-height:1.45em; }
+#estat.error { color:#B3261E; font-weight:700; }
+#entrada.ocupat #estat::before { content:''; display:inline-block; width:12px; height:12px; margin-right:8px; border:2px solid var(--lila); border-right-color:transparent; border-radius:50%; animation:gira .8s linear infinite; vertical-align:-1px; }
+@keyframes gira { to { transform:rotate(1turn); } }
