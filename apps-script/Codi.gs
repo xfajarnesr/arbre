@@ -14,6 +14,7 @@
  *   FULL_ID   (opcional) id del full; si no hi és, el full al qual està lligat l'script.
  *
  * Els codis no són al repositori: només a les propietats de l'script.
+ * Abast: spreadsheets (openById no funciona amb spreadsheets.readonly), però el codi no escriu mai al full.
  */
 
 var VERSIO_API = 1;
