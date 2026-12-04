@@ -1159,7 +1159,7 @@ var Arbre = (() => {
     const r = llegeix({ codi });
     const mida = JSON.stringify(r).length;
     const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"__VERSIO_PENDENT__"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"990df730"}`);
   }
   function provaEscriptura() {
     var _a, _b;

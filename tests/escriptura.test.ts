@@ -69,7 +69,7 @@ describe('Codi.gs', () => {
   });
   it('no té mòduls ni coses de Node', () => {
     const t = readFileSync(CODI_GS_PATH, 'utf8');
-    expect(t).not.toMatch(/\brequire\(|\bimport\s|import\.meta|process\.env/);
+    expect(t).not.toMatch(/\brequire\(|\bimport\s|import\.meta|process\.env|__VERSIO_PENDENT__/);
   });
 });
 

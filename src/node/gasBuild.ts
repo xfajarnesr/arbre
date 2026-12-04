@@ -36,5 +36,5 @@ export async function generaCodiGs(): Promise<string> {
     ' */',
     '',
   ].join('\n');
-  return cap + sense.replace(MARCA, versio);
+  return cap + sense.split(MARCA).join(versio);
 }
