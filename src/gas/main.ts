@@ -20,6 +20,7 @@ import { historialDe, respon, revisioDe, type Serveis } from '../edit/motor';
 import { normalitzaAcces, type Acces, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
 import { COLUMNS, DISPOSICIO_VISOR, TABS, TABS_OPCIONALS, type Cell, type Kind, type TabName } from '../sheet/schema';
+import { filesForanes, foranes, llegeixMembres, idForani } from '../sheet/compartides';
 
 declare const __VERSIO__: string;
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -98,21 +99,30 @@ function valors(sh: any, nomesCapcalera = false): Cell[][] {
   return v;
 }
 
-/** Només les files de l'arbre (columna «arbre»); Config va sencera, menys les claus d'altres arbres. */
-function filtra(nom: TabName, v: Cell[][], arbre: string): Cell[][] {
+/**
+ * Només les files de l'arbre (columna «arbre»); Config va sencera, menys les claus d'altres arbres (excepte el nom
+ * dels arbres als quals dona accés el codi, per al selector d'arbre).
+ */
+function filtra(nom: TabName, v: Cell[][], arbre: string, arbres: string[] = [arbre]): Cell[][] {
   if (v.length <= 1) return v;
   const cap = v[0];
-  if (nom === 'Config') return [cap, ...v.slice(1).filter((r) => { const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\./); return !m || m[2] === arbre; })];
+  if (nom === 'Config')
+    return [cap, ...v.slice(1).filter((r) => {
+      const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\.(.*)$/);
+      return !m || m[2] === arbre || (m[1] === 'arbre' && m[3] === 'nom' && arbres.includes(m[2]));
+    })];
   const ia = cap.indexOf('arbre');
   if (ia < 0) return [cap];
   // De Fotos, sense la miniatura (va en una petició a part, després del mapa) ni l'id del fitxer de Drive.
-  if (nom === 'Fotos') {
-    const treu = ['miniatura', 'fitxer'].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
-    return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => r.map((c, i) => (treu.includes(i) ? '' : c)))];
-  }
+  if (nom === 'Fotos') return [cap, ...senseFitxer(cap, v.slice(1).filter((r) => String(r[ia]) === arbre))];
   // De Posicions només interessen les fitxes que el visor ha fixat (les disposicions de GenoPro no hi van).
   const id = nom === 'Posicions' ? cap.indexOf('disposicio') : -1;
   return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
+}
+
+function senseFitxer(cap: Cell[], files: Cell[][]): Cell[][] {
+  const treu = ['miniatura', 'fitxer'].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
+  return files.map((r) => r.map((c, i) => (treu.includes(i) ? '' : c)));
 }
 
 // ── Lectura (doGet) ───────────────────────────────────────────────────────
@@ -155,14 +165,26 @@ export function llegeix(params: Record<string, string>) {
 }
 
 // ── Fotos (3.4) ───────────────────────────────────────────────────────────
-/** Files de Fotos de l'arbre (amb capçalera), o null si el full encara no té la pestanya. */
-function filesFotos(arbre: string): { cap: string[]; files: Cell[][] } | null {
-  const sh = obreFull().getSheetByName('Fotos');
+/**
+ * Files de Fotos que es veuen des de l'arbre (amb capçalera), o null si el full encara no té la pestanya. Cada fila
+ * porta l'id amb què la coneix el visor: el seu a les de l'arbre i «arbre:F3» a les de les fitxes canòniques
+ * d'altres arbres de persones compartides (3.5).
+ */
+function filesFotos(arbre: string): { cap: string[]; files: { id: string; r: Cell[] }[] } | null {
+  const full = obreFull();
+  const sh = full.getSheetByName('Fotos');
   if (!sh) return null;
   const v = valors(sh);
   const cap = (v[0] ?? []).map((c) => String(c ?? '').trim());
-  const ia = cap.indexOf('arbre');
-  return { cap, files: v.slice(1).filter((r) => String(r[ia]) === arbre) };
+  const [ia, ii, ip] = ['arbre', 'id', 'persona'].map((c) => cap.indexOf(c));
+  const files = v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => ({ id: String(r[ii]), r }));
+  const co = full.getSheetByName('Compartides');
+  const fs = co ? foranes(llegeixMembres(valors(co)), arbre) : [];
+  if (fs.length) {
+    const clau = new Set(fs.map((f) => `${f.arbre}\u0000${f.persona}`));
+    for (const r of v.slice(1)) if (String(r[ia]) !== arbre && clau.has(`${String(r[ia])}\u0000${String(r[ip])}`)) files.push({ id: idForani(String(r[ia]), String(r[ii])), r });
+  }
+  return { cap, files };
 }
 const viu = (x: Cell) => !/^(true|1|sí|si|yes)$/i.test(String(x ?? '').trim());
 
@@ -173,9 +195,8 @@ export function consultaMiniatures(params: Record<string, string>) {
   const out: Record<string, { v: string; src: string }> = {};
   if (!f) return { ok: true, miniatures: out };
   const ids = params.ids ? new Set(String(params.ids).split(',').slice(0, MAX_IDS_MINIATURES)) : null;
-  const [ii, im, iv, ie] = ['id', 'miniatura', 'mini_v', 'eliminada'].map((c) => f.cap.indexOf(c));
-  for (const r of f.files) {
-    const id = String(r[ii]);
+  const [im, iv, ie] = ['miniatura', 'mini_v', 'eliminada'].map((c) => f.cap.indexOf(c));
+  for (const { id, r } of f.files) {
     if ((ids && !ids.has(id)) || !viu(r[ie]) || !r[im]) continue;
     out[id] = { v: String(r[iv] ?? ''), src: String(r[im]) };
   }
@@ -186,8 +207,8 @@ export function consultaMiniatures(params: Record<string, string>) {
 export function consultaFoto(params: Record<string, string>) {
   const arbre = arbreDe(autentica(params.codi), params);
   const f = filesFotos(arbre);
-  const [ii, ifx, ie] = ['id', 'fitxer', 'eliminada'].map((c) => f?.cap.indexOf(c) ?? -1);
-  const r = f?.files.find((x) => String(x[ii]) === String(params.foto));
+  const [ifx, ie] = ['fitxer', 'eliminada'].map((c) => f?.cap.indexOf(c) ?? -1);
+  const r = f?.files.find((x) => x.id === String(params.foto))?.r;
   if (!r || !viu(r[ie])) throw new ErrorEdicio('validacio', 'Aquesta foto no existeix o s’ha eliminat.');
   const id = String(r[ifx] ?? '');
   if (!id) throw new ErrorEdicio('validacio', 'Aquesta foto no té fitxer a Drive.');
@@ -244,25 +265,34 @@ function llegeixArbre(params: Record<string, string>) {
   const acces = autentica(params.codi);
   const arbre = arbreDe(acces, params);
   const full = obreFull();
+  const tots: Record<string, Cell[][]> = {};
   const fulls: Record<string, Cell[][]> = {};
   for (const nom of TABS) {
     const sh = full.getSheetByName(nom);
     if (!sh) throw new ErrorEdicio('config', `Al full li falta la pestanya «${nom}».`);
-    fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+    tots[nom] = valors(sh, !AMB_FILES[nom]);
+    fulls[nom] = filtra(nom, tots[nom], arbre, acces.arbres);
   }
   // Pestanyes de després (Fotos): si el full encara no les té, no hi van.
   for (const nom of TABS_OPCIONALS) {
     const sh = full.getSheetByName(nom);
-    if (sh) fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+    if (sh) fulls[nom] = filtra(nom, (tots[nom] = valors(sh, !AMB_FILES[nom])), arbre);
   }
+  // Persones compartides (3.5): els altres membres dels grups i les fitxes canòniques d'altres arbres (amb els
+  // seus llocs i fotos), perquè es vegin les dades bones. Les fotos, com sempre, sense miniatura ni fitxer.
+  const extra = filesForanes(tots, arbre);
+  for (const [tab, files] of Object.entries(extra) as [TabName, Cell[][]][])
+    if (fulls[tab] && files.length) fulls[tab] = [...fulls[tab], ...(tab === 'Fotos' ? senseFitxer(fulls[tab][0], files) : files)];
   const config: Record<string, Cell> = {};
-  for (const r of fulls.Config.slice(1)) config[String(r[0])] = r[1];
+  for (const r of tots.Config.slice(1)) config[String(r[0])] = r[1];
   if (!config[`arbre.${arbre}.arrel`]) throw new ErrorEdicio('config', `L'arbre «${arbre}» no és a la pestanya Config.`);
   return {
     ok: true,
     versio: VERSIO_API,
     arbre,
     arbres: acces.arbres,
+    /** 3.5: el nom de cada arbre del codi (per al selector), en l'ordre del codi; només els que existeixen. */
+    arbresInfo: acces.arbres.filter((a) => config[`arbre.${a}.arrel`]).map((a) => ({ id: a, nom: String(config[`arbre.${a}.nom`] || a) })),
     rol: acces.rol,
     nom: String(config[`arbre.${arbre}.nom`] || arbre),
     titol: String(config[`arbre.${arbre}.titol`] || ''),
@@ -511,7 +541,7 @@ export function provaFotos() {
   const gran = consultaFoto({ codi, arbre: g.arbre, foto: id });
   const minis = consultaMiniatures({ codi, arbre: g.arbre, ids: id });
   const fitxer = filesFotos(g.arbre)!;
-  const fila = fitxer.files.find((x) => String(x[fitxer.cap.indexOf('id')]) === id)!;
+  const fila = fitxer.files.find((x) => x.id === id)!.r;
   const f = DriveApp.getFileById(String(fila[fitxer.cap.indexOf('fitxer')]));
   const privat = f.getSharingAccess() === DriveApp.Access.PRIVATE && carpetaFotos().getSharingAccess() === DriveApp.Access.PRIVATE;
   console.log(`2. foto gran ${gran.dades === JPEG_PROVA ? 'idèntica' : 'DIFERENT'} · miniatura ${minis.miniatures[id]?.src === mini ? 'correcta' : 'INCORRECTA'} · fitxer ${privat ? 'privat' : 'NO PRIVAT'}`);

@@ -111,7 +111,7 @@ export function buildTabs(input: FullInput): Tabs {
   for (const e of input.enllacos) {
     for (const [arbre, idPersona] of Object.entries(e.membres)) {
       const canonica = arbre === e.propietari;
-      tabs.Compartides.push([e.id, arbre, idPersona, canonica, canonica ? buit(e.notes) : null]);
+      tabs.Compartides.push([e.id, arbre, idPersona, canonica, canonica ? buit(e.notes) : null, false]);
     }
   }
 

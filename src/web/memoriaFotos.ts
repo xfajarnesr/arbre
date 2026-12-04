@@ -85,6 +85,23 @@ export async function poda(arbre: string, vives: Set<string>): Promise<void> {
   }
 }
 
+/** Esborra totes les miniatures desades en aquest aparell («Surt», 3.5). */
+export async function oblidaMinis(): Promise<void> {
+  enMemoria.clear();
+  const db = await obre();
+  if (!db) return;
+  await new Promise<void>((ok) => {
+    try {
+      const tx = db.transaction(MAGATZEM, 'readwrite');
+      tx.objectStore(MAGATZEM).clear();
+      tx.oncomplete = () => ok();
+      tx.onerror = () => ok();
+    } catch {
+      ok();
+    }
+  });
+}
+
 /** Fotos grans: només a la memòria de la pestanya, les últimes que s'han vist. */
 const grans = new Map<string, string>();
 const MAX_GRANS = 24;

@@ -7,6 +7,16 @@ import type { Tree } from '../model/types';
 import { DISPOSICIO_VISOR, type Cell } from '../sheet/schema';
 import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaFoto, demanaHistorial, demanaMiniatures, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
 import { fotosPerPersona, type Foto } from './fotosModel';
+import { foranes, grupDe, llegeixMembres, type Membre } from '../sheet/compartides';
+
+/** Identificador d'aquesta pestanya (3.5): dos aparells del mateix usuari es tracten com dos usuaris en els conflictes. */
+export const APARELL = (() => {
+  try {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  } catch {
+    return Math.random().toString(36).slice(2, 14);
+  }
+})();
 
 export interface Transport {
   envia(pet: Peticio): Promise<RespostaEscriptura>;
@@ -70,7 +80,7 @@ export class Sessio {
   }
 
   private rellegeix() {
-    const f = readFull(this.resposta.fulls);
+    const f = readFull(this.resposta.fulls, { canoniques: true });
     const a = f.arbres.find((a) => a.id === this.arbre)!;
     this.tree = a.tree;
     this.arrel = a.arrel;
@@ -87,7 +97,77 @@ export class Sessio {
   }
 
   private peticio(ops: Op[], motiu?: string): Peticio {
-    return { codi: this.codi, arbre: this.arbre, revisio: this.revisio, ops, ...(motiu ? { motiu } : {}) };
+    return { codi: this.codi, arbre: this.arbre, revisio: this.revisio, ops, aparell: APARELL, ...(motiu ? { motiu } : {}) };
+  }
+
+  // ── Diversos arbres (3.5) ───────────────────────────────────────────────
+  /** El codi amb què s'ha obert aquest arbre. */
+  get codiAcces(): string {
+    return this.codi;
+  }
+  /** Arbres del codi, amb el nom (l'Apps Script d'abans de la 3.5 no l'envia: llavors només aquest). */
+  get arbresInfo(): { id: string; nom: string }[] {
+    return this.resposta.arbresInfo ?? [{ id: this.arbre, nom: this.resposta.nom }];
+  }
+  nomArbre(id: string): string {
+    return this.arbresInfo.find((a) => a.id === id)?.nom ?? (id === this.arbre ? this.resposta.nom : this.config(`arbre.${id}.nom`) || id);
+  }
+  private membres(): Membre[] {
+    return llegeixMembres(this.resposta.fulls.Compartides);
+  }
+  /**
+   * Si la persona és compartida amb altres arbres: les altres fitxes del grup i la canònica (on s'editen les dades).
+   * `aqui`: la canònica és la d'aquest arbre.
+   */
+  compartida(id: string): { altres: Membre[]; canonica?: Membre; aqui: boolean } | null {
+    const g = grupDe(this.membres(), this.arbre, id);
+    if (g.length < 2) return null;
+    const canonica = g.find((m) => m.canonica);
+    return { altres: g.filter((m) => m.arbre !== this.arbre), canonica, aqui: canonica?.arbre === this.arbre };
+  }
+  /** Es poden canviar les dades i les fotos d'aquesta persona en aquest arbre (no és còpia d'una canònica d'un altre). */
+  dadesEditables(id: string): boolean {
+    const c = this.compartida(id);
+    return !c || !c.canonica || c.aqui;
+  }
+  /** La persona d'aquest arbre que correspon a una persona d'un altre arbre, si estan enllaçades. */
+  enllacada(arbre: string, id: string): string | undefined {
+    return grupDe(this.membres(), arbre, id).find((m) => m.arbre === this.arbre)?.persona;
+  }
+  /**
+   * Amb el que diu `?nomes=revisio`: la còpia que tenim d'aquest arbre ha quedat vella? Ho és si s'ha tocat aquest
+   * arbre o alguna fitxa canònica d'un altre arbre que es veu aquí. Sense detall (Apps Script antic), sí.
+   */
+  esVella(r: RespostaRevisio): boolean {
+    if (!(r.revisio > this.revisio)) return false;
+    if (!r.arbres) return true;
+    if (r.arbres.includes(this.arbre)) return true;
+    const canon = new Set(foranes(this.membres(), this.arbre).map((f) => `${f.arbre}/${f.persona}`));
+    return (r.persones ?? []).some((p) => canon.has(p));
+  }
+  /** El full ha avançat però res del que es veu aquí no ha canviat: la còpia passa a la revisió nova. */
+  avancaRevisio(revisio: number) {
+    if (revisio <= this.revisio) return;
+    this.revisio = revisio;
+    const C = this.resposta.fulls.Config;
+    const r = C.find((x) => str(x[0]) === CLAU_REVISIO);
+    if (r) r[1] = String(revisio);
+  }
+  /** Còpia nova de l'arbre (després de comprovar que la vella ha quedat vella): substitueix la local. */
+  posaResposta(r: RespostaOk) {
+    this.resposta = r;
+    this.revisio = r.revisio ?? 0;
+    this.avisada = Math.max(this.avisada, this.revisio);
+    this.rellegeix();
+    this.ev.canvi();
+  }
+  /** La resposta tal com és ara (amb els canvis desats), per guardar-la a l'aparell. */
+  instantania(): RespostaOk {
+    return { ...this.resposta, revisio: this.revisio };
+  }
+  /** Consulta de revisió sense avisar (per decidir si cal renovar la còpia). */
+  async revisioActual(): Promise<RespostaRevisio | RespostaError> {
+    return this.t.revisio(this.revisio);
   }
 
   private copia() {
@@ -208,7 +288,10 @@ export class Sessio {
     try {
       const r = await this.t.revisio(des);
       // Mentre es feia la consulta pot haver acabat una escriptura pròpia.
-      if (r.ok && !this.desant && this.revisio === des && r.revisio > des) this.avisa(r.revisio, r.usuaris ?? []);
+      if (!r.ok || this.desant || this.revisio !== des || !(r.revisio > des)) return;
+      // 3.5: si el que ha canviat és d'un altre arbre i aquí no es veu, la còpia segueix bona.
+      if (this.esVella(r)) this.avisa(r.revisio, r.usuaris ?? []);
+      else this.avancaRevisio(r.revisio);
     } catch {
       /* sense connexió */
     }

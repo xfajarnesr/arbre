@@ -1,7 +1,7 @@
 /**
  * Arbre genealògic — Apps Script (sessions 3.1–3.4: lectura, escriptura segura i fotos).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 75cb1e2c. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: 9e6ce17b. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -163,7 +163,7 @@ var Arbre = (() => {
       t("context", 260)
     ],
     Config: [t("clau", 260), t("valor", 300), t("descripcio", 380)],
-    Compartides: [t("id_global", 200), t("arbre"), t("id_persona", 90), b("canonica", 80), t("notes", 260)],
+    Compartides: [t("id_global", 200), t("arbre"), t("id_persona", 90), b("canonica", 80), t("notes", 260), eliminada],
     // 3.4. «fitxer»: id del fitxer de Drive (carpeta privada de l'Apps Script). «miniatura»: data URL JPEG de 96 px
     // (la cara retallada), «mini_v»: la seva versió (canvia quan es torna a retallar; serveix per a la memòria cau),
     // «retall»: el quadrat de la miniatura dins de la foto, «x,y,costat» en fraccions de l'amplada i l'alçada.
@@ -185,6 +185,64 @@ var Arbre = (() => {
       eliminada
     ]
   };
+
+  // src/sheet/compartides.ts
+  var si = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
+  function llegeixMembres(rows) {
+    if (!(rows == null ? void 0 : rows.length)) return [];
+    const cap = rows[0].map((c2) => str(c2).trim());
+    const c = (r, k) => cap.indexOf(k) < 0 ? "" : str(r[cap.indexOf(k)]).trim();
+    return rows.slice(1).filter((r) => c(r, "id_global") && c(r, "arbre") && c(r, "id_persona") && !si(c(r, "eliminada"))).map((r) => ({ global: c(r, "id_global"), arbre: c(r, "arbre"), persona: c(r, "id_persona"), canonica: si(c(r, "canonica")), notes: c(r, "notes") }));
+  }
+  function grupDe(ms, arbre, persona) {
+    const m = ms.find((x) => x.arbre === arbre && x.persona === persona);
+    return m ? ms.filter((x) => x.global === m.global) : [];
+  }
+  function canonicaDe(ms, arbre, persona) {
+    return grupDe(ms, arbre, persona).find((x) => x.canonica);
+  }
+  function canonicaForana(ms, arbre, persona) {
+    const c = canonicaDe(ms, arbre, persona);
+    return c && c.arbre !== arbre ? c : void 0;
+  }
+  function foranes(ms, arbre) {
+    const out = [];
+    for (const m of ms) {
+      if (m.arbre !== arbre) continue;
+      const c = canonicaForana(ms, arbre, m.persona);
+      if (c) out.push({ local: m.persona, arbre: c.arbre, persona: c.persona });
+    }
+    return out;
+  }
+  var idForani = (arbre, id) => `${arbre}:${id}`;
+  function filesForanes(tots, arbre) {
+    const ms = llegeixMembres(tots.Compartides);
+    const grups = new Set(ms.filter((m) => m.arbre === arbre).map((m) => m.global));
+    if (!grups.size) return {};
+    const out = {};
+    const C = tots.Compartides;
+    const ic = C[0].map((c) => str(c).trim());
+    out.Compartides = C.slice(1).filter((r) => grups.has(str(r[ic.indexOf("id_global")]).trim()) && str(r[ic.indexOf("arbre")]).trim() !== arbre);
+    const fs = foranes(ms, arbre);
+    if (!fs.length) return out;
+    const clau2 = new Set(fs.map((f) => `${f.arbre}\0${f.persona}`));
+    const de = (tab, col) => {
+      const T = tots[tab];
+      if (!(T == null ? void 0 : T.length)) return [];
+      const cap = T[0].map((c) => str(c).trim());
+      const ia = cap.indexOf("arbre"), ip = cap.indexOf(col);
+      return T.slice(1).filter((r) => clau2.has(`${str(r[ia]).trim()}\0${str(r[ip]).trim()}`));
+    };
+    out.Persones = de("Persones", "id");
+    out.Fotos = de("Fotos", "persona");
+    const P = tots.Persones[0].map((c) => str(c).trim());
+    const llocs = /* @__PURE__ */ new Set();
+    for (const r of out.Persones) for (const k of ["naix_lloc", "mort_lloc"]) if (str(r[P.indexOf(k)]).trim()) llocs.add(`${str(r[P.indexOf("arbre")]).trim()}\0${str(r[P.indexOf(k)]).trim()}`);
+    const L = tots.Llocs;
+    const il = L[0].map((c) => str(c).trim());
+    out.Llocs = L.slice(1).filter((r) => llocs.has(`${str(r[il.indexOf("arbre")]).trim()}\0${str(r[il.indexOf("nom")]).trim()}`));
+    return out;
+  }
 
   // src/import/sheet.ts
   var str = (c) => c == null ? "" : typeof c === "boolean" ? c ? "TRUE" : "FALSE" : String(c);
@@ -299,7 +357,7 @@ var Arbre = (() => {
   var MAX_TEXT = 5e3;
   var MAX_DECISIONS = 45e3;
   var TIPUS_UNIO = ["matrimoni", "parella", "desconegut"];
-  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "pujaFoto", "editaFoto", "desfes"];
+  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "pujaFoto", "editaFoto", "comparteix", "desfes"];
   var err = (codi, m, extra) => new ErrorEdicio(codi, m, extra);
   var vbool = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
   var Estat = class {
@@ -312,7 +370,7 @@ var Arbre = (() => {
       return (_b = (_a = this.t)[tab]) != null ? _b : _a[tab] = new Taula(tab, this.m.llegeix(tab));
     }
     bolca() {
-      for (const tab of ["Llocs", "Persones", "Unions", "Fills", "Posicions", "Fotos", "Canvis", "Config"]) {
+      for (const tab of ["Llocs", "Persones", "Unions", "Fills", "Posicions", "Fotos", "Compartides", "Canvis", "Config"]) {
         const t2 = this.t[tab];
         if (t2 == null ? void 0 : t2.canviada) t2.bolca(this.m);
       }
@@ -331,7 +389,7 @@ var Arbre = (() => {
       if (!ctx || typeof ctx.rev !== "number" || !ctx.op) continue;
       out.push({
         i,
-        c: {
+        c: __spreadValues({
           id: T.txt(i, "id"),
           op: ctx.op,
           rev: ctx.rev,
@@ -345,7 +403,7 @@ var Arbre = (() => {
           valor_antic: T.txt(i, "valor_antic"),
           valor_nou: T.txt(i, "valor_nou"),
           estat: T.txt(i, "estat")
-        }
+        }, ctx.ap ? { aparell: ctx.ap } : {})
       });
     }
     return out;
@@ -369,7 +427,8 @@ var Arbre = (() => {
     if (desfer) ctx.desfes(pet.ops[0].op);
     else for (const op of pet.ops) ctx.aplica(op);
     const canvis = ctx.canvis;
-    const altres = pet.revisio !== void 0 && pet.revisio < rev ? llegeixCanvis(E.taula("Canvis")).map((f) => f.c).filter((c) => c.arbre === pet.arbre && c.rev > pet.revisio && c.usuari !== acces.nom) : [];
+    const unAltre = (c) => c.usuari !== acces.nom || !!pet.aparell && !!c.aparell && c.aparell !== pet.aparell;
+    const altres = pet.revisio !== void 0 && pet.revisio < rev ? llegeixCanvis(E.taula("Canvis")).map((f) => f.c).filter((c) => c.arbre === pet.arbre && c.rev > pet.revisio && unAltre(c)) : [];
     if (!canvis.length) return { ok: true, op: "", revisio: rev, ids: ctx.ids, canvis: [], avisos: ctx.avisos, altres };
     if (!desfer) {
       const nostres = new Set(canvis.map(clau));
@@ -381,6 +440,7 @@ var Arbre = (() => {
     canvis.forEach((c, n2) => {
       var _a;
       c.id = `${ctx.opId}.${n2 + 1}`;
+      if (pet.aparell) c.aparell = pet.aparell;
       K.afegeix({
         id: c.id,
         data_hora: c.data_hora,
@@ -395,7 +455,7 @@ var Arbre = (() => {
         font: "visor",
         categoria: desfer ? "desfer" : "edicio",
         estat: "aplicada",
-        context: JSON.stringify(__spreadValues({ op: ctx.opId, rev: ctx.rev, tipus: c.tipus }, ctx.desfa ? { desfa: ctx.desfa } : {}))
+        context: JSON.stringify(__spreadValues(__spreadValues({ op: ctx.opId, rev: ctx.rev, tipus: c.tipus }, ctx.desfa ? { desfa: ctx.desfa } : {}), pet.aparell ? { ap: pet.aparell } : {}))
       });
     });
     C.posa(fr, "valor", String(ctx.rev));
@@ -416,9 +476,30 @@ var Arbre = (() => {
     const C = E.taula("Config");
     const fr = C.troba((i) => C.txt(i, "clau") === CLAU_REVISIO);
     const revisio = fr < 0 ? 0 : Number(C.txt(fr, "valor") || 0);
-    if (!(revisio > des)) return { revisio, usuaris: [] };
-    const usuaris = llegeixCanvis(E.taula("Canvis")).filter((f) => f.c.arbre === arbre && f.c.rev > des).map((f) => f.c.usuari);
-    return { revisio, usuaris: [...new Set(usuaris)] };
+    if (!(revisio > des)) return { revisio, usuaris: [], arbres: [], persones: [] };
+    const nous = llegeixCanvis(E.taula("Canvis")).filter((f) => f.c.rev > des).map((f) => f.c);
+    const usuaris = nous.filter((c) => c.arbre === arbre).map((c) => c.usuari);
+    const arbres = new Set(nous.map((c) => c.arbre));
+    const persones = /* @__PURE__ */ new Set();
+    let fotos = null;
+    for (const c of nous) {
+      if (c.entitat === "persona") persones.add(`${c.arbre}/${c.id_entitat}`);
+      if (c.entitat === "compartida") {
+        const [, a, p] = c.id_entitat.split("/");
+        arbres.add(a);
+        persones.add(`${a}/${p}`);
+      }
+      if (c.entitat === "foto") {
+        try {
+          fotos != null ? fotos : fotos = E.taula("Fotos");
+          const F = fotos;
+          const i = F.troba((k) => F.txt(k, "arbre") === c.arbre && F.txt(k, "id") === c.id_entitat);
+          if (i >= 0) persones.add(`${c.arbre}/${F.txt(i, "persona")}`);
+        } catch (e) {
+        }
+      }
+    }
+    return { revisio, usuaris: [...new Set(usuaris)], arbres: [...arbres], persones: [...persones] };
   }
   function historialDe(m, arbre, persona, maxim = 15) {
     const E = new Estat(m);
@@ -432,7 +513,7 @@ var Arbre = (() => {
       for (let i = 0; i < Fo.files.length; i++) if (Fo.txt(i, "arbre") === arbre && Fo.txt(i, "persona") === persona) fotos.add(Fo.txt(i, "id"));
     } catch (e) {
     }
-    const toca = (c) => c.entitat === "foto" && fotos.has(c.id_entitat) || c.entitat === "persona" && c.id_entitat === persona || c.entitat === "unio" && unions.has(c.id_entitat) || c.entitat === "fill" && (c.id_entitat.split(">")[1] === persona || unions.has(c.id_entitat.split(">")[0]));
+    const toca = (c) => c.entitat === "compartida" && c.id_entitat.endsWith(`/${arbre}/${persona}`) || c.entitat === "foto" && fotos.has(c.id_entitat) || c.entitat === "persona" && c.id_entitat === persona || c.entitat === "unio" && unions.has(c.id_entitat) || c.entitat === "fill" && (c.id_entitat.split(">")[1] === persona || unions.has(c.id_entitat.split(">")[0]));
     const ops = [...new Set(tots.filter((f) => toca(f.c)).sort((a, b2) => b2.c.rev - a.c.rev).map((f) => f.c.op))].slice(0, maxim);
     return ops.map((op) => {
       const fs = tots.filter((f) => f.c.op === op).map((f) => f.c);
@@ -463,6 +544,7 @@ var Arbre = (() => {
     if (!desfer && (typeof pet.revisio !== "number" || !Number.isInteger(pet.revisio) || pet.revisio < 0))
       throw err("peticio", "Falta la revisió del full amb què treballes (revisio).");
     if (pet.motiu !== void 0 && (typeof pet.motiu !== "string" || pet.motiu.length > MAX_TEXT)) throw err("peticio", "El motiu ha de ser un text curt.");
+    if (pet.aparell !== void 0 && (typeof pet.aparell !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(pet.aparell))) throw err("peticio", "L'identificador de l'aparell no és vàlid.");
   }
   var kindCol = (tab, camp) => {
     var _a, _b;
@@ -664,6 +746,7 @@ var Arbre = (() => {
         case "editaPersona": {
           const id = this.resol(op.id, "l'id de la persona");
           const i = this.viva(P, id, "persona");
+          this.nomesCanonica(id, "Les seves dades");
           for (const [k, v] of Object.entries(this.campsPersona(op.camps))) this.posa(P, i, "persona", id, k, v);
           this.afectats.add(id);
           return;
@@ -791,9 +874,12 @@ var Arbre = (() => {
             const fill = F.troba((k) => F.txt(k, "arbre") === this.arbre && F.txt(k, "fill") === id && !F.bool(k, "eliminada")) >= 0;
             if (parelles || fill) this.avisos.push(`${this.nom(id)} desapareix de ${parelles} ${parelles === 1 ? "unió" : "unions"} com a parella${fill ? " i de la llista de fills dels seus pares" : ""}.`);
           }
+          if (op.entitat === "foto") this.nomesCanonica(T.txt(i, "persona"), "Les seves fotos");
           this.posa(T, i, op.entitat, id, "eliminada", op.tipus === "elimina");
           return;
         }
+        case "comparteix":
+          return this.comparteix(op);
         case "fixaPosicio": {
           const id = this.resol(op.id, "l'id");
           if (op.element !== "persona" && op.element !== "unio") throw err("peticio", "L'element ha de ser persona o unio.");
@@ -854,6 +940,7 @@ var Arbre = (() => {
         case "pujaFoto": {
           const persona = this.resol(op.persona, "la persona de la foto");
           this.viva(P, persona, "persona");
+          this.nomesCanonica(persona, "Les seves fotos");
           const Fo = this.Fo;
           if (typeof op.imatge !== "string" || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(op.imatge)) throw err("validacio", "La foto ha d'arribar com a JPEG en base64.");
           if (op.imatge.length > MAX_FOTO_B64) throw err("validacio", "La foto és massa gran (el navegador l'havia de reduir a 1.600 px).");
@@ -899,6 +986,7 @@ var Arbre = (() => {
           const i = this.fila(Fo, id);
           if (i < 0) throw err("validacio", `No hi ha cap foto «${id}» a l'arbre.`);
           if (Fo.bool(i, "eliminada")) throw err("validacio", `La foto «${id}» està eliminada.`);
+          this.nomesCanonica(Fo.txt(i, "persona"), "Les seves fotos");
           const c = this.campsFoto(op.camps);
           if ("miniatura" in c !== "mini_v" in c) throw err("validacio", "Una miniatura nova necessita la seva versió (mini_v).");
           if (c.principal === true) {
@@ -910,6 +998,74 @@ var Arbre = (() => {
         case "desfes":
           throw err("peticio", "Desfer ha d'anar sol a la petició.");
       }
+    }
+    // ── Persones compartides (3.5) ──────────────────────────────────────────
+    get Co() {
+      const T = this.E.taula("Compartides");
+      T.col("eliminada");
+      return T;
+    }
+    membres() {
+      let T;
+      try {
+        T = this.E.taula("Compartides");
+      } catch (e) {
+        return [];
+      }
+      return llegeixMembres([T.cap, ...T.files]);
+    }
+    nomArbre(id) {
+      const C = this.E.taula("Config");
+      const i = C.troba((r) => C.txt(r, "clau") === `arbre.${id}.nom`);
+      return i >= 0 && C.txt(i, "valor") || id;
+    }
+    /** Les dades d'una persona compartida només es canvien a la seva fitxa canònica. */
+    nomesCanonica(persona, que) {
+      const c = canonicaForana(this.membres(), this.arbre, persona);
+      if (c) throw err("validacio", `${this.nom(persona)} també és a l'arbre «${this.nomArbre(c.arbre)}». ${que} s'editen només allà (a la seva fitxa principal) i es veuen a tots dos arbres.`);
+    }
+    comparteix(op) {
+      var _a, _b;
+      const persona = this.resol(op.persona, "la persona");
+      this.viva(this.P, persona, "persona");
+      if (typeof op.arbre !== "string" || !op.arbre || typeof op.id !== "string" || !ID_VALID.test(op.id)) throw err("peticio", "Falta l'arbre o la persona de l'altre arbre.");
+      if (op.arbre === this.arbre) throw err("validacio", "Per enllaçar dues fitxes del mateix arbre fes servir «Ja és a l’arbre».");
+      if (!this.acces.arbres.includes(op.arbre)) throw err("permis", `Aquest codi no dona accés a l'arbre «${op.arbre}».`);
+      const P = this.P;
+      const C = this.E.taula("Config");
+      const teArbre = C.troba((r) => C.txt(r, "clau") === `arbre.${op.arbre}.arrel`) >= 0;
+      if (teArbre) {
+        const j = P.troba((i) => P.txt(i, "arbre") === op.arbre && P.txt(i, "id") === op.id);
+        if (j < 0) throw err("validacio", `No hi ha cap persona «${op.id}» a l'arbre «${this.nomArbre(op.arbre)}».`);
+        if (P.bool(j, "eliminada")) throw err("validacio", `La persona «${op.id}» de l'arbre «${this.nomArbre(op.arbre)}» està eliminada.`);
+      }
+      const ms = this.membres();
+      if (grupDe(ms, this.arbre, persona).length) throw err("validacio", `${this.nom(persona)} ja està enllaçada amb una persona d'un altre arbre.`);
+      const grup = grupDe(ms, op.arbre, op.id);
+      if (grup.some((m) => m.arbre === this.arbre)) throw err("validacio", `Aquesta persona de l'arbre «${this.nomArbre(op.arbre)}» ja està enllaçada amb una altra d'aquest arbre.`);
+      const Co = this.Co;
+      const vell = Co.troba((r) => Co.txt(r, "arbre") === op.arbre && Co.txt(r, "id_persona") === op.id && Co.bool(r, "canonica"));
+      const global = (_b = (_a = grup[0]) == null ? void 0 : _a.global) != null ? _b : vell >= 0 ? Co.txt(vell, "id_global") : this.nouGlobal(op.arbre, op.id);
+      const fila = (arbre, id, canonica) => {
+        const i = Co.troba((r) => Co.txt(r, "id_global") === global && Co.txt(r, "arbre") === arbre && Co.txt(r, "id_persona") === id);
+        const k = `${global}/${arbre}/${id}`;
+        if (i >= 0) {
+          this.posa(Co, i, "compartida", k, "eliminada", false);
+          this.posa(Co, i, "compartida", k, "canonica", canonica);
+        } else {
+          Co.afegeix({ id_global: global, arbre, id_persona: id, canonica, eliminada: false });
+          this.log("compartida", k, CAMP_FILA, "", JSON.stringify({ canonica }));
+        }
+      };
+      if (!grup.length) fila(op.arbre, op.id, true);
+      fila(this.arbre, persona, false);
+      this.afectats.add(persona);
+    }
+    nouGlobal(arbre, id) {
+      const Co = this.Co;
+      let g = `${arbre}-${id}`;
+      for (let n2 = 2; Co.troba((r) => Co.txt(r, "id_global") === g) >= 0; n2++) g = `${arbre}-${id}-${n2}`;
+      return g;
     }
     // ── Fotos (3.4) ─────────────────────────────────────────────────────────
     get Fo() {
@@ -1041,6 +1197,11 @@ var Arbre = (() => {
           return { T: this.E.taula("Llocs"), i: this.filaLloc(c.id_entitat) };
         case "foto":
           return { T: this.Fo, i: this.fila(this.Fo, c.id_entitat) };
+        case "compartida": {
+          const Co = this.Co;
+          const [g, a, p] = c.id_entitat.split("/");
+          return { T: Co, i: Co.troba((r) => Co.txt(r, "id_global") === g && Co.txt(r, "arbre") === a && Co.txt(r, "id_persona") === p) };
+        }
       }
       return { T: this.P, i: -1 };
     }
@@ -1178,21 +1339,23 @@ var Arbre = (() => {
     for (const r of v) for (let c = 0; c < r.length; c++) if (r[c] instanceof Date) r[c] = Utilities.formatDate(r[c], "UTC", "yyyy-MM-dd");
     return v;
   }
-  function filtra(nom, v, arbre) {
+  function filtra(nom, v, arbre, arbres = [arbre]) {
     if (v.length <= 1) return v;
     const cap = v[0];
-    if (nom === "Config") return [cap, ...v.slice(1).filter((r) => {
-      const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\./);
-      return !m || m[2] === arbre;
-    })];
+    if (nom === "Config")
+      return [cap, ...v.slice(1).filter((r) => {
+        const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\.(.*)$/);
+        return !m || m[2] === arbre || m[1] === "arbre" && m[3] === "nom" && arbres.includes(m[2]);
+      })];
     const ia = cap.indexOf("arbre");
     if (ia < 0) return [cap];
-    if (nom === "Fotos") {
-      const treu = ["miniatura", "fitxer"].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
-      return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => r.map((c, i) => treu.includes(i) ? "" : c))];
-    }
+    if (nom === "Fotos") return [cap, ...senseFitxer(cap, v.slice(1).filter((r) => String(r[ia]) === arbre))];
     const id = nom === "Posicions" ? cap.indexOf("disposicio") : -1;
     return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
+  }
+  function senseFitxer(cap, files) {
+    const treu = ["miniatura", "fitxer"].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
+    return files.map((r) => r.map((c, i) => treu.includes(i) ? "" : c));
   }
   function doGet(e) {
     var _a, _b;
@@ -1228,12 +1391,20 @@ var Arbre = (() => {
   }
   function filesFotos(arbre) {
     var _a;
-    const sh = obreFull().getSheetByName("Fotos");
+    const full = obreFull();
+    const sh = full.getSheetByName("Fotos");
     if (!sh) return null;
     const v = valors(sh);
     const cap = ((_a = v[0]) != null ? _a : []).map((c) => String(c != null ? c : "").trim());
-    const ia = cap.indexOf("arbre");
-    return { cap, files: v.slice(1).filter((r) => String(r[ia]) === arbre) };
+    const [ia, ii, ip] = ["arbre", "id", "persona"].map((c) => cap.indexOf(c));
+    const files = v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => ({ id: String(r[ii]), r }));
+    const co = full.getSheetByName("Compartides");
+    const fs = co ? foranes(llegeixMembres(valors(co)), arbre) : [];
+    if (fs.length) {
+      const clau2 = new Set(fs.map((f) => `${f.arbre}\0${f.persona}`));
+      for (const r of v.slice(1)) if (String(r[ia]) !== arbre && clau2.has(`${String(r[ia])}\0${String(r[ip])}`)) files.push({ id: idForani(String(r[ia]), String(r[ii])), r });
+    }
+    return { cap, files };
   }
   var viu = (x) => !/^(true|1|sí|si|yes)$/i.test(String(x != null ? x : "").trim());
   function consultaMiniatures(params) {
@@ -1243,25 +1414,24 @@ var Arbre = (() => {
     const out = {};
     if (!f) return { ok: true, miniatures: out };
     const ids = params.ids ? new Set(String(params.ids).split(",").slice(0, MAX_IDS_MINIATURES)) : null;
-    const [ii, im, iv, ie] = ["id", "miniatura", "mini_v", "eliminada"].map((c) => f.cap.indexOf(c));
-    for (const r of f.files) {
-      const id = String(r[ii]);
+    const [im, iv, ie] = ["miniatura", "mini_v", "eliminada"].map((c) => f.cap.indexOf(c));
+    for (const { id, r } of f.files) {
       if (ids && !ids.has(id) || !viu(r[ie]) || !r[im]) continue;
       out[id] = { v: String((_a = r[iv]) != null ? _a : ""), src: String(r[im]) };
     }
     return { ok: true, miniatures: out };
   }
   function consultaFoto(params) {
-    var _a;
+    var _a, _b;
     const arbre = arbreDe(autentica(params.codi), params);
     const f = filesFotos(arbre);
-    const [ii, ifx, ie] = ["id", "fitxer", "eliminada"].map((c) => {
+    const [ifx, ie] = ["fitxer", "eliminada"].map((c) => {
       var _a2;
       return (_a2 = f == null ? void 0 : f.cap.indexOf(c)) != null ? _a2 : -1;
     });
-    const r = f == null ? void 0 : f.files.find((x) => String(x[ii]) === String(params.foto));
+    const r = (_a = f == null ? void 0 : f.files.find((x) => x.id === String(params.foto))) == null ? void 0 : _a.r;
     if (!r || !viu(r[ie])) throw new ErrorEdicio("validacio", "Aquesta foto no existeix o s’ha eliminat.");
-    const id = String((_a = r[ifx]) != null ? _a : "");
+    const id = String((_b = r[ifx]) != null ? _b : "");
     if (!id) throw new ErrorEdicio("validacio", "Aquesta foto no té fitxer a Drive.");
     const carpeta = prop("CARPETA_FOTOS");
     let fitxer;
@@ -1310,31 +1480,38 @@ var Arbre = (() => {
     const acces = autentica(params.codi);
     const arbre = arbreDe(acces, params);
     const full = obreFull();
+    const tots = {};
     const fulls = {};
     for (const nom of TABS) {
       const sh = full.getSheetByName(nom);
       if (!sh) throw new ErrorEdicio("config", `Al full li falta la pestanya «${nom}».`);
-      fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+      tots[nom] = valors(sh, !AMB_FILES[nom]);
+      fulls[nom] = filtra(nom, tots[nom], arbre, acces.arbres);
     }
     for (const nom of TABS_OPCIONALS) {
       const sh = full.getSheetByName(nom);
-      if (sh) fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+      if (sh) fulls[nom] = filtra(nom, tots[nom] = valors(sh, !AMB_FILES[nom]), arbre);
     }
+    const extra = filesForanes(tots, arbre);
+    for (const [tab, files] of Object.entries(extra))
+      if (fulls[tab] && files.length) fulls[tab] = [...fulls[tab], ...tab === "Fotos" ? senseFitxer(fulls[tab][0], files) : files];
     const config = {};
-    for (const r of fulls.Config.slice(1)) config[String(r[0])] = r[1];
+    for (const r of tots.Config.slice(1)) config[String(r[0])] = r[1];
     if (!config[`arbre.${arbre}.arrel`]) throw new ErrorEdicio("config", `L'arbre «${arbre}» no és a la pestanya Config.`);
     return {
       ok: true,
       versio: VERSIO_API,
       arbre,
       arbres: acces.arbres,
+      /** 3.5: el nom de cada arbre del codi (per al selector), en l'ordre del codi; només els que existeixen. */
+      arbresInfo: acces.arbres.filter((a) => config[`arbre.${a}.arrel`]).map((a) => ({ id: a, nom: String(config[`arbre.${a}.nom`] || a) })),
       rol: acces.rol,
       nom: String(config[`arbre.${arbre}.nom`] || arbre),
       titol: String(config[`arbre.${arbre}.titol`] || ""),
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "75cb1e2c",
+      codiVersio: "9e6ce17b",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1498,7 +1675,7 @@ var Arbre = (() => {
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"75cb1e2c"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"9e6ce17b"}`);
   }
   function provaEscriptura() {
     var _a, _b;
@@ -1546,7 +1723,7 @@ var Arbre = (() => {
     const gran = consultaFoto({ codi, arbre: g.arbre, foto: id });
     const minis = consultaMiniatures({ codi, arbre: g.arbre, ids: id });
     const fitxer = filesFotos(g.arbre);
-    const fila = fitxer.files.find((x) => String(x[fitxer.cap.indexOf("id")]) === id);
+    const fila = fitxer.files.find((x) => x.id === id).r;
     const f = DriveApp.getFileById(String(fila[fitxer.cap.indexOf("fitxer")]));
     const privat = f.getSharingAccess() === DriveApp.Access.PRIVATE && carpetaFotos().getSharingAccess() === DriveApp.Access.PRIVATE;
     console.log(`2. foto gran ${gran.dades === JPEG_PROVA ? "idèntica" : "DIFERENT"} · miniatura ${((_a = minis.miniatures[id]) == null ? void 0 : _a.src) === mini ? "correcta" : "INCORRECTA"} · fitxer ${privat ? "privat" : "NO PRIVAT"}`);

@@ -4,6 +4,7 @@ import type { Correccio, EstatCorreccio } from '../corrections/types';
 import type { CrossLink, Event, Layout, Person, Point, Sex, Tree, Union, UnionType } from '../model/types';
 import { COLUMNS, COLUMNES_LLOC, SEP, TABS, type Cell, type TabName } from '../sheet/schema';
 import { parseDate } from './common';
+import { foranes as foranesDe, llegeixMembres } from '../sheet/compartides';
 
 export type Fulls = Record<string, Cell[][]>;
 
@@ -54,20 +55,44 @@ function taula(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
   return out;
 }
 
+function persona(r: Fila): Person {
+  const revisar = llista(r.revisar);
+  return {
+    id: r.id,
+    noms: r.noms,
+    cognom1: r.cognom1,
+    cognom2: r.cognom2,
+    sexe: (['M', 'F'].includes(r.sexe.toUpperCase()) ? r.sexe.toUpperCase() : 'U') as Sex,
+    naixement: event(r.naix_data, r.naix_lloc),
+    defuncio: { ...event(r.mort_data, r.mort_lloc), ...(bool(r.difunt) ? { isDead: true } : {}) },
+    notes: r.notes,
+    fonts: llista(r.fonts),
+    ...(revisar.length ? { revisar } : {}),
+  };
+}
+
 function event(date: string, place: string): Event {
   const e: Event = { ...parseDate(date) };
   if (place) e.place = place;
   return e;
 }
 
-export function readFull(fulls: Fulls): FullData {
+export interface OpcionsLectura {
+  /**
+   * 3.5: les persones compartides que són còpia d'una fitxa canònica d'un altre arbre prenen les dades de la canònica
+   * (si la fila hi és). El visor ho demana; l'anada i tornada amb el GEDCOM, no (cada arbre té les seves files).
+   */
+  canoniques?: boolean;
+}
+
+export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
   for (const tab of TABS) if (!fulls[tab]) throw new Error(`Falta la pestanya «${tab}»`);
   const avisos: string[] = [];
   const T = Object.fromEntries(TABS.map((tab) => [tab, taula(fulls, tab, avisos)])) as Record<TabName, Fila[]>;
   // Files eliminades (marca de la 3.1): no formen part de l'arbre. Les referències a persones eliminades es treuen sense avís.
   const eliminades = new Set(T.Persones.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
   const unionsEliminades = new Set(T.Unions.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
-  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs'] as const) T[tab] = T[tab].filter((r) => !bool(r.eliminada));
+  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs', 'Compartides'] as const) T[tab] = T[tab].filter((r) => !bool(r.eliminada));
   const viva = (arbre: string, id: string) => !eliminades.has(`${arbre}\u0000${id}`);
   T.Fills = T.Fills.filter((r) => viva(r.arbre, r.fill) && !unionsEliminades.has(`${r.arbre}\u0000${r.unio}`));
 
@@ -76,25 +101,14 @@ export function readFull(fulls: Fulls): FullData {
   if (config.versio_esquema !== '1') throw new Error(`Versió d'esquema no suportada: «${config.versio_esquema}»`);
 
   // Arbres, en l'ordre de Config.
-  const ids = [...new Set(Object.keys(config).map((k) => k.match(/^arbre\.([^.]+)\./)?.[1]).filter((x): x is string => !!x))];
+  // (Només els que tenen arrel: la resposta d'un arbre porta també el nom dels altres, per al selector.)
+  const ids = [...new Set(Object.keys(config).map((k) => k.match(/^arbre\.([^.]+)\.arrel$/)?.[1]).filter((x): x is string => !!x))];
   const arbres = ids.map((id) => {
     const persones: Record<string, Person> = {};
     const ordre: string[] = [];
     for (const r of T.Persones.filter((x) => x.arbre === id)) {
       if (persones[r.id]) throw new Error(`Persones fila ${r._fila}: l'id ${r.id} ja existeix a l'arbre ${id}`);
-      const revisar = llista(r.revisar);
-      persones[r.id] = {
-        id: r.id,
-        noms: r.noms,
-        cognom1: r.cognom1,
-        cognom2: r.cognom2,
-        sexe: (['M', 'F'].includes(r.sexe.toUpperCase()) ? r.sexe.toUpperCase() : 'U') as Sex,
-        naixement: event(r.naix_data, r.naix_lloc),
-        defuncio: { ...event(r.mort_data, r.mort_lloc), ...(bool(r.difunt) ? { isDead: true } : {}) },
-        notes: r.notes,
-        fonts: llista(r.fonts),
-        ...(revisar.length ? { revisar } : {}),
-      };
+      persones[r.id] = persona(r);
       ordre.push(r.id);
     }
     const fills = new Map<string, { ordre: number; fill: string }[]>();
@@ -134,7 +148,18 @@ export function readFull(fulls: Fulls): FullData {
     };
     return { id, arrel: config[`arbre.${id}.arrel`] ?? '', tree };
   });
-  for (const r of T.Persones) if (!ids.includes(r.arbre)) avisos.push(`Persones fila ${r._fila}: l'arbre «${r.arbre}» no és a Config`);
+  // Files d'altres arbres que la resposta d'un arbre porta a propòsit (fitxes canòniques de persones compartides).
+  const foranes = new Set(T.Compartides.filter((r) => bool(r.canonica)).map((r) => `${r.arbre}\u0000${r.id_persona}`));
+  for (const r of T.Persones) if (!ids.includes(r.arbre) && !foranes.has(`${r.arbre}\u0000${r.id}`)) avisos.push(`Persones fila ${r._fila}: l'arbre «${r.arbre}» no és a Config`);
+  if (opcions.canoniques) {
+    const fila = new Map(T.Persones.map((r) => [`${r.arbre}\u0000${r.id}`, r]));
+    const ms = llegeixMembres(fulls.Compartides);
+    for (const a of arbres)
+      for (const f of foranesDe(ms, a.id)) {
+        const r = fila.get(`${f.arbre}\u0000${f.persona}`);
+        if (r && a.tree.persones[f.local]) a.tree.persones[f.local] = { ...persona(r), id: f.local };
+      }
+  }
 
   // Disposicions.
   const grups = new Map<string, Layout>();

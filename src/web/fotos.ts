@@ -4,7 +4,7 @@ import { gedcomACa, parseDataCa } from '../edit/datesCa';
 import { esc } from '../viz/theme';
 import { clauMini, miniaturaDe, quinesFalten, type Foto } from './fotosModel';
 import { ajustaRetall, blobDeBase64, miniatura, novaVersio, preparaFoto, retallDeText, retallText, type FotoPreparada, type Retall } from './imatge';
-import { desaGran, desaMinis, granDesada, llegeixMinis, poda, reanomenaGran } from './memoriaFotos';
+import { desaGran as desaGranG, desaMinis, granDesada as granDesadaG, llegeixMinis, poda, reanomenaGran as reanomenaGranG } from './memoriaFotos';
 import type { Sessio } from './sessio';
 
 export interface FotosUi {
@@ -27,6 +27,8 @@ interface Opcions {
   repinta(): void;
   avis(text: string, op?: string, error?: boolean): void;
   nomDe(id: string): string;
+  /** 3.5: hi ha un visor per arbre obert; només el de l'arbre que es veu escolta els fitxers que s'hi deixen anar. */
+  actiu?(): boolean;
 }
 
 /** Miniatures carregades: clau (arbre/id/versió) → data URL i adreça blob per al mapa. */
@@ -46,6 +48,12 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
   let cua: Promise<unknown> = Promise.resolve();
 
   const mini = (f: Foto) => minis.get(clauMini(sessio.arbre, f));
+  // Les fotos grans es guarden per arbre: dos arbres poden tenir una foto «F1» (3.5).
+  const granDesada = (id: string) => granDesadaG(`${sessio.arbre}/${id}`);
+  const desaGran = (id: string, b: Blob) => desaGranG(`${sessio.arbre}/${id}`, b);
+  const reanomenaGran = (de: string, a: string) => reanomenaGranG(`${sessio.arbre}/${de}`, `${sessio.arbre}/${a}`);
+  /** Es poden afegir o canviar fotos d'aquesta persona aquí (3.5: no si és còpia d'una fitxa d'un altre arbre). */
+  const pot = (persona: string) => sessio.editor && sessio.dadesEditables(persona);
 
   // ── Miniatures (mapa i galeria) ─────────────────────────────────────────
   let feina: Promise<void> = Promise.resolve();
@@ -134,7 +142,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
   function html(persona: string): string {
     if (!sessio.ambFotos) return '';
     const fs = sessio.fotosDe(persona);
-    if (!fs.length) return sessio.editor ? `<section class="galeria buida"><h3>Fotos</h3>${botonsAfegir(persona, fs)}</section>` : '';
+    if (!fs.length) return pot(persona) ? `<section class="galeria buida"><h3>Fotos</h3>${botonsAfegir(persona, fs)}</section>` : '';
     const i = Math.min(sel.get(persona) ?? 0, fs.length - 1);
     const f = fs[i];
     const g = granDesada(f.id);
@@ -160,7 +168,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
           return `<button role="listitem" data-f="tria" data-i="${k}" class="${k === i ? 'sel' : ''}" aria-label="Foto ${k + 1} de ${fs.length}${x.peu ? `: ${esc(x.peu)}` : ''}">${mm ? `<img src="${esc(mm.url)}" alt="">` : `<span>${k + 1}</span>`}</button>`;
         })
         .join('')}</div>`;
-    if (sessio.editor) {
+    if (pot(persona)) {
       const d = sessio.desant ? ' disabled' : '';
       if (eliminant === f.id)
         h += `<div class="elimina" role="alertdialog"><p>Treure aquesta foto de ${esc(o.nomDe(persona))}? No s’esborra de Drive: es pot desfer.</p><div class="accions"><button data-f="confirmaelimina" class="perill"${d}>Treu-la</button><button data-f="cancela">Cancel·la</button></div></div>`;
@@ -198,7 +206,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       else if (d === 'obre' && f) pantallaSencera(p, i);
       else if (d === 'reprova' && f) (grans.delete(f.id), carregaGran(f.id), o.repinta());
       else if (d === 'cancela') ((editantPeu = eliminant = null), o.repinta());
-      else if (!sessio.editor || !f || sessio.desant) return;
+      else if (!pot(p) || !f || f.forana || sessio.desant) return;
       else if (d === 'principal') desa([{ tipus: 'editaFoto', id: f.id, camps: { principal: true } }], p, 'Aquesta és ara la foto principal (la del mapa).');
       else if (d === 'peu') ((editantPeu = f.id), o.repinta(), c.querySelector<HTMLInputElement>('[data-fp=peu]')?.focus());
       else if (d === 'elimina') ((eliminant = f.id), o.repinta());
@@ -248,7 +256,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
   // Arrossegar fotos al panell (editor amb una persona oberta).
   const panell = document.getElementById('panel');
   panell?.addEventListener('dragover', (ev) => {
-    if (!sessio.editor || !sessio.ambFotos || !ev.dataTransfer?.types.includes('Files') || !document.querySelector('.galeria')) return;
+    if ((o.actiu && !o.actiu()) || !pot(actual()) || !sessio.ambFotos || !ev.dataTransfer?.types.includes('Files') || !document.querySelector('.galeria')) return;
     ev.preventDefault();
     panell.classList.add('deixafoto');
   });
@@ -256,10 +264,11 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     if (!panell.contains(ev.relatedTarget as Node)) panell.classList.remove('deixafoto');
   });
   panell?.addEventListener('drop', (ev) => {
+    if (o.actiu && !o.actiu()) return;
     panell.classList.remove('deixafoto');
     const g = document.querySelector<HTMLElement>('.galeria');
     const fitxers = [...(ev.dataTransfer?.files ?? [])].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
-    if (!g || !fitxers.length || !sessio.editor) return;
+    if (!g || !fitxers.length || !pot(actual())) return;
     ev.preventDefault();
     const p = document.querySelector<HTMLElement>('#panelcos .fitxa') ? actual() : '';
     if (p) afegeix(p, fitxers);

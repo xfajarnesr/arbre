@@ -70,11 +70,23 @@ export interface Visor {
    * que canvien. Es veuen a les fitxes de prop (zoom «near»).
    */
   posaFotos(fotos: Map<string, string>): void;
+  /**
+   * 3.5: canvia a un altre arbre (selector d'arbre). Sense animació: es tanca el panell, es despleguen els blocs i
+   * la vista va on era la darrera vegada en aquest arbre (o a l'arrel).
+   */
+  canviaArbre(md: MapData, o: { titol: string; vista?: Vista }): void;
+  /** On mira ara el mapa (per tornar-hi en tornar a l'arbre). */
+  vista(): Vista;
+}
+export interface Vista {
+  x: number;
+  y: number;
+  k: number;
 }
 
 /** Munta el visor sobre el document (page/visor.html o page/web.html) amb unes dades ja calculades. */
 export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
-  const TITOL = opts.titol;
+  let TITOL = opts.titol;
   document.title = TITOL;
   document.getElementById('titol')!.textContent = TITOL;
   const CW = md.card.w, CH = md.card.h;
@@ -973,14 +985,48 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     } else aplicaFocus();
   }
 
+  // ---- Canvi d'arbre (3.5) ------------------------------------------------------------------
+  function vistaInicial() {
+    const arrel = byId.get(md.arrel)!;
+    const B = md.bounds;
+    centra(arrel.x, (B.y0 + B.y1) / 2, Math.max(0.3, Math.min(0.5, wrap.clientHeight / (B.y1 - B.y0))), false);
+  }
+  function canviaArbre(nou: MapData, o: { titol: string; vista?: Vista }) {
+    if (arr) cancelaArrossegar();
+    if (fixant) acabaFixar(false);
+    tancaForcat();
+    clearTimeout(sortidaT);
+    document.getElementById('sortints')?.remove();
+    svg.classList.remove('anima');
+    linksG().classList.remove('mou');
+    plegats.clear();
+    amagades = new Set();
+    unionsAmagades = new Set();
+    fotos = new Map();
+    const opcio = document.getElementById('opfotos');
+    if (opcio) opcio.hidden = true;
+    cerca.value = '';
+    res.hidden = true;
+    md = nou;
+    deriva();
+    construeix();
+    actualitzaPlegats();
+    TITOL = o.titol;
+    document.title = TITOL;
+    document.getElementById('titol')!.textContent = TITOL;
+    if (o.vista) Object.assign(view, o.vista);
+    else vistaInicial();
+    aplica();
+    minimap();
+    aplicaFocus();
+  }
+
   // ---- Inici ---------------------------------------------------------------------------------
   const llest = document.fonts.ready.then(() => {
     construeix();
     actualitzaPlegats();
     svg.classList.add(nivell);
-    const arrel = byId.get(md.arrel)!;
-    const B = md.bounds;
-    centra(arrel.x, (B.y0 + B.y1) / 2, Math.max(0.3, Math.min(0.5, wrap.clientHeight / (B.y1 - B.y0))), false);
+    vistaInicial();
     aplica();
     minimap();
     document.body.classList.add('llest');
@@ -996,6 +1042,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       centra(p.x, p.y, Math.max(view.k, 0.9), false);
     },
     substitueix,
+    canviaArbre,
+    vista: () => ({ ...view }),
     posaPlegats(pl) {
       md.plegats = pl;
     },

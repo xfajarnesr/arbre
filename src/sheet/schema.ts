@@ -69,7 +69,7 @@ export const COLUMNS: Record<TabName, Col[]> = {
     t('valor_antic', 200), t('valor_nou', 200), t('motiu', 300), t('font', 220), t('categoria', 130), t('estat', 90), t('context', 260),
   ],
   Config: [t('clau', 260), t('valor', 300), t('descripcio', 380)],
-  Compartides: [t('id_global', 200), t('arbre'), t('id_persona', 90), b('canonica', 80), t('notes', 260)],
+  Compartides: [t('id_global', 200), t('arbre'), t('id_persona', 90), b('canonica', 80), t('notes', 260), eliminada],
   // 3.4. «fitxer»: id del fitxer de Drive (carpeta privada de l'Apps Script). «miniatura»: data URL JPEG de 96 px
   // (la cara retallada), «mini_v»: la seva versió (canvia quan es torna a retallar; serveix per a la memòria cau),
   // «retall»: el quadrat de la miniatura dins de la foto, «x,y,costat» en fraccions de l'amplada i l'alçada.

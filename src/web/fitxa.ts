@@ -5,7 +5,8 @@ import { indexTree } from '../analysis/graph';
 import { DISPOSICIO_VISOR } from '../sheet/schema';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
-import { analitzaEliminacio, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
+import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
+import type { Tree } from '../model/types';
 import { cercaLlocs, llocExacte, operacions, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
 import type { FotosUi } from './fotos';
 import type { Resultat, Sessio } from './sessio';
@@ -13,12 +14,16 @@ import type { Resultat, Sessio } from './sessio';
 /** Afegir un parent (3.3): el formulari és el de la 3.2 per a una persona nova, o un cercador per enllaçar-ne una. */
 export interface Afegeix {
   rel: Relacio;
-  mode: 'nova' | 'existent';
+  /** «altre» (3.5): és a un altre arbre; es crea aquí i s'enllaça amb aquella (que en serà la fitxa canònica). */
+  mode: 'nova' | 'existent' | 'altre';
   /** Per a un fill: la unió (null = una de nova). */
   unio?: string | null;
   tipusUnio: string;
   existent?: string;
   cerca: string;
+  /** Mode «altre»: l'arbre on es busca i la persona triada. */
+  altreArbre?: string;
+  externa?: string;
 }
 
 /** El que la fitxa demana a la resta del visor. */
@@ -29,6 +34,19 @@ export interface AccionsFitxa {
   ancora(id: string): void;
   /** Galeria de fotos (3.4). */
   fotos?: FotosUi;
+  /** Diversos arbres (3.5). */
+  arbres?: AccionsArbres;
+}
+
+export interface AccionsArbres {
+  /** Els altres arbres que es poden obrir amb els codis d'aquest aparell. */
+  altres(): { id: string; nom: string }[];
+  /** Es pot obrir aquest arbre amb algun codi d'aquest aparell. */
+  pot(arbre: string): boolean;
+  /** Canvia a l'arbre i hi obre la persona. */
+  obre(arbre: string, persona: string): void;
+  /** Les persones d'un altre arbre (el porta si cal). */
+  persones(arbre: string): Promise<Tree>;
 }
 
 const buit = (): Valors => ({
@@ -90,7 +108,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   /** Confirmació d'eliminar (3.3). */
   let eliminant: { persona: string; amb: boolean } | null = null;
 
-  const brut = () => !!edicio && (JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial) || !!edicio.afegeix?.existent);
+  const brut = () => !!edicio && (JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
+  /** Arbres d'altres codis carregats per al mode «És a un altre arbre». */
+  const altres = new Map<string, Tree | { error: string } | 'carregant'>();
   const panell = () => document.getElementById('panel')!;
 
   // ── Lectura ─────────────────────────────────────────────────────────────
@@ -118,7 +138,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">${s.desfet ? 'Torna-ho a fer' : 'Desfés'}</button>` : ''}${s.obre && sessio.tree.persones[s.obre] ? ` <button data-d="obre" data-id="${esc(s.obre)}">Obre la fitxa de ${esc(nomDe(s.obre))}</button>` : ''}</div>`
         : '') +
       (accions.fotos?.html(persona) ?? '') +
-      (sessio.editor ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` + botonsAfegir() : '') +
+      compartidaHtml() +
+      (sessio.editor
+        ? (sessio.dadesEditables(persona) ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` : '') + botonsAfegir()
+        : '') +
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
       `<dl><dt>Nom complet</dt><dd>${esc([p.noms || '?', p.cognom1 || '?', p.cognom2].filter(Boolean).join(' '))}<br><small>${sexe}</small></dd>` +
       `<dt>Naixement</dt><dd>${naix || '<small>No se sap</small>'}</dd>` +
@@ -133,11 +156,37 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     );
   }
 
+  // ── Persones compartides (3.5) ──────────────────────────────────────────
+  function compartidaHtml(): string {
+    const c = sessio.compartida(persona);
+    if (!c) return '';
+    const nom = nomDe(persona);
+    const enllac = (arbre: string, id: string, text: string) =>
+      accions.arbres?.pot(arbre) ? `<button data-d="altrearbre" data-arbre="${esc(arbre)}" data-id="${esc(id)}">${esc(text)}</button>` : '';
+    const llista = c.altres
+      .map((m) => `<li>També a l'arbre <b>${esc(sessio.nomArbre(m.arbre))}</b>${m.canonica ? ' <small>(fitxa principal)</small>' : ''} ${enllac(m.arbre, m.persona, 'Obre-la allà')}</li>`)
+      .join('');
+    const canon = c.canonica;
+    const nota = !canon
+      ? ''
+      : c.aqui
+        ? `<p class="nota">Aquesta és la fitxa principal de ${esc(nom)}: les dades i les fotos que canviïs aquí es veuen també ${c.altres.length > 1 ? 'als altres arbres' : `a l'arbre «${esc(sessio.nomArbre(c.altres[0].arbre))}»`}.</p>`
+        : `<p class="nota">Les dades i les fotos de ${esc(nom)} són les de la seva fitxa principal, a l'arbre «${esc(sessio.nomArbre(canon.arbre))}», i s'editen allà. Els parents d'aquest arbre sí que es poden afegir aquí.</p>` +
+          (sessio.editor && accions.arbres?.pot(canon.arbre) ? `<div class="accions">${enllac(canon.arbre, canon.persona, 'Edita-la allà').replace('<button ', '<button class="principal" ')}</div>` : '');
+    return `<section class="compartida"><ul>${llista}</ul>${nota}</section>`;
+  }
+
   const quan = (iso: string) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ca', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
   function canviHtml(c: OperacioHistorial['canvis'][number]): string {
+    if (c.entitat === 'compartida') {
+      const [, arbre] = c.id_entitat.split('/');
+      if (c.camp === '(fila)' || (c.camp === 'eliminada' && !/^true$/i.test(c.valor_nou))) return arbre === sessio.arbre ? 'Enllaçada amb un altre arbre' : `Enllaçada amb l'arbre «${esc(sessio.nomArbre(arbre))}»`;
+      if (c.camp === 'eliminada') return 'Enllaç amb un altre arbre desfet';
+      return 'Enllaç entre arbres';
+    }
     if (c.entitat === 'lloc') return `Lloc ${c.camp === '(fila)' ? 'nou' : ''} «${esc(c.id_entitat)}»`;
     if (c.entitat === 'foto') {
       if (c.camp === '(fila)') return 'Foto afegida';
@@ -269,6 +318,12 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (!a.existent) return { ops: [], errors: { existent: 'Tria una persona de la llista.' } };
       return { ops: opsAfegeix(sessio.tree, a.rel, e.persona, { existent: a.existent }, opc), errors: {} };
     }
+    if (a.mode === 'altre') {
+      const t = a.altreArbre ? altres.get(a.altreArbre) : undefined;
+      const p = t && typeof t === 'object' && 'persones' in t && a.externa ? t.persones[a.externa] : undefined;
+      if (!p) return { ops: [], errors: { existent: 'Tria una persona de la llista.' } };
+      return { ops: opsAfegeix(sessio.tree, a.rel, e.persona, { externa: { arbre: a.altreArbre!, id: p.id, camps: campsCopia(p) } }, opc), errors: {} };
+    }
     const pr = operacions('$p', e.inicial, e.ara, sessio.llocs, e.nous);
     const ed = pr.ops.find((o) => o.tipus === 'editaPersona') as { camps: CampsPersona } | undefined;
     const camps = ed?.camps ?? {};
@@ -300,11 +355,13 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const de = nomDe(e.persona);
     const titol = { pare: `Afegeix el pare de ${de}`, mare: `Afegeix la mare de ${de}`, parella: `Afegeix una parella a ${de}`, fill: `Afegeix un fill o una filla a ${de}`, germa: `Afegeix un germà o una germana a ${de}` }[a.rel];
     const radio = (val: string, txt: string) => `<label><input type="radio" name="mode" data-a="mode" value="${val}"${a.mode === val ? ' checked' : ''}> ${txt}</label>`;
-    let h = `<form class="edita afegeix" novalidate><h2>${esc(titol)}</h2><div class="modes" role="radiogroup">${radio('nova', 'Persona nova')}${radio('existent', 'Ja és a l’arbre')}</div>`;
+    const arbresAltres = accions.arbres?.altres() ?? [];
+    let h = `<form class="edita afegeix" novalidate><h2>${esc(titol)}</h2><div class="modes" role="radiogroup">${radio('nova', 'Persona nova')}${radio('existent', 'Ja és a l’arbre')}${arbresAltres.length ? radio('altre', 'És a un altre arbre') : ''}</div>`;
     if (a.rel === 'fill')
       h += `<label class="camp"><span>Amb qui</span><select data-a="unio">${unionsPerFill(sessio.tree, e.persona).map((u) => `<option value="${esc(u.id ?? '')}"${(u.id ?? null) === (a.unio ?? null) ? ' selected' : ''}>${esc(u.text)}</option>`).join('')}</select></label>`;
     if (a.rel === 'parella') h += tria('tipusUnio', 'Tipus d’unió', a.tipusUnio, [['matrimoni', 'Matrimoni'], ['parella', 'Parella'], ['desconegut', 'No se sap']]).replace('data-k=', 'data-a=');
-    if (a.mode === 'existent') {
+    if (a.mode === 'altre') h += formulariAltre(a, arbresAltres);
+    else if (a.mode === 'existent') {
       h += a.existent
         ? `<p class="triada">Persona triada: <b>${esc(nomDe(a.existent))}</b> <small>${esc(anys(a.existent))}</small> <button type="button" data-d="treu">Canvia</button></p>`
         : `<label class="camp"><span>Cerca a l’arbre</span><input data-a="cerca" value="${esc(a.cerca)}" autocomplete="off" placeholder="Nom, cognoms o any"></label><div class="trobats">${htmlTrobats(a.cerca)}</div><p class="interp error" data-i="existent"></p>`;
@@ -317,6 +374,47 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         area('notes', 'Notes', v.notes, 3);
     }
     return h + `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal">Afegeix</button><button type="button" data-d="cancela">Cancel·la</button></div></div></form>`;
+  }
+
+  /** Mode «És a un altre arbre» (3.5): tria l'arbre i cerca-hi la persona. */
+  function formulariAltre(a: Afegeix, arbresAltres: { id: string; nom: string }[]): string {
+    if (!a.altreArbre || !arbresAltres.some((x) => x.id === a.altreArbre)) a.altreArbre = arbresAltres[0]?.id;
+    const id = a.altreArbre!;
+    let h = arbresAltres.length > 1
+      ? `<label class="camp"><span>Arbre</span><select data-a="altreArbre">${arbresAltres.map((x) => `<option value="${esc(x.id)}"${x.id === id ? ' selected' : ''}>${esc(x.nom)}</option>`).join('')}</select></label>`
+      : `<p class="nota">Es busca a l’arbre <b>${esc(arbresAltres[0].nom)}</b>.</p>`;
+    const t = altres.get(id);
+    if (!t) {
+      altres.set(id, 'carregant');
+      accions.arbres!.persones(id).then(
+        (tree) => (altres.set(id, tree), pinta()),
+        (e) => (altres.set(id, { error: e instanceof Error ? e.message : 'No s’ha pogut obrir l’arbre.' }), pinta()),
+      );
+    }
+    if (!t || t === 'carregant') return h + '<p class="nota">Obrint l’arbre…</p>';
+    if ('error' in t) return h + `<p class="estat error">${esc(t.error)}</p>`;
+    const nomA = (p: Tree['persones'][string]) => [p.noms || '?', p.cognom1, p.cognom2].filter(Boolean).join(' ');
+    const anysA = (p: Tree['persones'][string]) => (p.naixement.year || p.defuncio.year ? `${p.naixement.year ?? '?'}–${p.defuncio.year ?? ''}` : '');
+    if (a.externa && t.persones[a.externa]) {
+      const p = t.persones[a.externa];
+      return h + `<p class="triada">Persona triada: <b>${esc(nomA(p))}</b> <small>${esc(anysA(p))}</small> <button type="button" data-d="treualtre">Canvia</button></p>` +
+        `<p class="nota">Es crearà en aquest arbre i quedarà enllaçada amb la de l’arbre «${esc(sessio.nomArbre(id))}», que serà la seva fitxa principal: les dades i les fotos s’editaran allà i es veuran a tots dos arbres.</p>`;
+    }
+    const ws = pla(a.cerca).split(/\s+/).filter(Boolean);
+    const ps = ws.length ? Object.values(t.persones).filter((p) => ws.every((w) => pla(`${p.noms} ${p.cognom1} ${p.cognom2} ${p.naixement.year ?? ''}`).includes(w))).slice(0, 8) : [];
+    const llista = !ws.length
+      ? '<p class="nota">Escriu el nom, els cognoms o l’any de naixement.</p>'
+      : !ps.length
+        ? '<p class="nota">No hi ha ningú amb aquest nom en aquell arbre.</p>'
+        : ps
+            .map((p) => {
+              const aqui = sessio.enllacada(id, p.id);
+              return aqui && sessio.tree.persones[aqui]
+                ? `<button type="button" data-d="tria" data-id="${esc(aqui)}" data-mode="existent">${esc(nomA(p))} <small>${esc(anysA(p))} · ja és en aquest arbre</small></button>`
+                : `<button type="button" data-d="triaaltre" data-id="${esc(p.id)}">${esc(nomA(p))} <small>${esc(anysA(p))}</small></button>`;
+            })
+            .join('');
+    return h + `<label class="camp"><span>Cerca a l’arbre «${esc(sessio.nomArbre(id))}»</span><input data-a="cerca" value="${esc(a.cerca)}" autocomplete="off" placeholder="Nom, cognoms o any"></label><div class="trobats">${llista}</div><p class="interp error" data-i="existent"></p>`;
   }
 
   // ── Formulari ───────────────────────────────────────────────────────────
@@ -508,7 +606,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const prep = prepara(e);
     if (Object.keys(prep.errors).length || !prep.ops.length) return revisa();
     const a = e.afegeix;
-    const nomNou = a ? (a.mode === 'existent' ? nomDe(a.existent!) : [e.ara.noms || '?', e.ara.cognom1].filter(Boolean).join(' ')) : '';
+    const externa = a?.mode === 'altre' ? (altres.get(a.altreArbre!) as Tree | undefined)?.persones?.[a.externa!] : undefined;
+    const nomNou = a ? (a.mode === 'existent' ? nomDe(a.existent!) : externa ? [externa.noms || '?', externa.cognom1].filter(Boolean).join(' ') : [e.ara.noms || '?', e.ara.cognom1].filter(Boolean).join(' ')) : '';
     if (a) accions.ancora(e.persona);
     estat = { persona: e.persona, tipus: 'desant', text: a ? 'Afegint…' : 'Desant al full…' };
     plegaEdicio();
@@ -518,7 +617,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const r = await p;
     if (r.ok) {
       const nou = a ? (a.mode === 'existent' ? a.existent : r.ids?.p) : undefined;
-      const que = a ? `${nomNou} ${a.mode === 'existent' ? 'ara consta' : 's’ha afegit'} com a ${({ pare: 'pare', mare: 'mare', parella: 'parella', fill: 'fill o filla', germa: 'germà o germana' })[a.rel]} de ${nomDe(e.persona)}.` : '';
+      const que = a
+        ? `${nomNou} ${a.mode === 'existent' ? 'ara consta' : 's’ha afegit'} com a ${({ pare: 'pare', mare: 'mare', parella: 'parella', fill: 'fill o filla', germa: 'germà o germana' })[a.rel]} de ${nomDe(e.persona)}${a.mode === 'altre' ? `, enllaçada amb l’arbre «${sessio.nomArbre(a.altreArbre!)}»` : ''}.`
+        : '';
       estat = { persona: e.persona, tipus: 'fet', text: a ? que : r.op ? 'Desat al full.' : 'Al full ja era així: no hi havia res a canviar.', op: r.op || undefined, avisos: r.avisos, obre: nou };
       if (historial?.persona === e.persona) historial = null;
       pinta();
@@ -587,7 +688,15 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (d === 'confirmaelimina') elimina();
       if (d === 'desfixa') desfixa();
       if (d === 'obre') obre(b.dataset.id!);
-      if (d === 'tria' && edicio?.afegeix) ((edicio.afegeix.existent = b.dataset.id), (edicio.error = undefined), pinta());
+      if (d === 'tria' && edicio?.afegeix) {
+        if (b.dataset.mode === 'existent') edicio.afegeix.mode = 'existent';
+        edicio.afegeix.existent = b.dataset.id;
+        edicio.error = undefined;
+        pinta();
+      }
+      if (d === 'triaaltre' && edicio?.afegeix) ((edicio.afegeix.externa = b.dataset.id), (edicio.error = undefined), pinta());
+      if (d === 'treualtre' && edicio?.afegeix) ((edicio.afegeix.externa = undefined), pinta(), q<HTMLInputElement>('input[data-a=cerca]')?.focus());
+      if (d === 'altrearbre') accions.arbres?.obre(b.dataset.arbre!, b.dataset.id!);
       if (d === 'treu' && edicio?.afegeix) ((edicio.afegeix.existent = undefined), pinta(), q<HTMLInputElement>('input[data-a=cerca]')?.focus());
       if (d === 'cancela') (plegaEdicio(), pinta());
       if (d === 'historial') carregaHistorial();
@@ -606,7 +715,17 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (edicio?.afegeix && i.dataset.a) {
         const a = edicio.afegeix;
         if (i.dataset.a === 'cerca') {
+          // el «change» arriba en perdre el focus, quan el formulari potser ja s'està repintant
+          if (ev.type === 'change') return;
           a.cerca = i.value;
+          if (a.mode === 'altre') {
+            const fi = i.selectionStart;
+            pinta();
+            const n = q<HTMLInputElement>('input[data-a=cerca]');
+            n?.focus();
+            n?.setSelectionRange(fi, fi);
+            return;
+          }
           q('.trobats')!.innerHTML = htmlTrobats(i.value);
           return revisa();
         }
@@ -614,9 +733,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         if (i.dataset.a === 'mode') a.mode = i.value as Afegeix['mode'];
         if (i.dataset.a === 'unio') a.unio = i.value || null;
         if (i.dataset.a === 'tipusUnio') a.tipusUnio = i.value;
+        if (i.dataset.a === 'altreArbre') ((a.altreArbre = i.value), (a.externa = undefined));
         edicio.error = undefined;
         pinta();
-        if (i.dataset.a === 'mode') q<HTMLInputElement>(a.mode === 'existent' ? 'input[data-a=cerca]' : 'input[data-k=noms]')?.focus();
+        if (i.dataset.a === 'mode') q<HTMLInputElement>(a.mode !== 'nova' ? 'input[data-a=cerca]' : 'input[data-k=noms]')?.focus();
         return;
       }
       if (!edicio || !i.dataset.k) return;

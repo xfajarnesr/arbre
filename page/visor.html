@@ -282,6 +282,30 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 }
 @media (prefers-reduced-motion: reduce) { #panel { transition:none; } #indicador::before { animation:none; } }
 
+/* 3.5: selector d'arbre a la capçalera, clauer i persones compartides */
+details.arbres summary { gap:6px; cursor:pointer; padding:4px 8px 4px 2px; min-height:44px; border:2px solid transparent; }
+details.arbres summary:hover, details.arbres[open] summary { border-color:var(--ink); }
+details.arbres summary h1 { margin:0 2px 0 4px; }
+details.arbres .fletxa { font-size:14px; color:var(--soft); }
+details.arbres .opcions { left:0; right:auto; top:52px; width:min(340px, calc(100vw - 24px)); }
+details.arbres .opcions .capopc { margin:4px 10px 2px; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }
+details.arbres .opcions button[aria-current=true] { background:#EFEBF8; box-shadow:inset 4px 0 0 var(--lila); }
+details.arbres .opcions button[data-afegeix] { border-top:1px solid #ddd; color:var(--lila); font-weight:700; }
+details.arbres .noucodi { display:grid; gap:8px; padding:8px 10px 4px; border-top:1px solid #ddd; }
+details.arbres .noucodi .marca { border:0; padding:0; }
+details.arbres .noucodi .accions { display:flex; gap:6px; }
+details.arbres .noucodi .accions button { min-height:44px; padding:0 14px; border:2px solid var(--ink); background:#fff; font-weight:700; text-align:center; }
+details.arbres .noucodi .accions button.principal { background:var(--ink); color:#fff; }
+details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-size:14px; }
+.compartida { margin:12px 0; border:2px solid var(--lila); padding:8px 12px; background:#FBFAFE; }
+.compartida ul { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.compartida li { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+.compartida li button, .compartida .accions button { min-height:44px; padding:0 14px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:14px; }
+.compartida .accions button.principal { background:var(--ink); color:#fff; }
+.compartida .nota { margin:8px 0 0; }
+.compartida .accions { margin-top:8px; }
+@media (max-width: 760px) { details.arbres summary h1 { white-space:normal; max-width:52vw; } }
+
 #print { display:none; }
 @media print {
   html, body { height:auto; overflow:visible; }

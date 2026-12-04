@@ -1,12 +1,21 @@
 // Visor publicat (GitHub Pages): pantalla d'entrada amb el codi, càrrega des de l'Apps Script i visor de la 0.5.
 // Al repositori i a la compilació no hi ha cap dada: tot arriba de la web app amb el codi.
-import { iniciaVisor, type Visor } from '../viewer/main';
+//
+// 3.5 — Diversos arbres amb una sola entrada: l'aparell recorda diversos codis (clauer), un selector a la
+// capçalera canvia d'arbre i cada arbre obert es queda a la memòria de la pestanya (tornar-hi és instantani).
+// A l'aparell es desa l'última còpia de cada arbre amb la revisió: en entrar surt a l'instant i només es torna a
+// baixar si el full ha canviat. Les persones compartides porten a la fitxa canònica de l'altre arbre.
+import { iniciaVisor, type Visor, type Vista } from '../viewer/main';
 import type { MapData } from '../viz/mapData';
 import type { Decisions } from '../layout/columnBlocks';
+import type { Tree } from '../model/types';
 import { dadesFitxa } from '../viz/mapData';
-import { clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
-import { creaFitxa, type Esborrany } from './fitxa';
-import { creaFotos } from './fotos';
+import { arbreDeFulls, clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
+import { Clauer, type Clau } from './clauer';
+import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
+import { creaFotos, type FotosUi } from './fotos';
+import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbres';
+import { oblidaMinis } from './memoriaFotos';
 import { MotorMapa } from './motorMapa';
 import { Sessio, transportWeb } from './sessio';
 import { DISPOSICIO_VISOR } from '../sheet/schema';
@@ -20,28 +29,34 @@ declare global {
 }
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
-const guarda = {
+const magatzem = (m: () => Storage) => ({
   get: (k: string) => {
     try {
-      return localStorage.getItem(k);
+      return m().getItem(k);
     } catch {
       return null;
     }
   },
   set: (k: string, v: string | null) => {
     try {
-      if (v === null) localStorage.removeItem(k);
-      else localStorage.setItem(k, v);
+      if (v === null) m().removeItem(k);
+      else m().setItem(k, v);
     } catch {
       /* navegació privada: no es recorda res */
     }
   },
-};
+});
+const guarda = magatzem(() => localStorage);
+const guardaPestanya = magatzem(() => sessionStorage);
 
 const params = new URLSearchParams(location.search);
 const API = params.get('api') || __API__ || guarda.get('arbre.api') || '';
-/** El codi recordat va per implementació: provar el full de proves amb ?api= no esborra el codi del full bo. */
-const CLAU_CODI = params.get('api') ? `arbre.codi|${params.get('api')}` : 'arbre.codi';
+/** Els codis recordats van per implementació: provar el full de proves amb ?api= no toca els codis del full bo. */
+const SUFIX = params.get('api') ? `|${params.get('api')}` : '';
+const clauer = new Clauer(guarda, guardaPestanya, SUFIX);
+// El codi únic d'abans de la 3.5 passa al clauer.
+clauer.migra(params.get('api') ? `arbre.codi|${params.get('api')}` : 'arbre.codi');
+
 const form = $<HTMLFormElement>('#entrada');
 const inp = $<HTMLInputElement>('#codi');
 const recorda = $<HTMLInputElement>('#recorda');
@@ -59,22 +74,21 @@ function ocupat(si: boolean) {
   form.classList.toggle('ocupat', si);
 }
 
-async function demana(codi: string): Promise<Resposta> {
-  const arbre = params.get('arbre');
+async function demana(codi: string, arbre?: string): Promise<Resposta> {
   const url = `${API}${API.includes('?') ? '&' : '?'}codi=${encodeURIComponent(codi)}${arbre ? `&arbre=${encodeURIComponent(arbre)}` : ''}`;
   const r = await fetch(url, { cache: 'no-store', redirect: 'follow' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as Resposta;
 }
 
-function calcula(resposta: Extract<Resposta, { ok: true }>): Promise<{ md: MapData; decisions: Decisions; origen: string; ms: Record<string, number>; avisos: string[] }> {
+function calcula(resposta: RespostaOk, avis?: (t: string) => void): Promise<{ md: MapData; decisions: Decisions; origen: string; ms: Record<string, number>; avisos: string[] }> {
   return new Promise((ok, ko) => {
     const w = new Worker(new URL('./worker.js', document.baseURI));
     const clau = `arbre.decisions.${resposta.arbre}`;
     const locals = guarda.get(clau);
     w.onmessage = (e) => {
       const d = e.data;
-      if (d.tipus === 'optimitzant') missatge("Primer cop en aquest aparell: s'està calculant la disposició (pot trigar un minut)…");
+      if (d.tipus === 'optimitzant') avis?.("Primer cop en aquest aparell: s'està calculant la disposició (pot trigar un minut)…");
       else if (d.tipus === 'error') (w.terminate(), ko(new Error(d.missatge)));
       else if (d.tipus === 'fet') {
         w.terminate();
@@ -87,44 +101,63 @@ function calcula(resposta: Extract<Resposta, { ok: true }>): Promise<{ md: MapDa
   });
 }
 
-async function entra(codi: string, torna?: Tornada) {
-  if (!API) return missatge("Aquesta còpia del visor no sap on és l'Apps Script (falta ARBRE_API).", true);
-  ocupat(true);
-  missatge('Connectant amb el full…');
-  const t0 = performance.now();
-  try {
-    const r = await demana(codi);
-    const t1 = performance.now();
-    if (!r.ok) {
-      if (r.error === 'codi') guarda.set(CLAU_CODI, null);
-      ocupat(false);
-      missatge(r.missatge, true);
-      inp.select();
-      return;
-    }
-    if (recorda.checked) guarda.set(CLAU_CODI, codi);
-    missatge('Dibuixant el mapa…');
-    const c = await calcula(r);
-    const t2 = performance.now();
-    const temps = { xarxa: Math.round(t1 - t0), ...c.ms, total: Math.round(t2 - t0) };
-    console.info('Arbre: temps (ms)', temps, 'decisions:', c.origen);
-    if (c.avisos.length) console.warn('Avisos de lectura del full:', c.avisos);
-    if (c.origen === 'cap') console.info(`Per no haver d'optimitzar a cada aparell, posa a Config la clau motor.${r.arbre}.decisions amb aquest valor:\n${decisionsPerDesar(c.decisions)}`);
-    (window as unknown as { __TEMPS__: unknown }).__TEMPS__ = temps;
-    form.closest('#porta')!.remove();
-    document.body.classList.remove('entrada');
-    obreVisor(codi, r, c.md, c.decisions, torna);
-    if (r.entorn === 'proves') marcaProves(r.codiVersio);
-  } catch (err) {
-    ocupat(false);
-    console.error(err);
-    missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : "No s'ha pogut carregar l'arbre. Torna-ho a provar d'aquí a una estona.", true);
+/** Error d'una resposta de l'Apps Script, amb el seu codi (codi incorrecte, sense permís…). */
+class ErrorResposta extends Error {
+  constructor(
+    public codi: string,
+    missatge: string,
+  ) {
+    super(missatge);
   }
 }
+
+/** Què sap el clauer d'un codi a partir d'una resposta. */
+const clauDe = (codi: string, r: RespostaOk): Clau => ({
+  codi,
+  usuari: r.usuari,
+  rol: r.rol,
+  arbres: r.arbresInfo ?? (r.arbres ?? [r.arbre]).map((id) => ({ id, nom: id === r.arbre ? r.nom : id })),
+});
+
+// ── Arbres oberts ─────────────────────────────────────────────────────────
+/** Un arbre obert en aquesta pestanya: la seva còpia, el mapa calculat i la fitxa. Tornar-hi no demana res. */
+interface Obert {
+  id: string;
+  codi: string;
+  sessio: Sessio;
+  md: MapData;
+  fitxa: Fitxa;
+  galeria: FotosUi;
+  mapa: ReturnType<typeof creaMapa>;
+  titol: string;
+  entorn?: string;
+  codiVersio?: string;
+  versio: number;
+  /** On mirava el mapa en sortir de l'arbre. */
+  vista?: Vista;
+  /** La còpia ha canviat mentre no es veia: en tornar, cal refer el mapa. */
+  pendent: boolean;
+  fotosMapa?: Map<string, string>;
+  fotosCarregades: boolean;
+  /** Fitxes tal com es van pintar (per saber quines cal refer). */
+  anteriors: Map<string, string>;
+  /** Última vegada que es va confirmar amb el full que la còpia era bona (ms). */
+  comprovat: number;
+}
+const oberts = new Map<string, Obert>();
+/** Respostes baixades per a «És a un altre arbre» que encara no s'han obert (així no es tornen a baixar). */
+const respostes = new Map<string, { codi: string; r: RespostaOk }>();
+let actiu: Obert | null = null;
+let visor: Visor | null = null;
+const nomDe = (o: Obert) => (id: string) => {
+  const p = o.sessio.tree.persones[id];
+  return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : id;
+};
 
 /** El que cal per tornar on érem després de «Recarrega» (només dura el que dura la pestanya). */
 interface Tornada {
   codi: string;
+  arbre?: string;
   persona?: string;
   esborrany?: Esborrany;
 }
@@ -142,88 +175,431 @@ function llegeixTornada(): Tornada | undefined {
 /** Cada quant es mira si algú altre ha canviat el full (només amb la pestanya a la vista). */
 const CADA_MS = 60_000;
 
-function obreVisor(codi: string, r: RespostaOk, md0: MapData, decisions0: Decisions, torna?: Tornada) {
-  let visor: Visor;
-  let anteriors = new Map<string, string>();
-  const sessio = new Sessio(r, codi, transportWeb(API, codi, r.arbre), {
-    canvi() {
-      const nous = fotos();
-      const canviades = new Map(md.persones.filter((p) => !p.pr && sessio.tree.persones[p.id] && nous.get(p.id) !== anteriors.get(p.id)).map((p) => [p.id, dadesFitxa(sessio.tree.persones[p.id])]));
-      anteriors = nous;
-      visor.actualitza(canviades);
-      fitxa.refresca();
-      galeria.refresca();
-      mapa.potCanviar();
-      eliminades.refresca();
-    },
-    desfasat: (usuaris) => bandaDesfasat(usuaris, recarrega),
-    // els botons de la fitxa es tornen a activar (el missatge de la fitxa el posa la mateixa fitxa en acabar)
-    lliure: () => queueMicrotask(() => fitxa.refresca()),
-  });
-  const fotos = () => new Map(Object.values(sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p))]));
-  const nomDe = (id: string) => {
-    const p = sessio.tree.persones[id];
-    return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : id;
-  };
-  let recarregant = false;
-  function recarrega() {
-    const t: Tornada = { codi, persona: visor.seleccionada() ?? undefined, esborrany: fitxa.esborrany() };
-    try {
-      sessionStorage.setItem(CLAU_TORNA, JSON.stringify(t));
-    } catch {
-      /* sense memòria de pestanya: caldrà tornar a entrar el codi */
+/** La resposta d'un arbre: de la memòria de l'aparell (si el codi s'hi recorda), de la pestanya o del full. */
+async function resposta(arbre: string | undefined, codi: string, fresc: boolean): Promise<{ r: RespostaOk; deCau: boolean }> {
+  if (arbre && !fresc) {
+    const p = respostes.get(arbre);
+    if (p && p.codi === codi) return (respostes.delete(arbre), { r: p.r, deCau: false });
+    if (clauer.recordat(codi)) {
+      const k = await clauArbre(API, codi, arbre);
+      const d = k ? await llegeixArbre(k) : null;
+      if (d) return { r: d.resposta, deCau: true };
     }
-    recarregant = true;
-    location.reload();
   }
-  // L'esborrany ja viatja amb la recàrrega: no cal que el navegador demani confirmació.
-  addEventListener('beforeunload', (e) => recarregant && e.stopImmediatePropagation(), { capture: true });
-  let md = md0;
-  const avisos = creaAvisos(sessio);
-  const mapa = creaMapa(sessio, () => visor, () => md, (m) => (md = m), decisions0, avisos.posa);
-  const galeria = creaFotos(sessio, { posaMapa: (m) => visor?.posaFotos(m), repinta: () => fitxa.refresca(), avis: avisos.posa, nomDe });
-  const fitxa = creaFitxa(sessio, (id) => visor.obre(id), nomDe, { avis: avisos.posa, ancora: mapa.ancora, fotos: galeria });
-  const eliminades = creaEliminades(sessio, avisos.posa, (id) => visor.obre(id));
-  anteriors = fotos();
-  visor = iniciaVisor(md, {
-    fontCss: window.__FONTCSS__,
-    titol: r.titol || `Família ${r.nom}`,
-    detall: fitxa,
-    fotosPoster: () => galeria.perPoster(),
-    ...(sessio.editor
-      ? {
-          arrossega: {
-            pot: () => !sessio.desant,
-            fixa: async (id, x, y) => {
-              mapa.ancora(id);
-              const res = await sessio.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id, x, y }]);
-              if (res.ok) avisos.posa(`Fitxa de ${nomDe(id)} fixada en aquest lloc.`, res.op);
-              else avisos.posa(res.missatge, undefined, true);
-            },
-          },
-        }
-      : {}),
+  const r = await demana(codi, arbre);
+  if (!r.ok) throw new ErrorResposta(r.error, r.missatge);
+  clauer.actualitza(clauDe(codi, r));
+  desaAparell(codi, r);
+  return { r, deCau: false };
+}
+
+async function desaAparell(codi: string, r: RespostaOk) {
+  if (!clauer.recordat(codi)) return;
+  const k = await clauArbre(API, codi, r.arbre);
+  if (k) await desaArbre(k, r);
+}
+
+/** Desa la còpia d'un arbre a l'aparell una estona després de l'últim canvi. */
+const desats = new Map<string, number>();
+function programaDesat(o: Obert) {
+  clearTimeout(desats.get(o.id));
+  desats.set(o.id, window.setTimeout(() => !o.sessio.desant && desaAparell(o.codi, o.sessio.instantania()), 1500));
+}
+
+/** Crea l'arbre obert a partir d'una resposta: calcula el mapa (worker) i prepara la sessió, la fitxa i les fotos. */
+async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t: string) => void): Promise<Obert> {
+  const t0 = performance.now();
+  const c = await calcula(r, avis);
+  const temps = { ...c.ms, total: Math.round(performance.now() - t0) };
+  console.info(`Arbre ${r.arbre}: temps (ms)`, temps, 'decisions:', c.origen, deCau ? '(de la memòria de l’aparell)' : '');
+  if (c.avisos.length) console.warn('Avisos de lectura del full:', c.avisos);
+  if (c.origen === 'cap') console.info(`Per no haver d'optimitzar a cada aparell, posa a Config la clau motor.${r.arbre}.decisions amb aquest valor:\n${decisionsPerDesar(c.decisions)}`);
+  const o = { id: r.arbre, codi, md: c.md, titol: r.titol || `Família ${r.nom}`, entorn: r.entorn, codiVersio: r.codiVersio, versio: r.versio, pendent: false, fotosCarregades: false, anteriors: new Map(), comprovat: deCau ? 0 : Date.now() } as Obert;
+  o.sessio = new Sessio(r, codi, transportWeb(API, codi, r.arbre), {
+    canvi() {
+      programaDesat(o);
+      if (o !== actiu) return void (o.pendent = true);
+      refresca(o);
+    },
+    desfasat: (usuaris) => o === actiu && bandaDesfasat(usuaris, recarrega),
+    // els botons de la fitxa es tornen a activar (el missatge de la fitxa el posa la mateixa fitxa en acabar)
+    lliure: () => queueMicrotask(() => o === actiu && o.fitxa.refresca()),
   });
-  visor.llest.then(() => {
-    // Les miniatures, després del mapa: no l'alenteixen.
-    requestAnimationFrame(() => setTimeout(() => galeria.carrega(), 0));
-    if (sessio.editor) eliminades.boto();
-    if (!torna?.persona) return;
-    visor.obre(torna.persona);
-    if (torna.esborrany) fitxa.recupera(torna.esborrany);
+  o.anteriors = fitxesDe(o);
+  o.mapa = creaMapa(o, c.decisions, avisos.posa);
+  o.galeria = creaFotos(o.sessio, {
+    posaMapa: (m) => {
+      o.fotosMapa = m;
+      if (o === actiu) visor?.posaFotos(m);
+    },
+    repinta: () => o === actiu && o.fitxa.refresca(),
+    avis: avisos.posa,
+    nomDe: nomDe(o),
+    actiu: () => o === actiu,
   });
-  if (r.versio === 2) {
-    let darrera = Date.now();
-    const mira = (minim: number) => {
-      if (document.visibilityState !== 'visible' || Date.now() - darrera < minim) return;
-      darrera = Date.now();
-      sessio.comprova();
-    };
-    setInterval(() => mira(CADA_MS - 1000), CADA_MS);
-    document.addEventListener('visibilitychange', () => mira(5000));
-    addEventListener('focus', () => mira(5000));
-    addEventListener('online', () => mira(0));
+  o.fitxa = creaFitxa(o.sessio, (id) => visor?.obre(id), nomDe(o), { avis: avisos.posa, ancora: o.mapa.ancora, fotos: o.galeria, arbres: accionsArbres(o) });
+  oberts.set(o.id, o);
+  return o;
+}
+
+const fitxesDe = (o: Obert) => new Map(Object.values(o.sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p))]));
+
+/** La còpia local d'un arbre ha canviat: es refà el que cal (fitxes, panell, fotos, mapa). */
+function refresca(o: Obert) {
+  if (!visor) return;
+  const nous = fitxesDe(o);
+  const canviades = new Map(o.md.persones.filter((p) => !p.pr && o.sessio.tree.persones[p.id] && nous.get(p.id) !== o.anteriors.get(p.id)).map((p) => [p.id, dadesFitxa(o.sessio.tree.persones[p.id])]));
+  o.anteriors = nous;
+  visor.actualitza(canviades);
+  o.fitxa.refresca();
+  o.galeria.refresca();
+  o.mapa.potCanviar();
+  eliminades.refresca();
+}
+
+/** Ordres de la fitxa per moure's entre arbres (3.5). */
+function accionsArbres(o: Obert): AccionsArbres {
+  return {
+    altres: () => clauer.arbres().filter((a) => a.id !== o.id).map(({ id, nom }) => ({ id, nom })),
+    pot: (a) => !!clauer.codiPer(a),
+    obre: (a, p) => void canvia(a, p),
+    async persones(a: string): Promise<Tree> {
+      const ob = oberts.get(a);
+      if (ob) return ob.sessio.tree;
+      const codi = clauer.codiPer(a);
+      if (!codi) throw new Error('Cap codi d’aquest aparell no obre aquest arbre.');
+      const { r } = await resposta(a, codi, false);
+      respostes.set(a, { codi, r });
+      return arbreDeFulls(r.fulls, a).t;
+    },
+  };
+}
+
+/** Comprova (sense molestar) si la còpia d'un arbre ha quedat vella i, si cal, la renova. */
+async function verifica(o: Obert, forca = false) {
+  if (o.versio !== 2 || o.sessio.desant) return;
+  const maxim = Math.max(...[...oberts.values()].map((x) => x.sessio.revisio));
+  if (!forca && o.comprovat && o.sessio.revisio >= maxim && Date.now() - o.comprovat < CADA_MS) return;
+  try {
+    const r = await o.sessio.revisioActual();
+    if (!r.ok) {
+      if (r.error === 'codi' || r.error === 'permis') {
+        clauer.treu(o.codi);
+        if (o === actiu) avisos.posa(r.error === 'codi' ? 'El codi d’aquest arbre ja no és vàlid: l’he tret d’aquest aparell.' : r.missatge, undefined, true);
+        selector.pinta();
+      }
+      return;
+    }
+    if (!o.sessio.esVella(r)) {
+      o.sessio.avancaRevisio(r.revisio);
+      o.comprovat = Date.now();
+      return;
+    }
+    const t0 = performance.now();
+    const nova = await demana(o.codi, o.id);
+    if (!nova.ok || o.sessio.desant) return;
+    clauer.actualitza(clauDe(o.codi, nova));
+    o.sessio.posaResposta(nova);
+    o.comprovat = Date.now();
+    desaAparell(o.codi, nova);
+    console.info(`Arbre ${o.id}: còpia renovada (revisió ${nova.revisio}) en ${Math.round(performance.now() - t0)} ms`);
+  } catch (e) {
+    console.warn('No he pogut comprovar si el full ha canviat:', e);
   }
+}
+
+/** Mostra un arbre obert al visor (el primer cop, munta el visor). */
+function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
+  const t0 = performance.now();
+  if (actiu && visor) actiu.vista = visor.vista();
+  avisos.amaga();
+  document.getElementById('desfasat')?.remove();
+  actiu = o;
+  clauer.posaDarrer(o.id, o.codi);
+  if (!visor) {
+    visor = iniciaVisor(o.md, {
+      fontCss: window.__FONTCSS__,
+      titol: o.titol,
+      // El visor és un de sol: la fitxa, les fotos del pòster i arrossegar van a l'arbre que es veu.
+      detall: {
+        potSortir: () => actiu!.fitxa.potSortir(),
+        pinta: (c, id, e) => actiu!.fitxa.pinta(c, id, e),
+        tanca: () => actiu!.fitxa.tanca(),
+      },
+      fotosPoster: () => actiu!.galeria.perPoster(),
+      arrossega: {
+        pot: () => !!actiu?.sessio.editor && !actiu.sessio.desant,
+        fixa: async (id, x, y) => {
+          const a = actiu!;
+          a.mapa.ancora(id);
+          const res = await a.sessio.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id, x, y }]);
+          if (res.ok) avisos.posa(`Fitxa de ${nomDe(a)(id)} fixada en aquest lloc.`, res.op);
+          else avisos.posa(res.missatge, undefined, true);
+        },
+      },
+    });
+    visor.llest.then(() => {
+      selector.munta();
+      eliminades.boto();
+      despres(o, persona, esborrany);
+    });
+    return;
+  }
+  visor.canviaArbre(o.md, { titol: o.titol, vista: o.vista });
+  if (o.fotosMapa) visor.posaFotos(o.fotosMapa);
+  if (o.pendent) {
+    o.pendent = false;
+    refresca(o);
+  }
+  despres(o, persona, esborrany);
+  const ms = Math.round(performance.now() - t0);
+  console.info(`Arbre: canvi a ${o.id} en ${ms} ms`);
+  (window as unknown as { __TEMPS_CANVI__?: unknown[] }).__TEMPS_CANVI__ = [...((window as unknown as { __TEMPS_CANVI__?: unknown[] }).__TEMPS_CANVI__ ?? []), { arbre: o.id, ms }];
+}
+function despres(o: Obert, persona?: string, esborrany?: Esborrany) {
+  eliminades.mostra(o.sessio.editor);
+  eliminades.refresca();
+  selector.pinta();
+  if (o.entorn === 'proves') marcaProves(o.codiVersio);
+  // Les miniatures, després del mapa: no l'alenteixen.
+  if (!o.fotosCarregades) {
+    o.fotosCarregades = true;
+    requestAnimationFrame(() => setTimeout(() => o.galeria.carrega(), 0));
+  }
+  if (persona && o.sessio.tree.persones[persona]) {
+    visor!.obre(persona);
+    if (esborrany) o.fitxa.recupera(esborrany);
+  }
+}
+
+/** Canvia a un altre arbre (selector o «Obre-la allà»). Si ja és obert, és instantani. */
+let canviant = 0;
+async function canvia(id: string, persona?: string): Promise<void> {
+  if (actiu?.id === id && oberts.get(id) === actiu) {
+    if (persona && actiu.fitxa.potSortir()) visor?.obre(persona);
+    return;
+  }
+  if (actiu && !actiu.fitxa.potSortir()) return void avisos.posa('Tens canvis sense desar a la fitxa: desa’ls o cancel·la’ls abans de canviar d’arbre.', undefined, true);
+  if (actiu?.sessio.desant) return void avisos.posa('Encara s’està desant: espera un moment.', undefined, true);
+  const k = ++canviant;
+  let o = oberts.get(id);
+  let deCau = false;
+  if (!o) {
+    const codi = clauer.codiPer(id);
+    if (!codi) return void avisos.posa('Cap codi d’aquest aparell no obre aquest arbre.', undefined, true);
+    const nom = clauer.arbres().find((a) => a.id === id)?.nom ?? id;
+    indicador.mostra('arbre', `Obrint l’arbre ${nom}…`);
+    try {
+      const rr = await resposta(id, codi, false);
+      deCau = rr.deCau;
+      o = oberts.get(id) ?? (await creaObert(codi, rr.r, rr.deCau, (t) => indicador.mostra('arbre', t)));
+    } catch (e) {
+      console.error(e);
+      if (e instanceof ErrorResposta && e.codi === 'codi') (clauer.treu(codi), selector.pinta());
+      avisos.posa(e instanceof ErrorResposta ? e.message : navigator.onLine === false ? 'No hi ha connexió a internet.' : 'No s’ha pogut obrir l’arbre. Torna-ho a provar d’aquí a una estona.', undefined, true);
+      return;
+    } finally {
+      indicador.amaga('arbre');
+    }
+    if (k !== canviant) return; // mentrestant se n'ha triat un altre
+  }
+  activa(o, persona);
+  verifica(o, deCau);
+}
+
+/** «Recarrega» (algú altre ha canviat el full): es torna a baixar l'arbre que es veu, conservant la fitxa a mitges. */
+let recarregant = false;
+function recarrega() {
+  const o = actiu!;
+  const t: Tornada = { codi: o.codi, arbre: o.id, persona: visor?.seleccionada() ?? undefined, esborrany: o.fitxa.esborrany() };
+  try {
+    sessionStorage.setItem(CLAU_TORNA, JSON.stringify(t));
+  } catch {
+    /* sense memòria de pestanya: caldrà tornar a entrar el codi */
+  }
+  recarregant = true;
+  location.reload();
+}
+// L'esborrany ja viatja amb la recàrrega: no cal que el navegador demani confirmació.
+addEventListener('beforeunload', (e) => recarregant && e.stopImmediatePropagation(), { capture: true });
+
+/** Primera entrada: un codi (escrit o recordat) i, si se sap, l'arbre. Mentrestant es veu la pantalla d'entrada. */
+async function entra(codi: string, o: { arbre?: string; nou?: boolean; fresc?: boolean; torna?: Tornada } = {}) {
+  if (!API) return missatge("Aquesta còpia del visor no sap on és l'Apps Script (falta ARBRE_API).", true);
+  ocupat(true);
+  missatge('Connectant amb el full…');
+  const t0 = performance.now();
+  try {
+    const arbre = params.get('arbre') || o.arbre;
+    let rr: { r: RespostaOk; deCau: boolean };
+    try {
+      rr = o.nou ? await nova(codi) : await resposta(arbre, codi, !!o.fresc);
+    } catch (e) {
+      // L'arbre recordat ja no és d'aquest codi: el primer del codi.
+      if (e instanceof ErrorResposta && e.codi === 'permis' && arbre) rr = await resposta(undefined, codi, true);
+      else throw e;
+    }
+    const t1 = performance.now();
+    missatge('Dibuixant el mapa…');
+    const ob = await creaObert(codi, rr.r, rr.deCau, (t) => missatge(t));
+    const temps = { xarxa: Math.round(t1 - t0), total: Math.round(performance.now() - t0), deCau: rr.deCau };
+    (window as unknown as { __TEMPS__: unknown }).__TEMPS__ = temps;
+    console.info('Arbre: entrada (ms)', temps);
+    form.closest('#porta')!.remove();
+    document.body.classList.remove('entrada');
+    activa(ob, o.torna?.persona, o.torna?.esborrany);
+    if (rr.deCau) verifica(ob, true);
+    if (ob.versio === 2) vigila();
+  } catch (err) {
+    ocupat(false);
+    console.error(err);
+    if (err instanceof ErrorResposta) {
+      if (err.codi === 'codi') {
+        clauer.treu(codi);
+        // Si hi ha més codis recordats, es prova el següent.
+        const seg = clauer.inici();
+        if (seg && !o.nou) return entra(seg.codi, { arbre: seg.arbre });
+      }
+      missatge(err.message, true);
+      inp.select();
+      return;
+    }
+    missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : "No s'ha pogut carregar l'arbre. Torna-ho a provar d'aquí a una estona.", true);
+  }
+}
+/** Un codi escrit a mà: es baixa l'arbre (el primer del codi) i, si va bé, entra al clauer. */
+async function nova(codi: string): Promise<{ r: RespostaOk; deCau: boolean }> {
+  const r = await demana(codi, params.get('arbre') || undefined);
+  if (!r.ok) throw new ErrorResposta(r.error, r.missatge);
+  clauer.posa(clauDe(codi, r), recorda.checked);
+  desaAparell(codi, r);
+  return { r, deCau: false };
+}
+
+/** Mira de tant en tant si algú altre ha canviat el full (l'arbre que es veu). */
+let vigilant = false;
+function vigila() {
+  if (vigilant) return;
+  vigilant = true;
+  let darrera = Date.now();
+  const mira = (minim: number) => {
+    if (!actiu || actiu.versio !== 2 || document.visibilityState !== 'visible' || Date.now() - darrera < minim) return;
+    darrera = Date.now();
+    actiu.sessio.comprova();
+  };
+  setInterval(() => mira(CADA_MS - 1000), CADA_MS);
+  document.addEventListener('visibilitychange', () => mira(5000));
+  addEventListener('focus', () => mira(5000));
+  addEventListener('online', () => mira(0));
+}
+
+// ── Selector d'arbre i clauer (capçalera) ─────────────────────────────────
+const selector = creaSelector();
+function creaSelector() {
+  let det: HTMLDetailsElement | null = null;
+  let afegint = false;
+  let estatCodi: { text: string; error?: boolean } | null = null;
+  function munta() {
+    const h1 = document.getElementById('titol');
+    if (!h1 || det) return;
+    det = document.createElement('details');
+    det.className = 'menu arbres';
+    det.id = 'triaarbre';
+    const sm = document.createElement('summary');
+    sm.title = 'Canvia d’arbre o afegeix un codi';
+    h1.replaceWith(det);
+    sm.append(h1);
+    sm.insertAdjacentHTML('beforeend', '<span class="fletxa" aria-hidden="true">▾</span>');
+    det.append(sm, Object.assign(document.createElement('div'), { className: 'opcions' }));
+    det.addEventListener('toggle', () => det!.open && pinta());
+    // es tanca tocant fora
+    document.addEventListener('pointerdown', (e) => det?.open && !det.contains(e.target as Node) && (det.open = false));
+    det.addEventListener('click', clic);
+    det.addEventListener('submit', (e) => (e.preventDefault(), afegeixCodi()));
+    pinta();
+  }
+  function pinta() {
+    if (!det) return;
+    const op = det.querySelector<HTMLDivElement>('.opcions')!;
+    const arbres = clauer.arbres();
+    const rol = (r?: string) => (r === 'editor' ? 'pots editar' : 'només consulta');
+    op.innerHTML =
+      `<p class="capopc">Arbres</p>` +
+      arbres
+        .map((a) => {
+          const obert = oberts.has(a.id) && a.id !== actiu?.id ? ' · obert' : '';
+          return `<button data-arbre="${esc(a.id)}"${a.id === actiu?.id ? ' aria-current="true"' : ''}>${esc(a.nom)}<small>${a.id === actiu?.id ? 'El que veus ara\u00a0· ' : ''}${rol(a.rol)}${obert}</small></button>`;
+        })
+        .join('') +
+      (afegint
+        ? `<form class="noucodi" novalidate><label class="camp"><span>Un altre codi d’accés</span><input data-codi type="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go"></label>` +
+          `<label class="marca"><input type="checkbox" data-recorda checked> Recorda’l en aquest aparell</label>` +
+          `<div class="accions"><button type="submit" class="principal">Afegeix</button><button type="button" data-cancela>Cancel·la</button></div>` +
+          `<p class="estat${estatCodi?.error ? ' error' : ''}" role="status">${esc(estatCodi?.text ?? '')}</p></form>`
+        : `<button data-afegeix>+ Afegeix un altre codi…</button>${estatCodi ? `<p class="estat${estatCodi.error ? ' error' : ''}" role="status">${esc(estatCodi.text)}</p>` : ''}`);
+  }
+  function clic(e: Event) {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button');
+    if (!b || !det) return;
+    if (b.dataset.arbre) {
+      det.open = false;
+      estatCodi = null;
+      canvia(b.dataset.arbre);
+    } else if (b.hasAttribute('data-afegeix')) {
+      afegint = true;
+      estatCodi = null;
+      pinta();
+      det.querySelector<HTMLInputElement>('[data-codi]')?.focus();
+    } else if (b.hasAttribute('data-cancela')) {
+      afegint = false;
+      estatCodi = null;
+      pinta();
+    }
+  }
+  async function afegeixCodi() {
+    const i = det!.querySelector<HTMLInputElement>('[data-codi]')!;
+    const codi = i.value.trim();
+    const rec = det!.querySelector<HTMLInputElement>('[data-recorda]')!.checked;
+    if (!codi) return void ((estatCodi = { text: 'Escriu el codi.', error: true }), pinta());
+    const abans = new Set(clauer.arbres().map((a) => a.id));
+    estatCodi = { text: 'Comprovant el codi…' };
+    pinta();
+    det!.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach((x) => (x.disabled = true));
+    try {
+      const r = await demana(codi);
+      if (!r.ok) {
+        estatCodi = { text: r.missatge, error: true };
+        pinta();
+        det!.querySelector<HTMLInputElement>('[data-codi]')!.value = codi;
+        return;
+      }
+      const c = clauDe(codi, r);
+      clauer.posa(c, rec);
+      desaAparell(codi, r);
+      afegint = false;
+      // Els arbres oberts amb un codi pitjor (de lector) es tornaran a obrir amb el nou (d'editor).
+      for (const o of [...oberts.values()]) if (clauer.codiPer(o.id) !== o.codi && o !== actiu) oberts.delete(o.id);
+      const nous = c.arbres.filter((a) => !abans.has(a.id));
+      if (actiu && clauer.codiPer(actiu.id) !== actiu.codi) {
+        estatCodi = { text: `Codi afegit. Ara pots editar «${actiu.titol}»: torna’l a obrir des d’aquí.` };
+        oberts.delete(actiu.id);
+      } else
+        estatCodi = nous.length
+          ? { text: `Codi afegit: ${nous.map((a) => `«${a.nom}»`).join(', ')}.` }
+          : { text: 'Codi afegit. No obre cap arbre que no tinguessis.' };
+      if (!oberts.has(r.arbre) && r.arbre !== actiu?.id) respostes.set(r.arbre, { codi, r });
+      pinta();
+      if (nous.length) {
+        det!.open = false;
+        canvia(nous[0].id);
+      }
+    } catch (e) {
+      console.warn(e);
+      estatCodi = { text: navigator.onLine === false ? 'No hi ha connexió a internet.' : 'No s’ha pogut comprovar el codi.', error: true };
+      pinta();
+    }
+  }
+  return { munta, pinta };
 }
 
 /** El que el mapa ha de dibuixar: persones visibles, parentius i fitxes fixades (si no canvia, no cal recol·locar). */
@@ -237,16 +613,22 @@ const formaDe = (m: MapData) => JSON.stringify([m.persones.filter((p) => p.col).
  * Recol·locació del mapa quan canvia l'arbre (3.3): mode incremental al worker, animació, i, si ha canviat la
  * columna o hi ha blocs nous, optimització completa en segon pla i decisions desades a Config per a tothom.
  */
-function creaMapa(sessio: Sessio, visor: () => Visor, md: () => MapData, posaMd: (m: MapData) => void, decisions0: Decisions, avis: (t: string, op?: string, error?: boolean) => void) {
+function creaMapa(o: Obert, decisions0: Decisions, avis: (t: string, op?: string, error?: boolean) => void) {
+  const sessio = o.sessio;
+  const visor = () => visorActual();
+  const md = () => o.md;
+  const posaMd = (m: MapData) => (o.md = m);
+  /** 3.5: el visor és de tots els arbres; aquest mapa només el toca quan el seu arbre és el que es veu. */
+  const esVeu = () => actiu === o;
   const motor = new MotorMapa(new URL('./worker.js', document.baseURI));
   let decisions = decisions0;
   let firma = firmaDe(sessio.arbreMapa());
   let ancora: string | undefined;
   let n = 0;
   let optT = 0;
-  const indicador = creaIndicador();
 
   async function recolloca(reoptimitzar = true, arbre = sessio.arbreMapa()): Promise<void> {
+    if (!esVeu()) return void (o.pendent = true);
     const k = ++n;
     const t00 = performance.now();
     const { t, fixades } = arbre;
@@ -260,6 +642,8 @@ function creaMapa(sessio: Sessio, visor: () => Visor, md: () => MapData, posaMd:
       const forma = formaDe(md());
       decisions = res.decisions;
       posaMd(res.md);
+      // Si mentrestant s'ha canviat d'arbre, el mapa nou ja sortirà en tornar-hi.
+      if (!esVeu()) return;
       visor().substitueix(res.md, { ancora: a });
       const temps = { ...res.ms, preparar: Math.round(t0 - t00), worker: Math.round(t1 - t0), pintar: Math.round(performance.now() - t1), mur: Math.round(performance.now() - t00) };
       console.info('Arbre: mapa incremental (ms)', temps);
@@ -290,7 +674,7 @@ function creaMapa(sessio: Sessio, visor: () => Visor, md: () => MapData, posaMd:
       if (f0 !== firma) return; // l'arbre ha tornat a canviar: ja se'n farà una altra
       if (JSON.stringify(r.decisions) !== JSON.stringify(decisions)) {
         decisions = r.decisions;
-        await recolloca(false);
+        if (esVeu()) await recolloca(false);
       }
       try {
         localStorage.setItem(`arbre.decisions.${sessio.arbre}`, JSON.stringify(decisions));
@@ -356,7 +740,7 @@ function creaIndicador() {
 }
 
 /** Avisos a baix de tot (eliminar, fixar, recuperar…), amb «Desfés» quan es pot. */
-function creaAvisos(sessio: Sessio) {
+function creaAvisos(sessioDe: () => Sessio | undefined) {
   const el = document.createElement('div');
   el.id = 'avisos';
   el.className = 'overlay';
@@ -376,17 +760,25 @@ function creaAvisos(sessio: Sessio) {
     if (!b) return;
     if (b.hasAttribute('data-x')) return void (el.hidden = true);
     const op = b.dataset.op;
-    if (!op || sessio.desant) return;
+    const sessio = sessioDe();
+    if (!op || !sessio || sessio.desant) return;
     b.disabled = true;
     const r = await sessio.desfes(op);
     if (r.ok) posa('Desfet.', undefined);
     else posa(r.missatge, undefined, true);
   });
-  return { posa };
+  return {
+    posa,
+    /** En canviar d'arbre: el «Desfés» d'un avís és de l'arbre d'abans. */
+    amaga() {
+      clearTimeout(t);
+      el.hidden = true;
+    },
+  };
 }
 
 /** Llista de persones eliminades (marca reversible), per recuperar-les desfent l'operació que les va eliminar. */
-function creaEliminades(sessio: Sessio, avis: (t: string, op?: string, error?: boolean) => void, obre: (id: string) => void) {
+function creaEliminades(sessioDe: () => Sessio | undefined, avis: (t: string, op?: string, error?: boolean) => void, obre: (id: string) => void) {
   const el = document.createElement('div');
   el.id = 'eliminades';
   el.className = 'overlay';
@@ -397,10 +789,13 @@ function creaEliminades(sessio: Sessio, avis: (t: string, op?: string, error?: b
   let boto: HTMLButtonElement | null = null;
   let detall: { id: string; op?: string; grup?: string[]; error?: string; carregant?: boolean } | null = null;
   const nom = (id: string) => {
+    const sessio = sessioDe()!;
     const p = sessio.tree.persones[id];
     return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : (sessio.eliminades().find((e) => e.id === id)?.nom ?? id);
   };
   function pinta() {
+    const sessio = sessioDe();
+    if (!sessio) return;
     const ls = sessio.eliminades();
     if (boto) boto.textContent = `Eliminades${ls.length ? ` (${ls.length})` : ''}`;
     if (el.hidden) return;
@@ -424,7 +819,8 @@ function creaEliminades(sessio: Sessio, avis: (t: string, op?: string, error?: b
   }
   el.addEventListener('click', async (e) => {
     const b = (e.target as HTMLElement).closest('button');
-    if (!b) return;
+    const sessio = sessioDe();
+    if (!b || !sessio) return;
     if (b.hasAttribute('data-x')) return void (el.hidden = true);
     if (b.hasAttribute('data-cancela')) return ((detall = null), pinta());
     if (b.dataset.r) {
@@ -474,6 +870,12 @@ function creaEliminades(sessio: Sessio, avis: (t: string, op?: string, error?: b
       pinta();
     },
     refresca: pinta,
+    /** Només els editors veuen el botó (3.5: depèn del codi de l'arbre que es veu). */
+    mostra(si: boolean) {
+      if (boto) boto.hidden = !si;
+      if (!si) el.hidden = true;
+      detall = null;
+    },
   };
 }
 
@@ -497,34 +899,43 @@ function bandaDesfasat(usuaris: string[], recarrega: () => void) {
 
 /** Implementació de proves (ENTORN = proves): una etiqueta fixa perquè no es confongui amb el full bo. */
 function marcaProves(versio?: string) {
-  document.title = `[PROVES] ${document.title}`;
+  if (!document.title.startsWith('[PROVES]')) document.title = `[PROVES] ${document.title}`;
+  if (document.getElementById('marcaproves')) return;
   const b = document.createElement('div');
+  b.id = 'marcaproves';
   b.textContent = 'PROVES';
   b.title = `Full de proves${versio ? ` · Codi.gs ${versio}` : ''}`;
   b.setAttribute('style', 'position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:9999;background:#c0392b;color:#fff;font:600 12px/1 sans-serif;letter-spacing:.12em;padding:4px 12px;border-radius:0 0 6px 6px;pointer-events:none');
   document.body.append(b);
 }
 
+const visorActual = () => visor!;
+const indicador = creaIndicador();
+const avisos = creaAvisos(() => actiu?.sessio);
+const eliminades = creaEliminades(() => actiu?.sessio, avisos.posa, (id) => visor?.obre(id));
+
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const codi = inp.value.trim();
-  if (codi) entra(codi);
+  if (codi) entra(codi, { nou: true });
   else missatge('Escriu el codi.', true);
 });
 
-$('#surt').addEventListener('click', () => {
-  guarda.set(CLAU_CODI, null);
+// «Surt»: oblida tots els codis d'aquest aparell i les còpies desades dels arbres i de les fotos.
+$('#surt').addEventListener('click', async () => {
+  if (actiu && !actiu.fitxa.potSortir()) return;
+  clauer.oblida();
+  await Promise.all([oblidaArbres(`${API}|`), oblidaMinis()]);
   location.reload();
 });
 
-const desat = guarda.get(CLAU_CODI);
 const torna = llegeixTornada();
+const inici = clauer.inici();
 if (torna) {
   inp.value = torna.codi;
-  recorda.checked = desat === torna.codi;
-  entra(torna.codi, torna);
-} else if (desat) {
-  inp.value = desat;
-  recorda.checked = true;
-  entra(desat);
+  recorda.checked = clauer.recordat(torna.codi);
+  entra(torna.codi, { arbre: torna.arbre, fresc: true, torna });
+} else if (inici) {
+  recorda.checked = clauer.recordat(inici.codi);
+  entra(inici.codi, { arbre: inici.arbre });
 } else inp.focus();

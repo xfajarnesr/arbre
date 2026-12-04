@@ -58,7 +58,9 @@ describe('Apps Script (simulat)', () => {
     const r = crida(gas, ' lector-bb-456 ') as RespostaOk;
     expect(r).toMatchObject({ ok: true, versio: 2, arbre: 'bb', arbres: ['bb'], rol: 'lector', nom: 'Arbre bb', revisio: 0, entorn: '' });
     const ia = r.fulls.Persones[0].indexOf('arbre');
-    expect(r.fulls.Persones.slice(1).map((f) => f[ia])).toEqual(Array(9).fill('bb'));
+    // 3.5: més la fitxa canònica (de l'arbre aa) de la persona compartida B8, que és la que es veu a bb.
+    expect(r.fulls.Persones.slice(1).map((f) => f[ia])).toEqual([...Array(9).fill('bb'), 'aa']);
+    expect(r.fulls.Persones.at(-1)![1]).toBe('A8');
     expect(r.fulls.Unions).toHaveLength(4);
     for (const t of ['Canvis', 'Fonts', 'Posicions']) expect(r.fulls[t]).toHaveLength(1);
     expect(r.fulls.Config.some((f) => String(f[0]).startsWith('arbre.aa.'))).toBe(false);

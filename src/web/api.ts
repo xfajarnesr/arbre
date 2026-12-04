@@ -21,6 +21,8 @@ export interface RespostaOk {
   fulls: Fulls;
   /** Arbres als quals dona accés el codi (versió 2). */
   arbres?: string[];
+  /** 3.5: id i nom de cada arbre del codi que existeix al full (per al selector d'arbre). */
+  arbresInfo?: { id: string; nom: string }[];
   /** Nom de la persona del codi (el que surt a Canvis). */
   usuari?: string;
   /** Revisió del full en el moment de la lectura: s'envia amb cada escriptura. */
@@ -64,7 +66,7 @@ export function arbreDeResposta(r: RespostaOk): { t: TreeFile; decisions?: Decis
 }
 
 export function arbreDeFulls(fulls: Fulls, arbre: string): { t: TreeFile; decisions?: Decisions; fixades: Fixades; avisos: string[] } {
-  const full = readFull(fulls);
+  const full = readFull(fulls, { canoniques: true });
   const a = full.arbres.find((x) => x.id === arbre);
   if (!a) throw new Error(`La resposta no conté l'arbre «${arbre}»`);
   if (!a.tree.persones[a.arrel]) throw new Error(`L'arrel «${a.arrel}» no és a Persones`);

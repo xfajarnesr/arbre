@@ -111,3 +111,23 @@ Per a cada projecte (primer el de proves, després el bo):
 **La carpeta de fotos no s'ha de compartir mai amb enllaç.** Si algú ho fa, la propera pujada la torna privada; `revisaFotos` repassa tots els fitxers i els torna privats. L'Apps Script només serveix fitxers que siguin dins d'aquesta carpeta (encara que algú toqui a mà la columna «fitxer» de la pestanya Fotos).
 
 Treure una foto la marca com a eliminada a la pestanya Fotos; el fitxer es queda a Drive (es pot desfer).
+
+## Diversos arbres i persones compartides (3.5)
+
+**Permís:** cap de nou (`appsscript.json` no canvia).
+
+Per a cada projecte (primer el de proves, després el bo):
+
+1. **Només al bo:** executa `copiaManual`.
+2. Enganxa el `Codi.gs` nou i desa (Ctrl+S).
+3. Executa `preparaFull`: afegeix la columna **«eliminada»** a la pestanya Compartides (enllaçar persones entre arbres es pot desfer). No toca cap dada.
+4. *Implementa → Gestiona les implementacions → llapis → Versió nova → Implementa* (mateixa URL).
+5. Executa `provaLector`.
+
+Què canvia per a qui fa servir el visor:
+
+- **Un codi pot obrir diversos arbres** (la llista «arbres» de `CODIS`) i l'aparell pot recordar **diversos codis**: el nom de l'arbre de la capçalera és un desplegable per canviar d'arbre o afegir un altre codi sense sortir. «Surt» oblida tots els codis i les còpies desades en aquell aparell.
+- **Persones compartides** (pestanya Compartides): la fitxa diu «També a l'arbre …» amb «Obre-la allà». Les dades i les fotos d'una persona compartida només s'editen a la seva **fitxa principal** (la fila amb `canonica` = TRUE) i es veuen a tots els arbres; el parentiu de cada arbre s'edita a cada arbre.
+- Per **afegir a un arbre una persona que ja és a un altre** (com l'Hèlia al Torres): a la fitxa del pare o la mare, *Afegeix → Fill o filla → És a un altre arbre*, cercar-la i *Afegeix*. Es crea la fitxa, s'enllaça a Compartides i la de l'altre arbre en queda com a fitxa principal. Es pot desfer.
+- Cada arbre obert queda a la memòria de la pestanya (tornar-hi és instantani) i, per als codis recordats, a la memòria de l'aparell: en entrar surt a l'instant i només es torna a baixar si el full ha canviat.
+- Dos aparells del mateix usuari ara compten com dos usuaris en els conflictes: si l'ordinador i la tauleta toquen el mateix camp, el segon rep l'avís en lloc de trepitjar el primer.

@@ -39,7 +39,11 @@ export function unionsPerFill(t: Tree, id: string, idx: Index = indexTree(t)): {
   return us;
 }
 
-export type Qui = { nova: CampsPersona } | { existent: string };
+/**
+ * Qui s'afegeix: una persona nova, una que ja és a l'arbre, o (3.5) una d'un altre arbre: es crea aquí amb una
+ * còpia de les dades i s'enllaça amb la de l'altre arbre (que és la fitxa canònica, on s'editen les dades).
+ */
+export type Qui = { nova: CampsPersona } | { existent: string } | { externa: { arbre: string; id: string; camps: CampsPersona } };
 
 export interface OpcionsAfegeix {
   /** Per a un fill: la unió (null = una de nova, amb l'altre progenitor desconegut). */
@@ -53,7 +57,7 @@ export interface OpcionsAfegeix {
 /** L'any de naixement de qui s'afegeix (per ordenar germans). */
 function anyDe(t: Tree, qui: Qui): number | undefined {
   if ('existent' in qui) return t.persones[qui.existent]?.naixement.year;
-  const d = qui.nova.naix_data;
+  const d = 'externa' in qui ? qui.externa.camps.naix_data : qui.nova.naix_data;
   return typeof d === 'string' && d ? parseDate(d).year : undefined;
 }
 
@@ -79,7 +83,8 @@ export function opsAfegeix(t: Tree, rel: Relacio, de: string, qui: Qui, op: Opci
   const ops: Op[] = [];
   const P = 'existent' in qui ? qui.existent : '$p';
   if ('nova' in qui) ops.push({ tipus: 'creaPersona', nou: 'p', camps: qui.nova });
-  const sexeP = 'existent' in qui ? t.persones[qui.existent]?.sexe : String(qui.nova.sexe ?? 'U');
+  if ('externa' in qui) ops.push({ tipus: 'creaPersona', nou: 'p', camps: qui.externa.camps });
+  const sexeP = 'existent' in qui ? t.persones[qui.existent]?.sexe : String(('externa' in qui ? qui.externa.camps : qui.nova).sexe ?? 'U');
   const fill = (unio: string) => {
     const ordre = unio.startsWith('$') ? undefined : ordreFill(t, unio, anyDe(t, qui), op.ordres?.(unio));
     ops.push({ tipus: 'afegeixFill', unio, fill: P, ...(ordre !== undefined ? { ordre } : {}) });
@@ -113,7 +118,21 @@ export function opsAfegeix(t: Tree, rel: Relacio, de: string, qui: Qui, op: Opci
       break;
     }
   }
+  if ('externa' in qui) ops.push({ tipus: 'comparteix', persona: '$p', arbre: qui.externa.arbre, id: qui.externa.id });
   return ops;
+}
+
+/**
+ * La còpia de les dades d'una persona d'un altre arbre per crear-la aquí (3.5). Els llocs no hi van (són de la
+ * pestanya Llocs de l'altre arbre); igualment, aquí es veuran les dades de la fitxa canònica.
+ */
+export function campsCopia(p: Tree['persones'][string]): CampsPersona {
+  const c: CampsPersona = { noms: p.noms, cognom1: p.cognom1, cognom2: p.cognom2, sexe: p.sexe };
+  if (p.naixement.date) c.naix_data = p.naixement.date;
+  if (p.defuncio.date) c.mort_data = p.defuncio.date;
+  if (p.defuncio.isDead) c.difunt = true;
+  for (const k of Object.keys(c) as (keyof CampsPersona)[]) if (c[k] === '' || c[k] === undefined) delete c[k];
+  return c;
 }
 
 // ── Eliminar ──────────────────────────────────────────────────────────────

@@ -42,6 +42,12 @@ export type Op =
    */
   | { tipus: 'pujaFoto'; id?: string; nou?: string; persona: string; imatge: string; miniatura: string; mini_v: string; retall?: string; amplada: number; alcada: number; peu?: string; data?: string; principal?: boolean; nom?: string }
   | { tipus: 'editaFoto'; id: string; camps: CampsFoto }
+  /**
+   * 3.5: la persona `persona` d'aquest arbre és la mateixa que `id` de l'arbre `arbre` (pestanya Compartides).
+   * Si `id` ja és compartida, s'afegeix al seu grup; si no, es crea un grup amb `id` com a fitxa canònica.
+   * Les dades de la persona s'editen a partir d'ara només a la fitxa canònica.
+   */
+  | { tipus: 'comparteix'; persona: string; arbre: string; id: string }
   /** Desfà una operació anterior: el seu id («o123») o «darrera» (l'última de qui la demana que encara no s'ha desfet). */
   | { tipus: 'desfes'; op: string };
 export type TipusOp = Op['tipus'];
@@ -55,6 +61,11 @@ export interface Peticio {
   ops: Op[];
   /** Per què es fa (opcional): va a la columna «motiu» de Canvis. */
   motiu?: string;
+  /**
+   * 3.5: identificador de la pestanya del navegador que escriu. Dos aparells (o pestanyes) del mateix usuari
+   * es tracten com dos usuaris per als conflictes.
+   */
+  aparell?: string;
 }
 
 /** Un canvi tal com queda a la pestanya Canvis. */
@@ -73,8 +84,10 @@ export interface Canvi {
   valor_nou: string;
   estat: string;
   tipus: string;
+  /** Aparell (pestanya) que va fer el canvi (3.5), si se sap. */
+  aparell?: string;
 }
-export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto';
+export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto' | 'compartida';
 
 /** La forma d'un lloc tal com es desa a les dades. */
 export const nomLloc = (nomLocal: string, ambit: string) => `${nomLocal.trim()} (${ambit.trim()})`;
@@ -84,6 +97,10 @@ export interface RespostaRevisio {
   ok: true;
   revisio: number;
   usuaris: string[];
+  /** 3.5: arbres tocats des de la revisió demanada (de tot el full). */
+  arbres?: string[];
+  /** 3.5: persones tocades («arbre/id»; una foto compta com la seva persona), per saber si una còpia d'un arbre ha quedat vella. */
+  persones?: string[];
 }
 
 /** Una operació tal com surt a l'historial d'una persona. */
