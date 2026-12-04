@@ -283,6 +283,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
         arr.x = Math.round(arr.x0 + dx);
         const el = pEl(arr.id);
         if (el) el.style.transform = `translate(${arr.x}px,${byId.get(arr.id)!.y}px)`;
+        // per sobre de les veïnes
+        if (el && !el.classList.contains('arrossega')) el.parentElement?.append(el);
         el?.classList.add('arrossega');
       }
       p.x = e.clientX;
