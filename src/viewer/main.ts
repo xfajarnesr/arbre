@@ -15,10 +15,39 @@ export interface OpcionsVisor {
   fontCss: string;
   /** Títol de la capçalera, del pòster i dels fulls A3 («Família …»). */
   titol: string;
+  /** Fitxa completa (visor publicat, 3.2). Sense ella, el panell només ensenya els parents. */
+  detall?: Detall;
+}
+
+/** El que el visor deixa fer servir a la fitxa completa. */
+export interface EinesDetall {
+  chip(id: string): string;
+  llista(titol: string, ids: string[]): string;
+  pares(id: string): string[];
+  germans(id: string): string[];
+  fills(id: string): string[];
+  /** Panell de sota a pantalla sencera (tauleta i mòbil). */
+  amplia(si: boolean): void;
+}
+export interface Detall {
+  /** false = hi ha canvis sense desar: no es pot canviar de persona ni tancar. */
+  potSortir(): boolean;
+  pinta(contenidor: HTMLElement, id: string, eines: EinesDetall): void;
+  tanca(): void;
+}
+
+export interface Visor {
+  /** Es compleix quan el mapa ja és a la pantalla. */
+  llest: Promise<void>;
+  /** Obre la fitxa d'una persona i la centra. */
+  obre(id: string): void;
+  seleccionada(): string | null;
+  /** Les dades d'algunes persones han canviat (sense canvis de parentiu): es refan les fitxes, no la disposició. */
+  actualitza(canvis: Map<string, Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'>>): void;
 }
 
 /** Munta el visor sobre el document (page/visor.html o page/web.html) amb unes dades ja calculades. */
-export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
+export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const TITOL = opts.titol;
   document.title = TITOL;
   document.getElementById('titol')!.textContent = TITOL;
@@ -52,6 +81,10 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
   world.id = 'world';
   svg.appendChild(world);
 
+  function dinsFitxa(p: VPerson) {
+    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g>`;
+  }
+
   function construeix() {
     const B = md.bounds;
     const h: string[] = [];
@@ -63,14 +96,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
       h.push(`<path id="l${i}" d="${roundPath(l.pts, 8)}" stroke="${linkColor(md, l.t, byId.get(l.p))}"/>`);
     });
     h.push('</g><g id="people">');
-    for (const p of md.persones) {
-      const rx = p.s === 'F' ? 14 : 3;
-      h.push(
-        `<g class="p" id="p-${esc(p.id)}" data-id="${esc(p.id)}" style="transform:translate(${p.x}px,${p.y}px)">` +
-          `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${rx}"/>` +
-          `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g></g>`,
-      );
-    }
+    for (const p of md.persones) h.push(`<g class="p" id="p-${esc(p.id)}" data-id="${esc(p.id)}" style="transform:translate(${p.x}px,${p.y}px)">${dinsFitxa(p)}</g>`);
     h.push('</g><g id="badges"></g><g id="farlabels"></g>');
     world.innerHTML = h.join('');
     capes();
@@ -154,9 +180,9 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
   /** Desplaçament del centre útil quan el panell tapa part del mapa (a la dreta o, en pantalles estretes, a baix). */
   function tapa() {
     const obert = document.getElementById('panel')!.classList.contains('obert');
-    if (!obert) return { x: 0, y: 0 };
+    if (!obert || document.getElementById('panel')!.classList.contains('ample')) return { x: 0, y: 0 };
     const pr = document.getElementById('panel')!.getBoundingClientRect();
-    return wrap.clientWidth > 760 ? { x: pr.width, y: 0 } : { x: 0, y: pr.height };
+    return pr.width < wrap.clientWidth - 4 ? { x: pr.width, y: 0 } : { x: 0, y: pr.height };
   }
   function centra(x: number, y: number, k = view.k, anima = true) {
     const t = tapa();
@@ -250,6 +276,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
   wrap.addEventListener(
     'wheel',
     (e) => {
+      if ((e.target as Element).closest('.overlay')) return;
       e.preventDefault();
       const r = wrap.getBoundingClientRect();
       if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX) * 1.2) zoomA(view.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX - r.left, e.clientY - r.top);
@@ -389,8 +416,18 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
 
   // ---- Panell de persona i de parentiu ------------------------------------------------------
   const panel = $<HTMLDivElement>('#panel'), cos = $<HTMLDivElement>('#panelcos');
+  function amplia(si: boolean) {
+    panel.classList.toggle('ample', si);
+    const b = $<HTMLButtonElement>('#ampliapanel');
+    b.textContent = si ? 'Redueix' : 'Amplia';
+    b.setAttribute('aria-pressed', String(si));
+  }
+  $('#ampliapanel').addEventListener('click', () => amplia(!panel.classList.contains('ample')));
   function tancaPanel() {
-    panel.classList.remove('obert');
+    if (opts.detall && !opts.detall.potSortir()) return;
+    opts.detall?.tanca();
+    amplia(false);
+    panel.classList.remove('obert', 'editant');
     focus = null;
     parentiu = null;
     triantParentiu = null;
@@ -405,7 +442,11 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
   const llista = (t: string, ids: string[]) => (ids.length ? `<h3>${t}</h3><div class="chips">${ids.map(chip).join('')}</div>` : '');
   function selecciona(id: string, moure = false) {
     const real = byId.get(id)?.pr ?? id;
+    if (opts.detall && real !== focus && !opts.detall.potSortir()) return;
     if (triantParentiu && triantParentiu !== real) return mostraParentiu(triantParentiu, real);
+    // en repintar la mateixa fitxa no es toca el formulari que s'està omplint
+    if (opts.detall && real === focus && panel.classList.contains('editant')) return;
+    const mateixa = real === focus;
     focus = real;
     parentiu = null;
     const p = byId.get(real)!;
@@ -417,12 +458,16 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
       `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button>` +
       (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}">${plegats.has(bl.id) ? 'Desplega' : 'Plega'} el bloc ${esc(bl.nom)}</button>` : '') +
       `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
-      llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real));
+      (opts.detall ? '<div id="detall"></div>' : llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real)));
+    opts.detall?.pinta($('#detall'), real, { chip, llista, pares: (i) => kin.pares(i), germans: (i) => kin.germans(i), fills: (i) => kin.fills(i), amplia });
+    if (!mateixa) cos.scrollTop = 0;
     panel.classList.add('obert');
     aplicaFocus();
     if (moure) encaixa([real, ...kin.veins(real)]);
   }
   function mostraParentiu(a: string, b: string) {
+    opts.detall?.tanca();
+    amplia(false);
     triantParentiu = null;
     $('#avis').hidden = true;
     const k = kin.parentiu(a, b);
@@ -442,10 +487,14 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
   cos.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     const go = t.closest('[data-go]') as HTMLElement | null;
-    if (go) return (selecciona(go.dataset.go!), encaixa([go.dataset.go!]));
+    if (go) {
+      if (opts.detall && !opts.detall.potSortir()) return;
+      return (selecciona(go.dataset.go!), encaixa([go.dataset.go!]));
+    }
     const acc = (t.closest('[data-acc]') as HTMLElement | null)?.dataset.acc;
     if (acc === 'parentiu' && focus) {
       triantParentiu = focus;
+      amplia(false);
       $('#avis').hidden = false;
       $('#avis').textContent = `Toca una altra persona del mapa o cerca-la per veure el parentiu amb ${nomComplet(byId.get(focus)!)}.`;
     }
@@ -559,7 +608,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
 
   // ---- Cercador ------------------------------------------------------------------------------
   const cerca = $<HTMLInputElement>('#cerca'), res = $<HTMLUListElement>('#resultats');
-  const index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: norm(`${nomComplet(p)} ${p.a ?? ''} ${p.l ?? ''}`) }));
+  const textCerca = (p: VPerson) => norm(`${nomComplet(p)} ${p.a ?? ''} ${p.l ?? ''}`);
+  const index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: textCerca(p) }));
   let sel = 0, trobats: VPerson[] = [];
   function mostraResultats() {
     const q = norm(cerca.value.trim());
@@ -580,6 +630,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
     cerca.value = '';
     cerca.blur();
     if (triantParentiu) return selecciona(p.id);
+    if (opts.detall && !opts.detall.potSortir()) return;
     selecciona(p.id);
     centra(p.x, p.y, Math.max(view.k, 0.9));
   }
@@ -599,7 +650,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
     if (li) tria(Number(li.dataset.i));
   });
   addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
     const c = { x: wrap.clientWidth / 2, y: wrap.clientHeight / 2 };
     if (e.key === '/') (e.preventDefault(), cerca.focus());
     if (e.key === '+' || e.key === '=') zoomA(view.k * 1.4, c.x, c.y);
@@ -664,8 +715,33 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
     setTimeout(() => print(), 50);
   });
 
+  // ---- Dades que canvien ---------------------------------------------------------------------
+  function actualitza(canvis: Parameters<Visor['actualitza']>[0]) {
+    let n = 0;
+    for (const p of md.persones) {
+      const d = canvis.get(p.pr ?? p.id);
+      if (!d) continue;
+      delete p.a;
+      delete p.b;
+      delete p.d;
+      delete p.l;
+      Object.assign(p, d);
+      const g = pEl(p.id);
+      if (g) g.innerHTML = dinsFitxa(p);
+      n++;
+    }
+    if (!n) return;
+    for (const x of index) x.t = textCerca(x.p);
+    // la capçalera de la fitxa oberta també ensenya aquestes dades
+    if (focus && canvis.has(focus) && panel.classList.contains('obert') && !panel.classList.contains('editant')) {
+      const dalt = cos.scrollTop;
+      selecciona(focus);
+      cos.scrollTop = dalt;
+    }
+  }
+
   // ---- Inici ---------------------------------------------------------------------------------
-  document.fonts.ready.then(() => {
+  const llest = document.fonts.ready.then(() => {
     construeix();
     actualitzaPlegats();
     svg.classList.add(nivell);
@@ -676,4 +752,15 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor) {
     minimap();
     document.body.classList.add('llest');
   });
+  return {
+    llest,
+    actualitza,
+    seleccionada: () => (panel.classList.contains('obert') ? focus : null),
+    obre(id) {
+      const p = byId.get(id);
+      if (!p) return;
+      selecciona(id);
+      centra(p.x, p.y, Math.max(view.k, 0.9), false);
+    },
+  };
 }

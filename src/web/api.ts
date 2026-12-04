@@ -4,8 +4,8 @@ import { readFull, type Fulls } from '../import/sheet';
 import type { Decisions } from '../layout/columnBlocks';
 import type { TreeFile } from '../model/types';
 import { VERSIO_MOTOR } from '../viz/dades';
-import { respon } from '../edit/motor';
-import type { Acces, Peticio, RespostaEscriptura } from '../edit/protocol';
+import { aplicaCanvis, respon } from '../edit/motor';
+import type { Acces, Canvi, Peticio, RespostaEscriptura, RespostaHistorial, RespostaRevisio } from '../edit/protocol';
 import { MagatzemMemoria } from '../edit/taula';
 
 export interface RespostaOk {
@@ -87,3 +87,18 @@ export async function envia(api: string, pet: Peticio): Promise<RespostaEscriptu
 export function aplicaLocal(fulls: Fulls, pet: Peticio, acces: Acces, ara?: Date): RespostaEscriptura {
   return respon(new MagatzemMemoria(fulls), pet, acces, ara);
 }
+
+export function aplicaCanvisLocals(fulls: Fulls, canvis: Canvi[]): void {
+  aplicaCanvis(new MagatzemMemoria(fulls), canvis);
+}
+
+async function consulta<T>(api: string, params: Record<string, string>): Promise<T | RespostaError> {
+  const q = new URLSearchParams(params).toString();
+  const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}${q}`, { cache: 'no-store', redirect: 'follow' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()) as T | RespostaError;
+}
+export const demanaRevisio = (api: string, codi: string, arbre: string, des: number) =>
+  consulta<RespostaRevisio>(api, { codi, arbre, nomes: 'revisio', des: String(des) });
+export const demanaHistorial = (api: string, codi: string, arbre: string, persona: string) =>
+  consulta<RespostaHistorial>(api, { codi, arbre, historial: persona });

@@ -1,9 +1,12 @@
 // Visor publicat (GitHub Pages): pantalla d'entrada amb el codi, càrrega des de l'Apps Script i visor de la 0.5.
 // Al repositori i a la compilació no hi ha cap dada: tot arriba de la web app amb el codi.
-import { iniciaVisor } from '../viewer/main';
+import { iniciaVisor, type Visor } from '../viewer/main';
 import type { MapData } from '../viz/mapData';
 import type { Decisions } from '../layout/columnBlocks';
-import { decisionsPerDesar, type Resposta } from './api';
+import { dadesFitxa } from '../viz/mapData';
+import { decisionsPerDesar, type RespostaOk, type Resposta } from './api';
+import { creaFitxa, type Esborrany } from './fitxa';
+import { Sessio, transportWeb } from './sessio';
 
 declare const __API__: string;
 declare global {
@@ -80,7 +83,7 @@ function calcula(resposta: Extract<Resposta, { ok: true }>): Promise<{ md: MapDa
   });
 }
 
-async function entra(codi: string) {
+async function entra(codi: string, torna?: Tornada) {
   if (!API) return missatge("Aquesta còpia del visor no sap on és l'Apps Script (falta ARBRE_API).", true);
   ocupat(true);
   missatge('Connectant amb el full…');
@@ -106,13 +109,104 @@ async function entra(codi: string) {
     (window as unknown as { __TEMPS__: unknown }).__TEMPS__ = temps;
     form.closest('#porta')!.remove();
     document.body.classList.remove('entrada');
-    iniciaVisor(c.md, { fontCss: window.__FONTCSS__, titol: r.titol || `Família ${r.nom}` });
+    obreVisor(codi, r, c.md, torna);
     if (r.entorn === 'proves') marcaProves(r.codiVersio);
   } catch (err) {
     ocupat(false);
     console.error(err);
     missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : "No s'ha pogut carregar l'arbre. Torna-ho a provar d'aquí a una estona.", true);
   }
+}
+
+/** El que cal per tornar on érem després de «Recarrega» (només dura el que dura la pestanya). */
+interface Tornada {
+  codi: string;
+  persona?: string;
+  esborrany?: Esborrany;
+}
+const CLAU_TORNA = 'arbre.torna';
+function llegeixTornada(): Tornada | undefined {
+  try {
+    const v = sessionStorage.getItem(CLAU_TORNA);
+    sessionStorage.removeItem(CLAU_TORNA);
+    return v ? (JSON.parse(v) as Tornada) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Cada quant es mira si algú altre ha canviat el full (només amb la pestanya a la vista). */
+const CADA_MS = 60_000;
+
+function obreVisor(codi: string, r: RespostaOk, md: MapData, torna?: Tornada) {
+  let visor: Visor;
+  let anteriors = new Map<string, string>();
+  const sessio = new Sessio(r, codi, transportWeb(API, codi, r.arbre), {
+    canvi() {
+      const nous = fotos();
+      const canviades = new Map(md.persones.filter((p) => !p.pr && sessio.tree.persones[p.id] && nous.get(p.id) !== anteriors.get(p.id)).map((p) => [p.id, dadesFitxa(sessio.tree.persones[p.id])]));
+      anteriors = nous;
+      visor.actualitza(canviades);
+      fitxa.refresca();
+    },
+    desfasat: (usuaris) => bandaDesfasat(usuaris, recarrega),
+  });
+  const fotos = () => new Map(Object.values(sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p))]));
+  const nomDe = (id: string) => {
+    const p = sessio.tree.persones[id];
+    return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : id;
+  };
+  let recarregant = false;
+  function recarrega() {
+    const t: Tornada = { codi, persona: visor.seleccionada() ?? undefined, esborrany: fitxa.esborrany() };
+    try {
+      sessionStorage.setItem(CLAU_TORNA, JSON.stringify(t));
+    } catch {
+      /* sense memòria de pestanya: caldrà tornar a entrar el codi */
+    }
+    recarregant = true;
+    location.reload();
+  }
+  // L'esborrany ja viatja amb la recàrrega: no cal que el navegador demani confirmació.
+  addEventListener('beforeunload', (e) => recarregant && e.stopImmediatePropagation(), { capture: true });
+  const fitxa = creaFitxa(sessio, (id) => visor.obre(id), nomDe, recarrega);
+  anteriors = fotos();
+  visor = iniciaVisor(md, { fontCss: window.__FONTCSS__, titol: r.titol || `Família ${r.nom}`, detall: fitxa });
+  visor.llest.then(() => {
+    if (!torna?.persona) return;
+    visor.obre(torna.persona);
+    if (torna.esborrany) fitxa.recupera(torna.esborrany);
+  });
+  if (r.versio === 2) {
+    let darrera = Date.now();
+    const mira = (minim: number) => {
+      if (document.visibilityState !== 'visible' || Date.now() - darrera < minim) return;
+      darrera = Date.now();
+      sessio.comprova();
+    };
+    setInterval(() => mira(CADA_MS - 1000), CADA_MS);
+    document.addEventListener('visibilitychange', () => mira(5000));
+    addEventListener('focus', () => mira(5000));
+    addEventListener('online', () => mira(0));
+  }
+}
+
+function bandaDesfasat(usuaris: string[], recarrega: () => void) {
+  document.getElementById('desfasat')?.remove();
+  const b = document.createElement('div');
+  b.id = 'desfasat';
+  b.setAttribute('role', 'alert');
+  const p = document.createElement('p');
+  p.textContent = `${usuaris.length ? usuaris.join(' i ') : 'Algú'} ${usuaris.length > 1 ? 'han' : 'ha'} canviat el full mentre el tenies obert.`;
+  const r = document.createElement('button');
+  r.textContent = 'Recarrega';
+  r.onclick = recarrega;
+  const x = document.createElement('button');
+  x.textContent = 'Ara no';
+  x.className = 'sec';
+  x.onclick = () => b.remove();
+  b.append(p, r, x);
+  document.body.append(b);
 }
 
 /** Implementació de proves (ENTORN = proves): una etiqueta fixa perquè no es confongui amb el full bo. */
@@ -138,7 +232,12 @@ $('#surt').addEventListener('click', () => {
 });
 
 const desat = guarda.get(CLAU_CODI);
-if (desat) {
+const torna = llegeixTornada();
+if (torna) {
+  inp.value = torna.codi;
+  recorda.checked = desat === torna.codi;
+  entra(torna.codi, torna);
+} else if (desat) {
   inp.value = desat;
   recorda.checked = true;
   entra(desat);

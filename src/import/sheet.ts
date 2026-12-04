@@ -65,7 +65,7 @@ export function readFull(fulls: Fulls): FullData {
   // Files eliminades (marca de la 3.1): no formen part de l'arbre. Les referències a persones eliminades es treuen sense avís.
   const eliminades = new Set(T.Persones.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
   const unionsEliminades = new Set(T.Unions.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
-  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions'] as const) T[tab] = T[tab].filter((r) => !bool(r.eliminada));
+  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs'] as const) T[tab] = T[tab].filter((r) => !bool(r.eliminada));
   const viva = (arbre: string, id: string) => !eliminades.has(`${arbre}\u0000${id}`);
   T.Fills = T.Fills.filter((r) => viva(r.arbre, r.fill) && !unionsEliminades.has(`${r.arbre}\u0000${r.unio}`));
 

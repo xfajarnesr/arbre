@@ -3,7 +3,7 @@
 import { indexTree, parentsOf } from '../analysis/graph';
 import type { LayoutResult } from '../layout/columnBlocks';
 import { treeForRouting } from '../layout/columnBlocks';
-import type { Point, TreeFile } from '../model/types';
+import type { Person, Point, TreeFile } from '../model/types';
 import { routeLayout, type RouteOptions } from '../render/route';
 
 export interface VPerson {
@@ -105,6 +105,17 @@ export interface MapData {
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** El que una fitxa del mapa ensenya d'una persona (el visor ho refà quan s'edita, sense recalcular el mapa). */
+export function dadesFitxa(p: Person): Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'> {
+  const v: Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'> = { n: p.noms, c1: p.cognom1, c2: p.cognom2, s: p.sexe };
+  if (p.naixement.year) v.a = p.naixement.year;
+  if (p.defuncio.year) v.b = p.defuncio.year;
+  else if (p.defuncio.isDead) v.d = 1;
+  const l = p.naixement.place || p.defuncio.place;
+  if (l) v.l = l;
+  return v;
+}
+
 function quantile(xs: number[], q: number) {
   const s = [...xs].sort((a, b) => a - b);
   if (!s.length) return undefined;
@@ -162,12 +173,7 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
   const addP = (id: string, real: string) => {
     const p = t.persones[real];
     const pos = layout.persones[id];
-    const v: VPerson = { id, n: p.noms, c1: p.cognom1, c2: p.cognom2, s: p.sexe, g: gen[real], x: r1(pos.x), y: r1(pos.y), ll: llDe(real), bl: r.bloc[real] ?? real };
-    if (p.naixement.year) v.a = p.naixement.year;
-    if (p.defuncio.year) v.b = p.defuncio.year;
-    else if (p.defuncio.isDead) v.d = 1;
-    const l = p.naixement.place || p.defuncio.place;
-    if (l) v.l = l;
+    const v: VPerson = { id, ...dadesFitxa(p), g: gen[real], x: r1(pos.x), y: r1(pos.y), ll: llDe(real), bl: r.bloc[real] ?? real };
     if (col.has(real)) v.col = 1;
     if (id !== real) v.pr = real;
     else {

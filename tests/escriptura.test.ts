@@ -25,7 +25,7 @@ const segon = (): Tree => ({ ...arbre(), id: 'bb', nom: 'Arbre bb' });
 /** Un full com el de la 2.1: sense la columna «eliminada» ni la clau «revisio». */
 function fullAntic(): Record<string, Cell[][]> {
   const t = buildTabs({ arbres: [{ id: 'aa', arrel: 'A8', tree: arbre() }, { id: 'bb', arrel: 'A8', tree: segon() }], layouts: [], llocs: [{ arbre: 'aa', nom: 'Caldes de Montbui (Vallès Oriental)' }], correccions: [], enllacos: [] });
-  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions']) {
+  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs']) {
     const k = t[tab as 'Persones'][0].indexOf('eliminada');
     for (const r of t[tab as 'Persones']) r.splice(k, 1);
   }
@@ -81,8 +81,8 @@ describe('preparaFull', () => {
     expect(() => readFull(fulls)).not.toThrow(); // el visor llegeix el full antic
     expect(gas.post({ codi: XAVI, arbre: 'aa', revisio: 0, ops: [{ tipus: 'editaPersona', id: 'A1', camps: { notes: 'x' } }] })).toMatchObject({ ok: false, error: 'config' });
     const fet = gas.preparaFull() as string[];
-    expect(fet).toHaveLength(5);
-    for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions']) {
+    expect(fet).toHaveLength(6);
+    for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs']) {
       expect(fulls[tab][0].at(-1)).toBe('eliminada');
       expect(fulls[tab].slice(1)).toEqual(abans[tab].slice(1)); // les files de dades, igual
     }

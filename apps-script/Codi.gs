@@ -1,7 +1,7 @@
 /**
  * Arbre genealògic — Apps Script (sessió 3.1: lectura i escriptura segura).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 990df730. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: bdd7c983. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -42,6 +42,8 @@ var Arbre = (() => {
   var main_exports = {};
   __export(main_exports, {
     VERSIO_API: () => VERSIO_API,
+    consultaHistorial: () => consultaHistorial,
+    consultaRevisio: () => consultaRevisio,
     copiaDiaria: () => copiaDiaria,
     copiaManual: () => copiaManual,
     doGet: () => doGet,
@@ -135,7 +137,7 @@ var Arbre = (() => {
       eliminada
     ],
     Fills: [t("arbre"), t("unio", 80), n("ordre", 60), t("fill", 80), t("relacio", 90), eliminada],
-    Llocs: [t("arbre"), t("nom", 260), t("nom_local", 200), t("comarca_o_provincia", 180), t("pais", 100), n("lat"), n("lon"), t("notes", 260)],
+    Llocs: [t("arbre"), t("nom", 260), t("nom_local", 200), t("comarca_o_provincia", 180), t("pais", 100), n("lat"), n("lon"), t("notes", 260), eliminada],
     Fonts: [t("arbre"), t("id", 80), t("tipus", 100), t("titol", 260), t("cita_o_url", 300), t("notes", 260)],
     Posicions: [t("arbre"), t("disposicio", 90), t("element", 80), t("id", 80), n("x"), n("y"), b("fixada"), eliminada],
     Canvis: [
@@ -175,6 +177,7 @@ var Arbre = (() => {
   // src/edit/protocol.ts
   var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar"];
   var CAMPS_UNIO = ["tipus", "subtipus", "data", "lloc", "notes", "fonts"];
+  var nomLloc = (nomLocal, ambit) => `${nomLocal.trim()} (${ambit.trim()})`;
   function normalitzaAcces(v) {
     if (!v || typeof v !== "object") return null;
     const o = v;
@@ -267,7 +270,7 @@ var Arbre = (() => {
   var MAX_TEXT = 5e3;
   var MAX_DECISIONS = 45e3;
   var TIPUS_UNIO = ["matrimoni", "parella", "desconegut"];
-  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "desfes"];
+  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "desfes"];
   var err = (codi, m, extra) => new ErrorEdicio(codi, m, extra);
   var vbool = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
   var Estat = class {
@@ -280,7 +283,7 @@ var Arbre = (() => {
       return (_b = (_a = this.t)[tab]) != null ? _b : _a[tab] = new Taula(tab, this.m.llegeix(tab));
     }
     bolca() {
-      for (const tab of ["Persones", "Unions", "Fills", "Posicions", "Canvis", "Config"]) {
+      for (const tab of ["Llocs", "Persones", "Unions", "Fills", "Posicions", "Canvis", "Config"]) {
         const t2 = this.t[tab];
         if (t2 == null ? void 0 : t2.canviada) t2.bolca(this.m);
       }
@@ -337,15 +340,13 @@ var Arbre = (() => {
     if (desfer) ctx.desfes(pet.ops[0].op);
     else for (const op of pet.ops) ctx.aplica(op);
     const canvis = ctx.canvis;
-    if (!canvis.length) return { ok: true, op: "", revisio: rev, ids: ctx.ids, canvis: [], avisos: ctx.avisos, altres: [] };
-    let altres = [];
-    if (!desfer && pet.revisio < rev) {
+    const altres = pet.revisio !== void 0 && pet.revisio < rev ? llegeixCanvis(E.taula("Canvis")).map((f) => f.c).filter((c) => c.arbre === pet.arbre && c.rev > pet.revisio && c.usuari !== acces.nom) : [];
+    if (!canvis.length) return { ok: true, op: "", revisio: rev, ids: ctx.ids, canvis: [], avisos: ctx.avisos, altres };
+    if (!desfer) {
       const nostres = new Set(canvis.map(clau));
-      const posteriors = llegeixCanvis(E.taula("Canvis")).map((f) => f.c).filter((c) => c.rev > pet.revisio && c.usuari !== acces.nom);
-      const xoquen = posteriors.filter((c) => nostres.has(clau(c)));
+      const xoquen = altres.filter((c) => nostres.has(clau(c)));
       if (xoquen.length)
         throw err("conflicte", `Mentrestant algú ha canviat el mateix: ${resumCanvis(xoquen)}. Recarrega l'arbre i torna-ho a provar.`, { canvis: xoquen, revisio: rev });
-      altres = posteriors;
     }
     const K = E.taula("Canvis");
     canvis.forEach((c, n2) => {
@@ -380,6 +381,37 @@ var Arbre = (() => {
       if (e instanceof ErrorEdicio) return __spreadValues({ ok: false, error: e.codi, missatge: e.message }, e.extra);
       throw e;
     }
+  }
+  function revisioDe(m, arbre, des) {
+    const E = new Estat(m);
+    const C = E.taula("Config");
+    const fr = C.troba((i) => C.txt(i, "clau") === CLAU_REVISIO);
+    const revisio = fr < 0 ? 0 : Number(C.txt(fr, "valor") || 0);
+    if (!(revisio > des)) return { revisio, usuaris: [] };
+    const usuaris = llegeixCanvis(E.taula("Canvis")).filter((f) => f.c.arbre === arbre && f.c.rev > des).map((f) => f.c.usuari);
+    return { revisio, usuaris: [...new Set(usuaris)] };
+  }
+  function historialDe(m, arbre, persona, maxim = 15) {
+    const E = new Estat(m);
+    const U = E.taula("Unions");
+    const unions = /* @__PURE__ */ new Set();
+    for (let i = 0; i < U.files.length; i++) if (U.txt(i, "arbre") === arbre && [U.txt(i, "parella1"), U.txt(i, "parella2")].includes(persona)) unions.add(U.txt(i, "id"));
+    const tots = llegeixCanvis(E.taula("Canvis")).filter((f) => f.c.arbre === arbre);
+    const toca = (c) => c.entitat === "persona" && c.id_entitat === persona || c.entitat === "unio" && unions.has(c.id_entitat) || c.entitat === "fill" && (c.id_entitat.split(">")[1] === persona || unions.has(c.id_entitat.split(">")[0]));
+    const ops = [...new Set(tots.filter((f) => toca(f.c)).sort((a, b2) => b2.c.rev - a.c.rev).map((f) => f.c.op))].slice(0, maxim);
+    return ops.map((op) => {
+      const fs = tots.filter((f) => f.c.op === op).map((f) => f.c);
+      const c = fs[0];
+      return {
+        op,
+        rev: c.rev,
+        data_hora: c.data_hora,
+        usuari: c.usuari,
+        desfer: c.tipus === "desfes",
+        desfeta: fs.some((x) => x.estat === "desfeta"),
+        canvis: fs.map(({ entitat, id_entitat, camp, valor_antic, valor_nou }) => ({ entitat, id_entitat, camp, valor_antic, valor_nou }))
+      };
+    });
   }
   function resumCanvis(cs) {
     const vistos = [...new Set(cs.map((c) => `${c.usuari} (${c.op}, ${c.entitat} ${c.id_entitat}${c.camp === CAMP_FILA ? "" : ` · ${c.camp}`})`))];
@@ -563,7 +595,7 @@ var Arbre = (() => {
     }
     comprovaLloc(nom) {
       const L = this.E.taula("Llocs");
-      if (L.troba((i) => L.txt(i, "arbre") === this.arbre && L.txt(i, "nom") === nom) < 0) this.avisos.push(`El lloc «${nom}» no és a la pestanya Llocs.`);
+      if (L.troba((i) => L.txt(i, "arbre") === this.arbre && L.txt(i, "nom") === nom && !L.bool(i, "eliminada")) < 0) this.avisos.push(`El lloc «${nom}» no és a la pestanya Llocs.`);
     }
     nouId(T, prefix) {
       let max = 0;
@@ -767,9 +799,37 @@ var Arbre = (() => {
           }
           return;
         }
+        case "creaLloc": {
+          const local = this.text(op.nom_local, "nom del lloc");
+          const ambit = this.text(op.ambit, "comarca o província");
+          if (!local || !ambit) throw err("validacio", "Un lloc nou necessita el nom i la comarca o província.");
+          if (/[\n;]/.test(local + ambit)) throw err("validacio", "El nom d'un lloc no pot tenir salts de línia ni «;».");
+          const nom = nomLloc(local, ambit);
+          const L = this.E.taula("Llocs");
+          L.col("eliminada");
+          const i = this.filaLloc(nom);
+          if (i < 0) {
+            L.afegeix({ arbre: this.arbre, nom, nom_local: local, comarca_o_provincia: ambit, eliminada: false });
+            this.log("lloc", nom, CAMP_FILA, "", JSON.stringify({ nom_local: local, comarca_o_provincia: ambit }));
+          } else if (L.bool(i, "eliminada")) this.posa(L, i, "lloc", nom, "eliminada", false);
+          else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
+          return;
+        }
         case "desfes":
           throw err("peticio", "Desfer ha d'anar sol a la petició.");
       }
+    }
+    filaLloc(nom) {
+      const L = this.E.taula("Llocs");
+      return L.troba((i) => L.txt(i, "arbre") === this.arbre && L.txt(i, "nom") === nom);
+    }
+    /** Quantes persones i unions actives fan servir un lloc. */
+    usosLloc(nom) {
+      let n2 = 0;
+      for (const [T, cols] of [[this.P, ["naix_lloc", "mort_lloc"]], [this.U, ["lloc"]]])
+        for (let i = 0; i < T.files.length; i++)
+          if (T.txt(i, "arbre") === this.arbre && !T.bool(i, "eliminada") && cols.some((c) => T.txt(i, c) === nom)) n2++;
+      return n2;
     }
     unioActiva(id) {
       const i = this.fila(this.U, id);
@@ -803,6 +863,11 @@ var Arbre = (() => {
         if (c.camp === CAMP_FILA) {
           const editada = mateixa.filter((x) => x.tipus !== "desfes");
           if (editada.length) conflicte(`${c.entitat} ${c.id_entitat} s'ha modificat després`, editada);
+          if (c.entitat === "lloc") {
+            const usos = this.usosLloc(c.id_entitat);
+            if (usos) conflicte(`el lloc «${c.id_entitat}» ja el fan servir altres fitxes (${usos})`, []);
+            T.col("eliminada");
+          }
           if (c.entitat === "config") this.posa(T, i, c.entitat, c.id_entitat, "valor", null);
           else if (!T.bool(i, "eliminada")) this.posa(T, i, c.entitat, c.id_entitat, "eliminada", true);
         } else {
@@ -833,6 +898,8 @@ var Arbre = (() => {
           const C = this.E.taula("Config");
           return { T: C, i: C.troba((r) => C.txt(r, "clau") === c.id_entitat) };
         }
+        case "lloc":
+          return { T: this.E.taula("Llocs"), i: this.filaLloc(c.id_entitat) };
       }
       return { T: this.P, i: -1 };
     }
@@ -917,7 +984,7 @@ var Arbre = (() => {
 
   // src/gas/main.ts
   var VERSIO_API = 2;
-  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Config: true, Compartides: true };
+  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true };
   var MAX_FALLITS = 30;
   var COPIES_A_CONSERVAR = 30;
   var NOM_CARPETA = "Arbre — còpies de seguretat";
@@ -989,10 +1056,29 @@ var Arbre = (() => {
       return json(ERROR_INTERN);
     }
   }
-  function llegeix(params) {
-    const acces = autentica(params.codi);
+  function arbreDe(acces, params) {
     const arbre = params.arbre ? String(params.arbre) : acces.arbres[0];
     if (!acces.arbres.includes(arbre)) throw new ErrorEdicio("permis", `Aquest codi no dona accés a l'arbre «${arbre}».`);
+    return arbre;
+  }
+  function consultaRevisio(params) {
+    const arbre = arbreDe(autentica(params.codi), params);
+    return __spreadValues({ ok: true }, revisioDe(magatzemFull(obreFull()), arbre, Number(params.des || 0)));
+  }
+  function consultaHistorial(params) {
+    const acces = autentica(params.codi);
+    if (acces.rol !== "editor") throw new ErrorEdicio("permis", "L'historial només el veuen els editors.");
+    const arbre = arbreDe(acces, params);
+    return { ok: true, operacions: historialDe(magatzemFull(obreFull()), arbre, String(params.historial)) };
+  }
+  function llegeix(params) {
+    if (params.nomes === "revisio") return consultaRevisio(params);
+    if (params.historial) return consultaHistorial(params);
+    return llegeixArbre(params);
+  }
+  function llegeixArbre(params) {
+    const acces = autentica(params.codi);
+    const arbre = arbreDe(acces, params);
     const full = obreFull();
     const fulls = {};
     for (const nom of TABS) {
@@ -1014,7 +1100,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "990df730",
+      codiVersio: "bdd7c983",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1156,10 +1242,10 @@ var Arbre = (() => {
     const codi = (_a = Object.keys(cs).find((k) => cs[k].rol !== "editor")) != null ? _a : Object.keys(cs)[0];
     if (!codi) throw new Error("No hi ha cap codi a CODIS");
     const t0 = Date.now();
-    const r = llegeix({ codi });
+    const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"990df730"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"bdd7c983"}`);
   }
   function provaEscriptura() {
     var _a, _b;
@@ -1167,7 +1253,7 @@ var Arbre = (() => {
     const cs = codis();
     const codi = Object.keys(cs).find((k) => cs[k].rol === "editor");
     if (!codi) throw new Error("No hi ha cap codi d'editor a CODIS");
-    const g = llegeix({ codi });
+    const g = llegeixArbre({ codi });
     const config = {};
     for (const r of g.fulls.Config.slice(1)) config[String(r[0])] = r[1];
     const arrel = String(config[`arbre.${g.arbre}.arrel`]);
@@ -1182,7 +1268,7 @@ var Arbre = (() => {
     console.log("2. desfer:", JSON.stringify(r2).slice(0, 300));
     const r3 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: "afegeixFill", unio: "no-existeix", fill: arrel }] }));
     console.log("3. operació impossible (ha de fallar):", JSON.stringify(r3).slice(0, 200));
-    const g2 = llegeix({ codi });
+    const g2 = llegeixArbre({ codi });
     const fila2 = g2.fulls.Persones.find((r) => String(r[P[0].indexOf("id")]) === arrel);
     const iguals = String((_b = fila2[P[0].indexOf("notes")]) != null ? _b : "") === notes;
     console.log(`${iguals && r2.ok && !r3.ok ? "✓ Tot correcte" : "✗ ALGUNA COSA NO QUADRA"}: revisió ${g.revisio} → ${g2.revisio}; notes ${iguals ? "restaurades" : "NO restaurades"}.`);

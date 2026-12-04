@@ -25,6 +25,8 @@ export type Op =
   | { tipus: 'recupera'; entitat: 'persona' | 'unio'; id: string }
   | { tipus: 'fixaPosicio'; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number; fixada?: boolean }
   | { tipus: 'desaDecisions'; valor: string }
+  /** Lloc nou a la pestanya Llocs; el nom que es desa a les dades és «nom_local (ambit)». Si ja hi és, no fa res. */
+  | { tipus: 'creaLloc'; nom_local: string; ambit: string }
   /** Desfà una operació anterior: el seu id («o123») o «darrera» (l'última de qui la demana que encara no s'ha desfet). */
   | { tipus: 'desfes'; op: string };
 export type TipusOp = Op['tipus'];
@@ -57,7 +59,34 @@ export interface Canvi {
   estat: string;
   tipus: string;
 }
-export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config';
+export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc';
+
+/** La forma d'un lloc tal com es desa a les dades. */
+export const nomLloc = (nomLocal: string, ambit: string) => `${nomLocal.trim()} (${ambit.trim()})`;
+
+/** Resposta de «?nomes=revisio&des=N»: la revisió actual i qui ha escrit des de la N. */
+export interface RespostaRevisio {
+  ok: true;
+  revisio: number;
+  usuaris: string[];
+}
+
+/** Una operació tal com surt a l'historial d'una persona. */
+export interface OperacioHistorial {
+  op: string;
+  rev: number;
+  data_hora: string;
+  usuari: string;
+  /** «desfes» si és una operació de desfer. */
+  desfer: boolean;
+  /** Ja s'ha desfet. */
+  desfeta: boolean;
+  canvis: Pick<Canvi, 'entitat' | 'id_entitat' | 'camp' | 'valor_antic' | 'valor_nou'>[];
+}
+export interface RespostaHistorial {
+  ok: true;
+  operacions: OperacioHistorial[];
+}
 
 export interface RespostaEscripturaOk {
   ok: true;

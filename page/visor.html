@@ -104,7 +104,9 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 /* Panell */
 #panel { position:absolute; z-index:6; right:0; top:0; bottom:0; width:360px; background:#fff; border-left:2px solid var(--ink); transform:translateX(105%); transition:transform .22s ease-out; display:flex; flex-direction:column; }
 #panel.obert { transform:none; }
-#tancapanel { align-self:flex-end; margin:8px; width:44px; height:44px; border:0; background:none; font-size:26px; }
+.panelcap { display:flex; justify-content:flex-end; gap:6px; margin:8px; flex:none; }
+#ampliapanel { display:none; height:44px; padding:0 14px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:14px; margin-right:auto; }
+#tancapanel { width:44px; height:44px; border:0; background:none; font-size:26px; }
 #panelcos { overflow:auto; padding:0 18px 24px; }
 .fitxa { border:2px solid var(--c); }
 .fitxa h2 { margin:0; padding:8px 12px; background:var(--c); color:var(--t); font-size:24px; line-height:1.1; }
@@ -126,10 +128,72 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 .cami { display:grid; gap:2px; }
 .cami .fl { text-align:center; color:var(--lila); font-weight:700; }
 
+/* Fitxa completa i formulari (3.2) */
+.accions button.principal { background:var(--ink); color:#fff; }
+.accions button:disabled, .historial button:disabled { opacity:.45; cursor:default; }
+#panelcos dl { margin:14px 0 0; display:grid; grid-template-columns:auto 1fr; gap:6px 14px; }
+#panelcos dt { color:var(--soft); font-size:14px; font-weight:700; }
+#panelcos dd { margin:0; overflow-wrap:anywhere; }
+.unio { margin-bottom:10px; display:grid; gap:2px; }
+.unio p { margin:2px 2px 0; font-size:14px; }
+.notes { white-space:pre-wrap; overflow-wrap:anywhere; }
+.fonts { padding-left:18px; margin:0; overflow-wrap:anywhere; }
+.revisar { margin:12px 0; border:2px solid #E09B12; background:#FFF7E3; padding:8px 12px; }
+.revisar p { margin:4px 0 0; font-size:14px; }
+.estat { margin:12px 0; padding:10px 12px; border:2px solid var(--lila); background:#F4F1FC; }
+.estat p { margin:0; } .estat ul { margin:6px 0 0; padding-left:18px; font-size:14px; }
+.estat button, .historial button { margin-top:8px; min-height:44px; padding:0 14px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:14px; }
+.estat.fet { border-color:#178F51; background:#EEF9F2; }
+.estat.error { border-color:#B3261E; background:#FDF0EF; color:#7d140e; }
+.historial { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
+.historial > li { border-left:3px solid var(--rule); padding-left:10px; }
+.historial p { margin:0; } .historial ul { margin:4px 0 0; padding-left:16px; font-size:14px; overflow-wrap:anywhere; }
+.historial li.desfeta ul { color:var(--soft); text-decoration:line-through; }
+#panel.editant .fitxa, #panel.editant #panelcos > .accions, #panel.editant .abast { display:none; }
+.edita { display:grid; gap:10px; }
+.edita h2 { margin:0; font-size:20px; line-height:1.2; }
+.edita fieldset { border:1px solid var(--rule); padding:8px 10px 12px; margin:0; display:grid; gap:8px; }
+.edita legend { font-weight:700; font-size:14px; padding:0 4px; }
+.camp { display:grid; gap:3px; }
+.camp span { font-size:13px; color:var(--soft); font-weight:700; }
+.camp input, .camp select, .camp textarea { width:100%; min-height:44px; border:2px solid var(--ink); border-radius:0; background:#fff; padding:8px 10px; font:inherit; font-size:16px; }
+.camp textarea { resize:vertical; }
+.marca { display:flex; gap:8px; align-items:center; min-height:44px; }
+.marca input { width:22px; height:22px; }
+.interp { margin:-4px 0 0; font-size:13px; color:var(--soft); }
+.interp:empty { display:none; }
+.interp.error { color:#B3261E; font-weight:700; }
+.lloc { gap:6px; } .lloc label { display:grid; gap:3px; } .lloc .interp { margin:0; }
+.lloc .opcions { display:grid; gap:2px; border:2px solid var(--lila); padding:4px; max-height:260px; overflow:auto; }
+.lloc .opcions[hidden] { display:none; }
+.lloc .opcions > button { text-align:left; border:0; background:#fff; min-height:44px; padding:6px 8px; }
+.lloc .opcions > button:hover { background:#EFEBF8; }
+.lloc .opcions > button.nou { font-weight:700; color:var(--lila); }
+.nouform { display:grid; gap:8px; padding:4px; }
+.nouform .accions { margin:0; }
+.peu { position:sticky; bottom:-24px; background:#fff; border-top:2px solid var(--ink); margin:0 -18px -24px; padding:4px 18px 12px; max-height:45vh; overflow:auto; }
+.peu .estat { margin:6px 0; padding:6px 10px; font-size:14px; }
+.peu .nota { margin:6px 0 0; }
+.peu .accions { margin:8px 0 0; }
+.avisos { margin:6px 0; border:2px solid #E09B12; background:#FFF7E3; padding:6px 10px; font-size:13px; }
+.avisos ul { margin:4px 0 0; padding-left:16px; }
+#desfasat { position:fixed; left:50%; top:66px; transform:translateX(-50%); z-index:80; width:min(620px, calc(100% - 24px)); display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#222; color:#fff; padding:10px 14px; box-shadow:0 10px 30px rgba(20,10,40,.35); }
+#desfasat p { margin:0; flex:1 1 220px; }
+#desfasat button { min-height:44px; padding:0 14px; border:2px solid #fff; background:#fff; color:#222; font-weight:700; }
+#desfasat button.sec { background:none; color:#fff; }
+
+/* Panell a sota: mòbil i tauleta */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+  #panel { top:auto; left:0; width:auto; height:min(58%, 620px); border-left:0; border-top:2px solid var(--ink); transform:translateY(105%); }
+  #panel.ample { position:fixed; inset:0; height:auto; border-top:0; z-index:60; }
+  #ampliapanel { display:block; }
+  #panel.ample #panelcos > *, #panel.ample .panelcap { width:100%; max-width:720px; margin-left:auto; margin-right:auto; }
+  #panel.ample .panelcap { padding:0 10px; }
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) { #desfasat { top:8px; } }
 @media (max-width: 760px) {
   header h1 { font-size:16px; }
   .eines .boto { padding:0 10px; font-size:14px; }
-  #panel { top:auto; left:0; width:auto; height:min(58%, 520px); border-left:0; border-top:2px solid var(--ink); transform:translateY(105%); }
   #gens, .gen { width:96px; }
   .gen span { font-size:15px; }
   #llegenda { display:none; }
@@ -171,7 +235,7 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
     <div id="gens" class="overlay-passiu"></div>
     <div id="avis" role="status" hidden></div>
     <div class="zoom overlay"><button id="zin" aria-label="Apropa">+</button><button id="zout" aria-label="Allunya">−</button><button id="ztot" aria-label="Mostra tot l'arbre">⤢</button></div>
-    <aside id="panel" class="overlay" aria-label="Detall"><button id="tancapanel" aria-label="Tanca el panell">×</button><div id="panelcos"></div></aside>
+    <aside id="panel" class="overlay" aria-label="Detall"><div class="panelcap"><button id="ampliapanel" aria-pressed="false">Amplia</button><button id="tancapanel" aria-label="Tanca el panell">×</button></div><div id="panelcos"></div></aside>
   </div>
   <footer>
     <div class="minimapa overlay" aria-label="Minimapa: toca per anar-hi"><canvas id="mini"></canvas><div id="minivista"></div></div>

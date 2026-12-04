@@ -10,7 +10,7 @@
 //                    (el format de la 2.1, {"arbre": "...", "rol": "lector"}, encara val)
 //   ENTORN           «proves» a la implementació de proves (el visor ho mostra); buit a la bona
 //   CARPETA_COPIES   (la crea copiaDiaria) id de la carpeta de Drive amb les còpies de seguretat
-import { respon } from '../edit/motor';
+import { historialDe, respon, revisioDe } from '../edit/motor';
 import { normalitzaAcces, type Acces, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
 import { COLUMNS, TABS, type Cell, type Kind, type TabName } from '../sheet/schema';
@@ -28,7 +28,7 @@ declare const ScriptApp: any;
 
 export const VERSIO_API = 2;
 /** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
-const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Config: true, Compartides: true };
+const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true };
 /** Intents fallits permesos per finestra de 10 minuts (per a tothom): frena qui provi codis a l'atzar. */
 const MAX_FALLITS = 30;
 const COPIES_A_CONSERVAR = 30;
@@ -110,10 +110,35 @@ export function doGet(e: { parameter?: Record<string, string> }) {
   }
 }
 
-export function llegeix(params: Record<string, string>) {
-  const acces = autentica(params.codi);
+function arbreDe(acces: Acces, params: Record<string, string>): string {
   const arbre = params.arbre ? String(params.arbre) : acces.arbres[0];
   if (!acces.arbres.includes(arbre)) throw new ErrorEdicio('permis', `Aquest codi no dona accés a l'arbre «${arbre}».`);
+  return arbre;
+}
+
+/** «?nomes=revisio&des=N»: consulta lleugera perquè el visor sàpiga si algú ha canviat el full. */
+export function consultaRevisio(params: Record<string, string>) {
+  const arbre = arbreDe(autentica(params.codi), params);
+  return { ok: true, ...revisioDe(magatzemFull(obreFull()), arbre, Number(params.des || 0)) };
+}
+
+/** «?historial=<persona>»: les darreres operacions sobre una persona (només editors, per poder desfer-les). */
+export function consultaHistorial(params: Record<string, string>) {
+  const acces = autentica(params.codi);
+  if (acces.rol !== 'editor') throw new ErrorEdicio('permis', "L'historial només el veuen els editors.");
+  const arbre = arbreDe(acces, params);
+  return { ok: true, operacions: historialDe(magatzemFull(obreFull()), arbre, String(params.historial)) };
+}
+
+export function llegeix(params: Record<string, string>) {
+  if (params.nomes === 'revisio') return consultaRevisio(params);
+  if (params.historial) return consultaHistorial(params);
+  return llegeixArbre(params);
+}
+
+function llegeixArbre(params: Record<string, string>) {
+  const acces = autentica(params.codi);
+  const arbre = arbreDe(acces, params);
   const full = obreFull();
   const fulls: Record<string, Cell[][]> = {};
   for (const nom of TABS) {
@@ -296,7 +321,7 @@ export function provaLector() {
   const codi = Object.keys(cs).find((k) => cs[k].rol !== 'editor') ?? Object.keys(cs)[0];
   if (!codi) throw new Error('No hi ha cap codi a CODIS');
   const t0 = Date.now();
-  const r = llegeix({ codi });
+  const r = llegeixArbre({ codi });
   const mida = JSON.stringify(r).length;
   const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(', ');
   console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${__VERSIO__}`);
@@ -311,7 +336,7 @@ export function provaEscriptura() {
   const cs = codis();
   const codi = Object.keys(cs).find((k) => cs[k].rol === 'editor');
   if (!codi) throw new Error('No hi ha cap codi d\'editor a CODIS');
-  const g = llegeix({ codi });
+  const g = llegeixArbre({ codi });
   const config: Record<string, Cell> = {};
   for (const r of g.fulls.Config.slice(1)) config[String(r[0])] = r[1];
   const arrel = String(config[`arbre.${g.arbre}.arrel`]);
@@ -326,7 +351,7 @@ export function provaEscriptura() {
   console.log('2. desfer:', JSON.stringify(r2).slice(0, 300));
   const r3 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: 'afegeixFill', unio: 'no-existeix', fill: arrel }] }));
   console.log('3. operació impossible (ha de fallar):', JSON.stringify(r3).slice(0, 200));
-  const g2 = llegeix({ codi });
+  const g2 = llegeixArbre({ codi });
   const fila2 = g2.fulls.Persones.find((r) => String(r[P[0].indexOf('id')]) === arrel)!;
   const iguals = String(fila2[P[0].indexOf('notes')] ?? '') === notes;
   console.log(`${iguals && r2.ok && !r3.ok ? '✓ Tot correcte' : '✗ ALGUNA COSA NO QUADRA'}: revisió ${g.revisio} → ${g2.revisio}; notes ${iguals ? 'restaurades' : 'NO restaurades'}.`);

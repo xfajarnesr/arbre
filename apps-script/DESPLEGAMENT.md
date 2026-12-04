@@ -88,3 +88,9 @@ Fes-ho quan les proves hagin anat bé.
 
 `npm run gas` (les proves fallen si `Codi.gs` no està al dia) → enganxar `Codi.gs` primer al projecte de proves
 → **Gestiona les implementacions → Versió nova** → provar amb `?api=` → el mateix al projecte bo.
+
+## Canvis de la 3.2
+
+El `Codi.gs` de la 3.2 afegeix l'operació `creaLloc`, la consulta de revisió (`?nomes=revisio&des=N`) i l'historial
+d'una persona (`?historial=<id>`, només editors). Cal tornar a executar **preparaFull** un cop a cada full
+(afegeix la columna `eliminada` a **Llocs**; no toca cap dada) i publicar una **Versió nova**.

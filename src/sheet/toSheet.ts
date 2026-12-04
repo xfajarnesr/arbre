@@ -82,10 +82,10 @@ export function buildTabs(input: FullInput): Tabs {
     const vists = new Set<string>();
     for (const l of propis) {
       vists.add(l.nom);
-      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), null, null, null, buit(l.nota)]);
+      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), null, null, null, buit(l.nota), false]);
     }
     for (const nom of [...usats].sort((a, b) => a.localeCompare(b, 'ca'))) {
-      if (!vists.has(nom)) tabs.Llocs.push([id, nom, null, null, null, null, null, null]);
+      if (!vists.has(nom)) tabs.Llocs.push([id, nom, null, null, null, null, null, null, false]);
     }
   }
 
