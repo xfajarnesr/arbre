@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 const APP = resolve(import.meta.dirname, '../..');
 export const CODI_GS = resolve(APP, 'apps-script/Codi.gs');
 /** Funcions que han de ser globals a l'Apps Script (web app, activadors i menú «Executa»). */
-export const GLOBALS = ['doGet', 'doPost', 'preparaFull', 'copiaManual', 'copiaDiaria', 'instalaCopiaDiaria', 'provaLector', 'provaEscriptura'];
+export const GLOBALS = ['doGet', 'doPost', 'preparaFull', 'copiaManual', 'copiaDiaria', 'instalaCopiaDiaria', 'provaLector', 'provaEscriptura', 'provaFotos', 'revisaFotos'];
 const MARCA = '__VERSIO_PENDENT__';
 
 export async function generaCodiGs(): Promise<string> {
@@ -30,7 +30,7 @@ export async function generaCodiGs(): Promise<string> {
   const versio = createHash('sha256').update(sense).digest('hex').slice(0, 8);
   const cap = [
     '/**',
-    ' * Arbre genealògic — Apps Script (sessió 3.1: lectura i escriptura segura).',
+    ' * Arbre genealògic — Apps Script (sessions 3.1–3.4: lectura, escriptura segura i fotos).',
     ' * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L\'EDITIS A MÀ.',
     ` * Versió del codi: ${versio}. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».`,
     ' */',

@@ -1,22 +1,27 @@
 // La còpia local de l'arbre obert i la manera d'escriure-hi (3.2): canvi optimista amb el mateix motor que
 // l'Apps Script, confirmació del servidor i marxa enrere si falla. No toca el DOM: es prova a Node.
 import { CLAU_REVISIO } from '../edit/motor';
-import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaHistorial, RespostaRevisio } from '../edit/protocol';
+import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaFoto, RespostaHistorial, RespostaMiniatures, RespostaRevisio } from '../edit/protocol';
 import { readFull, str } from '../import/sheet';
 import type { Tree } from '../model/types';
 import { DISPOSICIO_VISOR, type Cell } from '../sheet/schema';
-import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaHistorial, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
+import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaFoto, demanaHistorial, demanaMiniatures, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
+import { fotosPerPersona, type Foto } from './fotosModel';
 
 export interface Transport {
   envia(pet: Peticio): Promise<RespostaEscriptura>;
   revisio(des: number): Promise<RespostaRevisio | RespostaError>;
   historial(persona: string): Promise<RespostaHistorial | RespostaError>;
+  miniatures?(ids?: string[]): Promise<RespostaMiniatures | RespostaError>;
+  foto?(id: string): Promise<RespostaFoto | RespostaError>;
 }
 
 export const transportWeb = (api: string, codi: string, arbre: string): Transport => ({
   envia: (pet) => envia(api, pet),
   revisio: (des) => demanaRevisio(api, codi, arbre, des),
   historial: (p) => demanaHistorial(api, codi, arbre, p),
+  miniatures: (ids) => demanaMiniatures(api, codi, arbre, ids),
+  foto: (id) => demanaFoto(api, codi, arbre, id),
 });
 
 export interface Lloc {
@@ -169,7 +174,7 @@ export class Sessio {
       this.posaAlDia(r.revisio, r.altres.map((c) => c.usuari));
       this.ev.canvi();
       // Si el que es desfà canvia qui és parent de qui, el mapa s'ha de tornar a calcular.
-      const estructura = r.canvis.some((c) => c.entitat === 'fill' || c.camp === 'eliminada' && c.entitat !== 'lloc' || c.camp.startsWith('parella'));
+      const estructura = r.canvis.some((c) => c.entitat === 'fill' || (c.camp === 'eliminada' && c.entitat !== 'lloc' && c.entitat !== 'foto') || c.camp.startsWith('parella'));
       return { ok: true, op: r.op, avisos: r.avisos, estructura };
     } catch (e) {
       console.warn(e);
@@ -249,6 +254,43 @@ export class Sessio {
     return f ? f('valor') : '';
   }
 
+  // ── Fotos (3.4) ─────────────────────────────────────────────────────────
+  /** Totes les fotos actives de l'arbre, per persona (la principal primer). */
+  fotos(): Map<string, Foto[]> {
+    return fotosPerPersona(this.resposta.fulls, this.arbre);
+  }
+  fotosDe(persona: string): Foto[] {
+    return this.fotos().get(persona) ?? [];
+  }
+  /** Si el full té (o la implementació sap fer) fotos: l'Apps Script d'abans de la 3.4 no envia la pestanya. */
+  get ambFotos(): boolean {
+    return !!this.resposta.fulls.Fotos && !!this.t.miniatures;
+  }
+  /** Les miniatures que hi ha a la còpia local (només les pujades o retallades en aquesta sessió): id → data URL. */
+  minisLocals(): Map<string, string> {
+    const m = new Map<string, string>();
+    for (const f of this.files('Fotos')) if (f('arbre') === this.arbre && f('miniatura')) m.set(f('id'), f('miniatura'));
+    return m;
+  }
+  async miniatures(ids?: string[]): Promise<RespostaMiniatures['miniatures']> {
+    if (!this.t.miniatures) return {};
+    const r = await this.t.miniatures(ids);
+    if (!r.ok) throw new Error(r.missatge);
+    return r.miniatures ?? {};
+  }
+  /** L'id que el motor donarà a la propera foto (el servidor el confirma o en dona un altre). */
+  properIdFoto(): string {
+    let max = 0;
+    for (const f of this.files('Fotos')) if (f('arbre') === this.arbre) max = Math.max(max, Number(f('id').match(/^F(\d+)$/)?.[1] ?? 0));
+    return `F${max + 1}`;
+  }
+  async foto(id: string): Promise<RespostaFoto> {
+    if (!this.t.foto) throw new Error('L’Apps Script desplegat encara no sap donar fotos.');
+    const r = await this.t.foto(id);
+    if (!r.ok) throw new Error(r.missatge);
+    return r;
+  }
+
   async historial(persona: string): Promise<OperacioHistorial[]> {
     const r = await this.t.historial(persona);
     if (!r.ok) throw new Error(r.missatge);
@@ -259,5 +301,5 @@ export class Sessio {
 
 /** Les operacions amb els ids que ha assignat el servidor en lloc de «nou». */
 function ambIds(ops: Op[], ids: Record<string, string>): Op[] {
-  return ops.map((o) => ((o.tipus === 'creaPersona' || o.tipus === 'creaUnio') && o.nou && ids[o.nou] ? { ...o, id: ids[o.nou] } : o));
+  return ops.map((o) => ((o.tipus === 'creaPersona' || o.tipus === 'creaUnio' || o.tipus === 'pujaFoto') && o.nou && ids[o.nou] ? { ...o, id: ids[o.nou] } : o));
 }

@@ -11,6 +11,8 @@ export interface PosterOptions {
   subtitol?: string;
   /** CSS amb @font-face per incrustar les fonts a l'SVG. */
   fontCss?: string;
+  /** Miniatures (3.4): persona → data URL. Si hi és, cada fitxa porta la seva foto. */
+  fotos?: Map<string, string>;
 }
 
 export interface Poster {
@@ -72,7 +74,7 @@ export function posterSvg(md: MapData, m: Measure, o: PosterOptions = {}): Poste
   // Fitxes
   for (const p of md.persones) {
     if (amag.has(p.id)) continue;
-    out.push(`<g transform="translate(${p.x},${p.y})">${cardNear(p, md.card.w, md.card.h, m)}</g>`);
+    out.push(`<g transform="translate(${p.x},${p.y})">${cardNear(p, md.card.w, md.card.h, m, o.fotos?.get(p.pr ?? p.id))}</g>`);
   }
   out.push(`</g></svg>`);
   return { svg: out.join(''), width: W, height: H, mapa: { x: MARGE, y: MARGE + CAP, w: ETIQ + mapW, h: mapH } };

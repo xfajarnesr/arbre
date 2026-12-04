@@ -10,10 +10,16 @@
 //                    (el format de la 2.1, {"arbre": "...", "rol": "lector"}, encara val)
 //   ENTORN           «proves» a la implementació de proves (el visor ho mostra); buit a la bona
 //   CARPETA_COPIES   (la crea copiaDiaria) id de la carpeta de Drive amb les còpies de seguretat
-import { historialDe, respon, revisioDe } from '../edit/motor';
+//   CARPETA_FOTOS    (la crea preparaFull o la primera foto) id de la carpeta privada de Drive amb les fotos (3.4)
+//
+// Fotos (3.4):
+// GET  ?codi=…&nomes=miniatures[&ids=F1,F2]  → { ok, miniatures: { F1: { v, src } } }   (la resposta principal no les porta)
+// GET  ?codi=…&foto=F1                        → { ok, id, mime, dades }                 (JPEG en base64, sota demanda)
+// POST operació pujaFoto amb el JPEG reduït en base64 → fitxer a la carpeta privada; mai cap enllaç públic.
+import { historialDe, respon, revisioDe, type Serveis } from '../edit/motor';
 import { normalitzaAcces, type Acces, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
-import { COLUMNS, DISPOSICIO_VISOR, TABS, type Cell, type Kind, type TabName } from '../sheet/schema';
+import { COLUMNS, DISPOSICIO_VISOR, TABS, TABS_OPCIONALS, type Cell, type Kind, type TabName } from '../sheet/schema';
 
 declare const __VERSIO__: string;
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,11 +34,14 @@ declare const ScriptApp: any;
 
 export const VERSIO_API = 2;
 /** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
-const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true };
+const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true, Fotos: true };
 /** Intents fallits permesos per finestra de 10 minuts (per a tothom): frena qui provi codis a l'atzar. */
 const MAX_FALLITS = 30;
 const COPIES_A_CONSERVAR = 30;
 const NOM_CARPETA = 'Arbre — còpies de seguretat';
+const NOM_CARPETA_FOTOS = 'Arbre — fotos (privada)';
+/** Ids de miniatures per petició (l'adreça no pot ser gaire llarga). */
+const MAX_IDS_MINIATURES = 300;
 
 const prop = (k: string): string | null => PropertiesService.getScriptProperties().getProperty(k);
 const json = (obj: unknown) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -96,6 +105,11 @@ function filtra(nom: TabName, v: Cell[][], arbre: string): Cell[][] {
   if (nom === 'Config') return [cap, ...v.slice(1).filter((r) => { const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\./); return !m || m[2] === arbre; })];
   const ia = cap.indexOf('arbre');
   if (ia < 0) return [cap];
+  // De Fotos, sense la miniatura (va en una petició a part, després del mapa) ni l'id del fitxer de Drive.
+  if (nom === 'Fotos') {
+    const treu = ['miniatura', 'fitxer'].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
+    return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => r.map((c, i) => (treu.includes(i) ? '' : c)))];
+  }
   // De Posicions només interessen les fitxes que el visor ha fixat (les disposicions de GenoPro no hi van).
   const id = nom === 'Posicions' ? cap.indexOf('disposicio') : -1;
   return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
@@ -134,8 +148,96 @@ export function consultaHistorial(params: Record<string, string>) {
 
 export function llegeix(params: Record<string, string>) {
   if (params.nomes === 'revisio') return consultaRevisio(params);
+  if (params.nomes === 'miniatures') return consultaMiniatures(params);
+  if (params.foto) return consultaFoto(params);
   if (params.historial) return consultaHistorial(params);
   return llegeixArbre(params);
+}
+
+// ── Fotos (3.4) ───────────────────────────────────────────────────────────
+/** Files de Fotos de l'arbre (amb capçalera), o null si el full encara no té la pestanya. */
+function filesFotos(arbre: string): { cap: string[]; files: Cell[][] } | null {
+  const sh = obreFull().getSheetByName('Fotos');
+  if (!sh) return null;
+  const v = valors(sh);
+  const cap = (v[0] ?? []).map((c) => String(c ?? '').trim());
+  const ia = cap.indexOf('arbre');
+  return { cap, files: v.slice(1).filter((r) => String(r[ia]) === arbre) };
+}
+const viu = (x: Cell) => !/^(true|1|sí|si|yes)$/i.test(String(x ?? '').trim());
+
+/** «?nomes=miniatures[&ids=F1,F2]»: les miniatures (data URL) de les fotos actives, amb la versió. */
+export function consultaMiniatures(params: Record<string, string>) {
+  const arbre = arbreDe(autentica(params.codi), params);
+  const f = filesFotos(arbre);
+  const out: Record<string, { v: string; src: string }> = {};
+  if (!f) return { ok: true, miniatures: out };
+  const ids = params.ids ? new Set(String(params.ids).split(',').slice(0, MAX_IDS_MINIATURES)) : null;
+  const [ii, im, iv, ie] = ['id', 'miniatura', 'mini_v', 'eliminada'].map((c) => f.cap.indexOf(c));
+  for (const r of f.files) {
+    const id = String(r[ii]);
+    if ((ids && !ids.has(id)) || !viu(r[ie]) || !r[im]) continue;
+    out[id] = { v: String(r[iv] ?? ''), src: String(r[im]) };
+  }
+  return { ok: true, miniatures: out };
+}
+
+/** «?foto=F1»: la foto gran, llegida de la carpeta privada (mai d'un altre lloc del Drive). */
+export function consultaFoto(params: Record<string, string>) {
+  const arbre = arbreDe(autentica(params.codi), params);
+  const f = filesFotos(arbre);
+  const [ii, ifx, ie] = ['id', 'fitxer', 'eliminada'].map((c) => f?.cap.indexOf(c) ?? -1);
+  const r = f?.files.find((x) => String(x[ii]) === String(params.foto));
+  if (!r || !viu(r[ie])) throw new ErrorEdicio('validacio', 'Aquesta foto no existeix o s’ha eliminat.');
+  const id = String(r[ifx] ?? '');
+  if (!id) throw new ErrorEdicio('validacio', 'Aquesta foto no té fitxer a Drive.');
+  const carpeta = prop('CARPETA_FOTOS');
+  let fitxer: any;
+  try {
+    fitxer = DriveApp.getFileById(id);
+  } catch {
+    throw new ErrorEdicio('validacio', 'El fitxer de la foto ja no és a Drive.');
+  }
+  // Només es serveixen fitxers de la carpeta de fotos: una cel·la «fitxer» tocada a mà no pot obrir altres documents.
+  let dins = false;
+  const pares = fitxer.getParents();
+  while (pares.hasNext()) if (pares.next().getId() === carpeta) dins = true;
+  if (!dins) throw new ErrorEdicio('permis', 'Aquest fitxer no és a la carpeta de fotos de l’arbre.');
+  const blob = fitxer.getBlob();
+  const mime = String(blob.getContentType() || '');
+  if (!/^image\//.test(mime)) throw new ErrorEdicio('validacio', 'El fitxer de la foto no és una imatge.');
+  return { ok: true, id: String(params.foto), mime, dades: Utilities.base64Encode(blob.getBytes()) };
+}
+
+/** La carpeta privada de les fotos (la crea si cal). Si algú l'ha compartida amb enllaç, es torna privada. */
+function carpetaFotos() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('CARPETA_FOTOS');
+  let c: any = null;
+  if (id) {
+    try {
+      c = DriveApp.getFolderById(id);
+      if (c.isTrashed()) c = null;
+    } catch {
+      c = null;
+    }
+  }
+  if (!c) {
+    c = DriveApp.createFolder(NOM_CARPETA_FOTOS);
+    c.setDescription("Fotos de l'arbre genealògic. Privada: només l'Apps Script hi accedeix. No la comparteixis amb enllaç.");
+    props.setProperty('CARPETA_FOTOS', c.getId());
+  }
+  if (c.getSharingAccess() !== DriveApp.Access.PRIVATE) c.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  return c;
+}
+
+/** Desa el JPEG a la carpeta privada. Retorna l'id del fitxer. */
+function desaImatge(base64: string, nom: string, creats: any[]): string {
+  const bytes = Utilities.base64Decode(base64);
+  const f = carpetaFotos().createFile(Utilities.newBlob(bytes, 'image/jpeg', nom));
+  if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  creats.push(f);
+  return f.getId();
 }
 
 function llegeixArbre(params: Record<string, string>) {
@@ -147,6 +249,11 @@ function llegeixArbre(params: Record<string, string>) {
     const sh = full.getSheetByName(nom);
     if (!sh) throw new ErrorEdicio('config', `Al full li falta la pestanya «${nom}».`);
     fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+  }
+  // Pestanyes de després (Fotos): si el full encara no les té, no hi van.
+  for (const nom of TABS_OPCIONALS) {
+    const sh = full.getSheetByName(nom);
+    if (sh) fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
   }
   const config: Record<string, Cell> = {};
   for (const r of fulls.Config.slice(1)) config[String(r[0])] = r[1];
@@ -224,11 +331,16 @@ export function escriu(cos: string): RespostaEscriptura {
   } catch {
     return { ok: false, error: 'ocupat', missatge: 'Algú altre està desant ara mateix. Torna-ho a provar d’aquí a uns segons.' };
   }
+  // Fitxers de fotos creats en aquesta petició: si al final no es desa res, van a la paperera.
+  const creats: any[] = [];
+  const serveis: Serveis = { desaImatge: (b64, nom) => desaImatge(b64, nom, creats) };
+  let r: RespostaEscriptura | undefined;
   try {
-    const r = respon(magatzemFull(obreFull()), pet, acces);
+    r = respon(magatzemFull(obreFull()), pet, acces, undefined, serveis);
     SpreadsheetApp.flush();
     return r;
   } finally {
+    if (!r?.ok) for (const f of creats) f.setTrashed(true);
     lock.releaseLock();
   }
 }
@@ -241,7 +353,22 @@ export function escriu(cos: string): RespostaEscriptura {
 export function preparaFull(): string[] {
   const full = obreFull();
   const fet: string[] = [];
-  for (const tab of TABS) {
+  for (const tab of TABS_OPCIONALS) {
+    if (full.getSheetByName(tab)) continue;
+    const s = full.insertSheet(tab);
+    const cols = COLUMNS[tab];
+    const cap = s.getRange(1, 1, 1, cols.length);
+    cap.setNumberFormat('@');
+    cap.setValues([cols.map((c) => c.nom)]);
+    s.setFrozenRows(1);
+    cols.forEach((c, i) => s.setColumnWidth(i + 1, c.ample));
+    fet.push(`Pestanya «${tab}» creada`);
+  }
+  if (!prop('CARPETA_FOTOS')) {
+    carpetaFotos();
+    fet.push(`Carpeta privada «${NOM_CARPETA_FOTOS}» creada a Drive`);
+  }
+  for (const tab of [...TABS, ...TABS_OPCIONALS]) {
     const s = full.getSheetByName(tab);
     if (!s) throw new Error(`Falta la pestanya «${tab}»`);
     const cap = (s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0] as Cell[]).map((c) => String(c ?? '').trim());
@@ -325,7 +452,7 @@ export function provaLector() {
   const t0 = Date.now();
   const r = llegeixArbre({ codi });
   const mida = JSON.stringify(r).length;
-  const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(', ');
+  const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(', ');
   console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${__VERSIO__}`);
 }
 
@@ -357,4 +484,55 @@ export function provaEscriptura() {
   const fila2 = g2.fulls.Persones.find((r) => String(r[P[0].indexOf('id')]) === arrel)!;
   const iguals = String(fila2[P[0].indexOf('notes')] ?? '') === notes;
   console.log(`${iguals && r2.ok && !r3.ok ? '✓ Tot correcte' : '✗ ALGUNA COSA NO QUADRA'}: revisió ${g.revisio} → ${g2.revisio}; notes ${iguals ? 'restaurades' : 'NO restaurades'}.`);
+}
+
+const JPEG_PROVA =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwA0uwN9MwLFY0ALEdfp/OpdV0wWQWSN2aNjj5sZU4/XvVewvZLGYugDKwwyk8H/AOv/AI0/UdSkvioKhI1OQoOfz/z3rqaq+1uvhN9LH//Z';
+
+/**
+ * Prova de fotos des de l'editor, NOMÉS a la implementació de proves: puja una foto minúscula a l'arrel, la torna a
+ * llegir (gran i miniatura), comprova que el fitxer és privat, i desfà la pujada.
+ */
+export function provaFotos() {
+  if (prop('ENTORN') !== 'proves') throw new Error('provaFotos només funciona amb ENTORN = proves (mai amb el full bo).');
+  const cs = codis();
+  const codi = Object.keys(cs).find((k) => cs[k].rol === 'editor');
+  if (!codi) throw new Error("No hi ha cap codi d'editor a CODIS");
+  const g = llegeixArbre({ codi });
+  if (!g.fulls.Fotos) throw new Error('Al full li falta la pestanya Fotos: executa preparaFull.');
+  const config: Record<string, Cell> = {};
+  for (const r of g.fulls.Config.slice(1)) config[String(r[0])] = r[1];
+  const arrel = String(config[`arbre.${g.arbre}.arrel`]);
+  const mini = `data:image/jpeg;base64,${JPEG_PROVA}`;
+  const r1 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: 'pujaFoto', persona: arrel, imatge: JPEG_PROVA, miniatura: mini, mini_v: 'prova', amplada: 16, alcada: 16, peu: 'Foto de prova', principal: false }], motiu: 'provaFotos' }));
+  console.log('1. pujar:', JSON.stringify(r1).slice(0, 300));
+  if (!r1.ok) throw new Error('La pujada ha fallat');
+  const id = r1.ids[Object.keys(r1.ids)[0]];
+  const gran = consultaFoto({ codi, arbre: g.arbre, foto: id });
+  const minis = consultaMiniatures({ codi, arbre: g.arbre, ids: id });
+  const fitxer = filesFotos(g.arbre)!;
+  const fila = fitxer.files.find((x) => String(x[fitxer.cap.indexOf('id')]) === id)!;
+  const f = DriveApp.getFileById(String(fila[fitxer.cap.indexOf('fitxer')]));
+  const privat = f.getSharingAccess() === DriveApp.Access.PRIVATE && carpetaFotos().getSharingAccess() === DriveApp.Access.PRIVATE;
+  console.log(`2. foto gran ${gran.dades === JPEG_PROVA ? 'idèntica' : 'DIFERENT'} · miniatura ${minis.miniatures[id]?.src === mini ? 'correcta' : 'INCORRECTA'} · fitxer ${privat ? 'privat' : 'NO PRIVAT'}`);
+  const r2 = escriu(JSON.stringify({ codi, arbre: g.arbre, ops: [{ tipus: 'desfes', op: r1.op }] }));
+  console.log('3. desfer:', JSON.stringify(r2).slice(0, 200));
+  const ok = gran.dades === JPEG_PROVA && minis.miniatures[id]?.src === mini && privat && r2.ok;
+  console.log(`${ok ? '✓ Tot correcte' : '✗ ALGUNA COSA NO QUADRA'}. El fitxer de prova queda a la carpeta de fotos (la foto, marcada com a eliminada).`);
+}
+
+/** Comprova que la carpeta de fotos i tots els fitxers que conté són privats (i els hi torna si no ho són). */
+export function revisaFotos() {
+  const c = carpetaFotos();
+  let n = 0, arreglats = 0;
+  const it = c.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    n++;
+    if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+      f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+      arreglats++;
+    }
+  }
+  console.log(`Carpeta «${c.getName()}»: ${n} fitxers, ${arreglats ? `${arreglats} tornats a privats` : 'tots privats'}.`);
 }

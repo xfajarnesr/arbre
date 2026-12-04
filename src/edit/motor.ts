@@ -7,11 +7,15 @@ import { str } from '../import/sheet';
 import { dateCells } from '../sheet/dates';
 import { COLUMNS, type Cell, type TabName } from '../sheet/schema';
 import {
+  CAMPS_FOTO,
   CAMPS_PERSONA,
+  MAX_FOTO_B64,
+  MAX_MINI,
   CAMPS_UNIO,
   nomLloc,
   type Acces,
   type Canvi,
+  type CampsFoto,
   type CampsPersona,
   type CampsUnio,
   type Entitat,
@@ -29,7 +33,15 @@ const MAX_OPS = 50;
 const MAX_TEXT = 5000;
 const MAX_DECISIONS = 45000;
 const TIPUS_UNIO = ['matrimoni', 'parella', 'desconegut'];
-const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'desfes'];
+const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'pujaFoto', 'editaFoto', 'desfes'];
+
+/**
+ * Serveis de fora del full que alguna operació necessita. A l'Apps Script, desar la imatge d'una foto a Drive
+ * (retorna l'id del fitxer); al navegador no n'hi ha i la foto queda amb el fitxer buit fins que el servidor contesta.
+ */
+export interface Serveis {
+  desaImatge?(base64: string, nom: string): string;
+}
 
 const err = (codi: ConstructorParameters<typeof ErrorEdicio>[0], m: string, extra?: Record<string, unknown>) => new ErrorEdicio(codi, m, extra);
 const vbool = (s: string) => /^(true|1|sí|si|yes)$/i.test(s.trim());
@@ -42,7 +54,7 @@ class Estat {
     return (this.t[tab] ??= new Taula(tab, this.m.llegeix(tab)));
   }
   bolca(): void {
-    for (const tab of ['Llocs', 'Persones', 'Unions', 'Fills', 'Posicions', 'Canvis', 'Config'] as TabName[]) {
+    for (const tab of ['Llocs', 'Persones', 'Unions', 'Fills', 'Posicions', 'Fotos', 'Canvis', 'Config'] as TabName[]) {
       const t = this.t[tab];
       if (t?.canviada) t.bolca(this.m);
     }
@@ -79,7 +91,7 @@ function llegeixCanvis(T: Taula): FilaCanvi[] {
 const clau = (c: Pick<Canvi, 'arbre' | 'entitat' | 'id_entitat'>) => `${c.arbre}|${c.entitat}|${c.id_entitat}`;
 
 /** Executa la petició. Llança ErrorEdicio si no es pot aplicar; en aquest cas no s'ha escrit res. */
-export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new Date()): RespostaEscripturaOk {
+export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new Date(), serveis: Serveis = {}): RespostaEscripturaOk {
   comprovaPeticio(pet);
   if (acces.rol !== 'editor') throw err('permis', 'Aquest codi només pot consultar l\'arbre, no modificar-lo.');
   if (!acces.arbres.includes(pet.arbre)) throw err('permis', `Aquest codi no dona accés a l'arbre «${pet.arbre}».`);
@@ -94,7 +106,7 @@ export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new
   if (pet.revisio !== undefined && pet.revisio > rev) throw err('peticio', `La revisió ${pet.revisio} encara no existeix (el full és a la ${rev}).`);
   for (const tab of ['Persones', 'Unions', 'Fills'] as TabName[]) E.taula(tab).col('eliminada');
 
-  const ctx = new Ctx(E, pet, acces, ara, rev + 1);
+  const ctx = new Ctx(E, pet, acces, ara, rev + 1, serveis);
   const desfer = pet.ops[0].tipus === 'desfes';
   if (desfer) ctx.desfes((pet.ops[0] as Extract<Op, { tipus: 'desfes' }>).op);
   else for (const op of pet.ops) ctx.aplica(op);
@@ -130,9 +142,9 @@ export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new
 }
 
 /** Com `executa`, però els errors esdevenen una resposta { ok: false }. */
-export function respon(m: Magatzem, pet: Peticio, acces: Acces, ara?: Date): RespostaEscriptura {
+export function respon(m: Magatzem, pet: Peticio, acces: Acces, ara?: Date, serveis?: Serveis): RespostaEscriptura {
   try {
-    return executa(m, pet, acces, ara);
+    return executa(m, pet, acces, ara, serveis);
   } catch (e) {
     if (e instanceof ErrorEdicio) return { ok: false, error: e.codi, missatge: e.message, ...e.extra };
     throw e;
@@ -157,7 +169,15 @@ export function historialDe(m: Magatzem, arbre: string, persona: string, maxim =
   const unions = new Set<string>();
   for (let i = 0; i < U.files.length; i++) if (U.txt(i, 'arbre') === arbre && [U.txt(i, 'parella1'), U.txt(i, 'parella2')].includes(persona)) unions.add(U.txt(i, 'id'));
   const tots = llegeixCanvis(E.taula('Canvis')).filter((f) => f.c.arbre === arbre);
+  const fotos = new Set<string>();
+  try {
+    const Fo = E.taula('Fotos');
+    for (let i = 0; i < Fo.files.length; i++) if (Fo.txt(i, 'arbre') === arbre && Fo.txt(i, 'persona') === persona) fotos.add(Fo.txt(i, 'id'));
+  } catch {
+    /* full sense pestanya Fotos */
+  }
   const toca = (c: Canvi) =>
+    (c.entitat === 'foto' && fotos.has(c.id_entitat)) ||
     (c.entitat === 'persona' && c.id_entitat === persona) ||
     (c.entitat === 'unio' && unions.has(c.id_entitat)) ||
     (c.entitat === 'fill' && (c.id_entitat.split('>')[1] === persona || unions.has(c.id_entitat.split('>')[0])));
@@ -180,8 +200,13 @@ export function aplicaCanvis(m: Magatzem, canvis: Canvi[]): void {
   const E = new Estat(m);
   for (const c of canvis) {
     if (c.camp === CAMP_FILA) continue;
-    const tab = ({ persona: 'Persones', unio: 'Unions', fill: 'Fills', config: 'Config', lloc: 'Llocs', posicio: 'Posicions' } as const)[c.entitat];
-    const T = E.taula(tab);
+    const tab = ({ persona: 'Persones', unio: 'Unions', fill: 'Fills', config: 'Config', lloc: 'Llocs', posicio: 'Posicions', foto: 'Fotos' } as const)[c.entitat];
+    let T: Taula;
+    try {
+      T = E.taula(tab);
+    } catch {
+      continue; // còpia local sense aquesta pestanya
+    }
     const a = (i: number) => T.txt(i, 'arbre') === c.arbre;
     const [u, f] = c.id_entitat.split('>');
     const [disp, el, idp] = c.id_entitat.split('/');
@@ -246,6 +271,7 @@ class Ctx {
     private acces: Acces,
     private ara: Date,
     readonly rev: number,
+    private serveis: Serveis = {},
   ) {
     this.opId = `o${rev}`;
     this.P = E.taula('Persones');
@@ -523,11 +549,11 @@ class Ctx {
       }
       case 'elimina':
       case 'recupera': {
-        if (op.entitat !== 'persona' && op.entitat !== 'unio') throw err('peticio', 'Només es poden eliminar persones o unions.');
-        const T = op.entitat === 'persona' ? P : U;
+        if (op.entitat !== 'persona' && op.entitat !== 'unio' && op.entitat !== 'foto') throw err('peticio', 'Només es poden eliminar persones, unions o fotos.');
+        const T = op.entitat === 'persona' ? P : op.entitat === 'unio' ? U : this.Fo;
         const id = this.resol(op.id, 'l\'id');
         const i = this.fila(T, id);
-        const nom = op.entitat === 'persona' ? 'persona' : 'unió';
+        const nom = op.entitat === 'persona' ? 'persona' : op.entitat === 'unio' ? 'unió' : 'foto';
         if (i < 0) throw err('validacio', `No hi ha cap ${nom} «${id}» a l'arbre.`);
         const eliminada = T.bool(i, 'eliminada');
         if (op.tipus === 'elimina' && eliminada) throw err('validacio', `La ${nom} «${id}» ja està eliminada.`);
@@ -598,9 +624,99 @@ class Ctx {
         else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
         return;
       }
+      case 'pujaFoto': {
+        const persona = this.resol(op.persona, 'la persona de la foto');
+        this.viva(P, persona, 'persona');
+        const Fo = this.Fo;
+        if (typeof op.imatge !== 'string' || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(op.imatge)) throw err('validacio', 'La foto ha d\'arribar com a JPEG en base64.');
+        if (op.imatge.length > MAX_FOTO_B64) throw err('validacio', 'La foto és massa gran (el navegador l\'havia de reduir a 1.600 px).');
+        const mini = this.miniatura(op.miniatura);
+        const v = this.miniV(op.mini_v);
+        const retall = this.retall(op.retall);
+        if (![op.amplada, op.alcada].every((x) => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 10000)) throw err('validacio', 'Falten les mides de la foto.');
+        const peu = this.text(op.peu, 'peu de foto');
+        const data = this.text(op.data, 'data de la foto');
+        if (data) this.avisos.push(...avisosData(data, 'data de la foto', this.ara));
+        const ja = this.fotosDe(persona);
+        const principal = op.principal ?? !ja.some((k) => Fo.bool(k, 'principal'));
+        if (principal) for (const k of ja) if (Fo.bool(k, 'principal')) this.posa(Fo, k, 'foto', Fo.txt(k, 'id'), 'principal', false);
+        const id = this.idNou(Fo, op, 'F', 'una foto');
+        const nom = typeof op.nom === 'string' ? op.nom.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 60) : '';
+        const fitxer = this.serveis.desaImatge ? this.serveis.desaImatge(op.imatge, `${this.arbre} ${persona} ${id}${nom ? ` ${nom}` : ''}.jpg`) : '';
+        const fila: Record<string, Cell> = {
+          arbre: this.arbre, id, persona, fitxer: fitxer || null, principal, peu, data, pujada_per: this.acces.nom, pujada_el: this.ara.toISOString(),
+          amplada: op.amplada, alcada: op.alcada, retall, mini_v: v, miniatura: mini, eliminada: false,
+        };
+        Fo.afegeix(fila);
+        // La miniatura no va al registre (és la mateixa fila); la imatge, enlloc.
+        this.log('foto', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ persona, fitxer, principal, peu, data }).filter(([, x]) => x !== null && x !== '' && x !== false))));
+        return;
+      }
+      case 'editaFoto': {
+        const id = this.resol(op.id, 'l\'id de la foto');
+        const Fo = this.Fo;
+        const i = this.fila(Fo, id);
+        if (i < 0) throw err('validacio', `No hi ha cap foto «${id}» a l'arbre.`);
+        if (Fo.bool(i, 'eliminada')) throw err('validacio', `La foto «${id}» està eliminada.`);
+        const c = this.campsFoto(op.camps);
+        if ('miniatura' in c !== 'mini_v' in c) throw err('validacio', 'Una miniatura nova necessita la seva versió (mini_v).');
+        if (c.principal === true) {
+          for (const k of this.fotosDe(Fo.txt(i, 'persona'))) if (k !== i && Fo.bool(k, 'principal')) this.posa(Fo, k, 'foto', Fo.txt(k, 'id'), 'principal', false);
+        }
+        for (const [k, v] of Object.entries(c)) this.posa(Fo, i, 'foto', id, k, v);
+        return;
+      }
       case 'desfes':
         throw err('peticio', 'Desfer ha d\'anar sol a la petició.');
     }
+  }
+
+  // ── Fotos (3.4) ─────────────────────────────────────────────────────────
+  private get Fo(): Taula {
+    const T = this.E.taula('Fotos');
+    T.col('eliminada');
+    return T;
+  }
+  /** Files de les fotos actives d'una persona. */
+  private fotosDe(persona: string): number[] {
+    const Fo = this.Fo;
+    const out: number[] = [];
+    for (let k = 0; k < Fo.files.length; k++) if (Fo.txt(k, 'arbre') === this.arbre && Fo.txt(k, 'persona') === persona && !Fo.bool(k, 'eliminada')) out.push(k);
+    return out;
+  }
+  private miniatura(v: unknown): string {
+    if (typeof v !== 'string' || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(v)) throw err('validacio', 'La miniatura ha de ser un JPEG (data:image/jpeg;base64,…).');
+    if (v.length > MAX_MINI) throw err('validacio', 'La miniatura és massa gran.');
+    return v;
+  }
+  private miniV(v: unknown): string {
+    if (typeof v !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(v)) throw err('validacio', 'Falta la versió de la miniatura.');
+    return v;
+  }
+  private retall(v: unknown): string | null {
+    if (v === undefined || v === null || v === '') return null;
+    if (typeof v !== 'string') throw err('validacio', 'El retall ha de ser «x,y,costat».');
+    const ns = v.split(',').map(Number);
+    if (ns.length !== 3 || ns.some((x) => !Number.isFinite(x) || x < 0 || x > 1.0001)) throw err('validacio', 'El retall ha de ser tres fraccions entre 0 i 1: «x,y,costat».');
+    return ns.map((x) => Math.round(x * 10000) / 10000).join(',');
+  }
+  private campsFoto(camps: CampsFoto | undefined): Record<string, Cell> {
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps.');
+    const out: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_FOTO as readonly string[]).includes(k)) throw err('peticio', `Fotos no té el camp editable «${k}».`);
+      if (k === 'principal') {
+        if (typeof v !== 'boolean') throw err('validacio', '«principal» ha de ser cert o fals.');
+        out[k] = v;
+      } else if (k === 'miniatura') out[k] = this.miniatura(v);
+      else if (k === 'mini_v') out[k] = this.miniV(v);
+      else if (k === 'retall') out[k] = this.retall(v);
+      else {
+        out[k] = this.text(v, k === 'peu' ? 'peu de foto' : 'data de la foto');
+        if (k === 'data' && out[k]) this.avisos.push(...avisosData(String(out[k]), 'data de la foto', this.ara));
+      }
+    }
+    return out;
   }
   private filaLloc(nom: string): number {
     const L = this.E.taula('Llocs');
@@ -688,6 +804,8 @@ class Ctx {
       }
       case 'lloc':
         return { T: this.E.taula('Llocs'), i: this.filaLloc(c.id_entitat) };
+      case 'foto':
+        return { T: this.Fo, i: this.fila(this.Fo, c.id_entitat) };
     }
     return { T: this.P, i: -1 };
   }

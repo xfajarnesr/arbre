@@ -6,7 +6,7 @@ import { readFull } from '../src/import/sheet';
 import type { Person, Tree, Union } from '../src/model/types';
 import { carregaGas, CODI_GS_PATH, type GasSimulat } from '../src/node/gas';
 import { generaCodiGs } from '../src/node/gasBuild';
-import type { Cell } from '../src/sheet/schema';
+import { COLUMNS, type Cell } from '../src/sheet/schema';
 import { buildTabs } from '../src/sheet/toSheet';
 import { aplicaLocal } from '../src/web/api';
 
@@ -81,7 +81,8 @@ describe('preparaFull', () => {
     expect(() => readFull(fulls)).not.toThrow(); // el visor llegeix el full antic
     expect(gas.post({ codi: XAVI, arbre: 'aa', revisio: 0, ops: [{ tipus: 'editaPersona', id: 'A1', camps: { notes: 'x' } }] })).toMatchObject({ ok: false, error: 'config' });
     const fet = gas.preparaFull() as string[];
-    expect(fet).toHaveLength(6);
+    expect(fet).toHaveLength(8); // + pestanya Fotos i carpeta privada de fotos (3.4)
+    expect(fulls.Fotos[0]).toEqual(COLUMNS.Fotos.map((c) => c.nom));
     for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs']) {
       expect(fulls[tab][0].at(-1)).toBe('eliminada');
       expect(fulls[tab].slice(1)).toEqual(abans[tab].slice(1)); // les files de dades, igual
@@ -414,8 +415,9 @@ describe('còpies de seguretat', () => {
   it('còpia manual i diària a la carpeta; es conserven les 30 diàries més noves', () => {
     gas.copiaManual();
     for (let i = 0; i < 35; i++) gas.copiaDiaria();
-    expect(gas.drive.carpetes).toHaveLength(1);
-    expect(gas.propietats.CARPETA_COPIES).toBe(gas.drive.carpetes[0].id);
+    const copies = gas.drive.carpetes.filter((c) => c.nom === 'Arbre — còpies de seguretat');
+    expect(copies).toHaveLength(1); // (l'altra és la de fotos, que crea preparaFull)
+    expect(gas.propietats.CARPETA_COPIES).toBe(copies[0].id);
     const vives = gas.drive.fitxers.filter((f) => !f.paperera);
     expect(vives.filter((f) => f.nom.endsWith('(diària)'))).toHaveLength(30);
     expect(vives.filter((f) => f.nom.endsWith('(manual)'))).toHaveLength(1);

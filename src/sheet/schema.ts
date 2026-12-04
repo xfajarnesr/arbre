@@ -13,8 +13,13 @@ export interface Col {
 }
 
 export const TABS = ['Persones', 'Unions', 'Fills', 'Llocs', 'Fonts', 'Posicions', 'Canvis', 'Config', 'Compartides'] as const;
-export type TabName = (typeof TABS)[number];
-export type Tabs = Record<TabName, Cell[][]>;
+/**
+ * Pestanyes afegides després (3.4): un full antic pot no tenir-les. `preparaFull` les crea; mentrestant es llegeixen
+ * com a buides. No formen part del GEDCOM ni de l'exportació .xlsx.
+ */
+export const TABS_OPCIONALS = ['Fotos'] as const;
+export type TabName = (typeof TABS)[number] | (typeof TABS_OPCIONALS)[number];
+export type Tabs = Record<(typeof TABS)[number], Cell[][]>;
 
 /** Els identificadors d'arbre del full. Als fitxers locals l'arbre gran encara es diu «definitiu». */
 export const ARBRE_FAJARNES_ROSELL = 'fajarnes-rosell';
@@ -65,6 +70,14 @@ export const COLUMNS: Record<TabName, Col[]> = {
   ],
   Config: [t('clau', 260), t('valor', 300), t('descripcio', 380)],
   Compartides: [t('id_global', 200), t('arbre'), t('id_persona', 90), b('canonica', 80), t('notes', 260)],
+  // 3.4. «fitxer»: id del fitxer de Drive (carpeta privada de l'Apps Script). «miniatura»: data URL JPEG de 96 px
+  // (la cara retallada), «mini_v»: la seva versió (canvia quan es torna a retallar; serveix per a la memòria cau),
+  // «retall»: el quadrat de la miniatura dins de la foto, «x,y,costat» en fraccions de l'amplada i l'alçada.
+  Fotos: [
+    t('arbre'), t('id', 80), t('persona', 80), t('fitxer', 260), b('principal', 80), t('peu', 260), t('data', 120),
+    t('pujada_per', 100), t('pujada_el', 150), n('amplada', 70), n('alcada', 70), t('retall', 150), t('mini_v', 80),
+    t('miniatura', 300), eliminada,
+  ],
 };
 
 /** Columnes que han de dur el nom d'un lloc de la pestanya Llocs (validació de dades). */

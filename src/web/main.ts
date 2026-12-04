@@ -6,6 +6,7 @@ import type { Decisions } from '../layout/columnBlocks';
 import { dadesFitxa } from '../viz/mapData';
 import { clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
 import { creaFitxa, type Esborrany } from './fitxa';
+import { creaFotos } from './fotos';
 import { MotorMapa } from './motorMapa';
 import { Sessio, transportWeb } from './sessio';
 import { DISPOSICIO_VISOR } from '../sheet/schema';
@@ -151,6 +152,7 @@ function obreVisor(codi: string, r: RespostaOk, md0: MapData, decisions0: Decisi
       anteriors = nous;
       visor.actualitza(canviades);
       fitxa.refresca();
+      galeria.refresca();
       mapa.potCanviar();
       eliminades.refresca();
     },
@@ -179,13 +181,15 @@ function obreVisor(codi: string, r: RespostaOk, md0: MapData, decisions0: Decisi
   let md = md0;
   const avisos = creaAvisos(sessio);
   const mapa = creaMapa(sessio, () => visor, () => md, (m) => (md = m), decisions0, avisos.posa);
-  const fitxa = creaFitxa(sessio, (id) => visor.obre(id), nomDe, { avis: avisos.posa, ancora: mapa.ancora });
+  const galeria = creaFotos(sessio, { posaMapa: (m) => visor?.posaFotos(m), repinta: () => fitxa.refresca(), avis: avisos.posa, nomDe });
+  const fitxa = creaFitxa(sessio, (id) => visor.obre(id), nomDe, { avis: avisos.posa, ancora: mapa.ancora, fotos: galeria });
   const eliminades = creaEliminades(sessio, avisos.posa, (id) => visor.obre(id));
   anteriors = fotos();
   visor = iniciaVisor(md, {
     fontCss: window.__FONTCSS__,
     titol: r.titol || `Família ${r.nom}`,
     detall: fitxa,
+    fotosPoster: () => galeria.perPoster(),
     ...(sessio.editor
       ? {
           arrossega: {
@@ -201,6 +205,8 @@ function obreVisor(codi: string, r: RespostaOk, md0: MapData, decisions0: Decisi
       : {}),
   });
   visor.llest.then(() => {
+    // Les miniatures, després del mapa: no l'alenteixen.
+    requestAnimationFrame(() => setTimeout(() => galeria.carrega(), 0));
     if (sessio.editor) eliminades.boto();
     if (!torna?.persona) return;
     visor.obre(torna.persona);

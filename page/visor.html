@@ -19,7 +19,7 @@ button { cursor:pointer; }
 :focus-visible { outline:3px solid var(--lila); outline-offset:2px; }
 
 #app { display:grid; grid-template-rows:auto minmax(0,1fr) auto; height:100dvh; }
-header { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--rule); background:#fff; position:relative; z-index:5; flex-wrap:wrap; }
+header { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--rule); background:#fff; position:relative; z-index:7; flex-wrap:wrap; }
 header h1 { font-size:19px; font-weight:700; margin:0 8px 0 2px; white-space:nowrap; letter-spacing:-.01em; }
 .cercador { position:relative; flex:1 1 260px; max-width:460px; }
 #cerca { width:100%; height:44px; border:2px solid var(--ink); border-radius:22px; padding:0 16px; font-size:16px; background:#fff; }
@@ -40,6 +40,8 @@ details.menu .opcions { position:absolute; right:0; top:50px; background:#fff; b
 details.menu .opcions button { text-align:left; border:0; background:none; padding:10px; min-height:44px; }
 details.menu .opcions button:hover { background:#EFEBF8; }
 details.menu .opcions small { display:block; }
+details.menu .opcions label.marca { display:block; padding:10px; min-height:44px; border-top:1px solid #ddd; cursor:pointer; }
+details.menu .opcions label.marca small { margin-left:26px; }
 
 #mapwrap { position:relative; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; background:#fff; cursor:grab; }
 #mapwrap:active { cursor:grabbing; }
@@ -215,6 +217,53 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 #eliminades ul { list-style:none; padding:0; margin:8px 0 0; display:grid; gap:10px; } #eliminades li { border-left:3px solid var(--rule); padding-left:10px; }
 #eliminades li p { margin:4px 0 0; } #eliminades .accions { margin:6px 0 0; }
 
+/* Fotos (3.4) */
+.galeria { margin:12px 0 4px; }
+.galeria h3 { margin-top:4px !important; }
+.galeria figure { margin:0; }
+.galeria .gran { position:relative; display:block; width:100%; padding:0; border:0; background:#F2F0F7; cursor:zoom-in; }
+.galeria .gran img { display:block; width:100%; max-height:300px; object-fit:contain; }
+.galeria .gran .buit { height:180px; }
+.galeria .borrosa, #visorfoto .borrosa { filter:blur(6px); }
+.galeria .carrega { position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px; border:3px solid #fff; border-right-color:transparent; border-radius:50%; animation:gira .8s linear infinite; box-shadow:0 0 0 1px rgba(0,0,0,.15); }
+.galeria figcaption { display:grid; gap:2px; margin-top:6px; font-size:14px; }
+.galeria figcaption span { overflow-wrap:anywhere; }
+.galeria .tira { display:flex; gap:6px; overflow-x:auto; padding:8px 0 2px; }
+.galeria .tira button { flex:none; width:52px; height:52px; padding:0; border:2px solid var(--rule); background:#F2F0F7; font-weight:700; }
+.galeria .tira button.sel { border-color:var(--lila); outline:2px solid var(--lila); outline-offset:1px; }
+.galeria .tira img { display:block; width:100%; height:100%; object-fit:cover; }
+.galeria .accions { margin:8px 0; }
+.galeria .accions button { min-height:40px; font-size:13px; padding:0 10px; }
+.galeria label.boto { display:inline-flex; align-items:center; height:auto; min-height:40px; font-size:13px; padding:0 12px; cursor:pointer; }
+.galeria label.boto[aria-disabled=true] { opacity:.45; pointer-events:none; }
+.galeria .estat { padding:6px 10px; font-size:14px; }
+.galeria .estat.desant::before { content:''; display:inline-block; width:10px; height:10px; margin-right:8px; border:2px solid var(--lila); border-right-color:transparent; border-radius:50%; animation:gira .8s linear infinite; }
+.galeria .elimina p { margin:6px 0; font-size:14px; }
+.galeria .peufoto { margin:8px 0; }
+#panel.deixafoto { outline:4px dashed var(--lila); outline-offset:-8px; }
+#panel.deixafoto #panelcos { opacity:.6; }
+#pujafoto { position:fixed; inset:0; z-index:95; background:rgba(20,10,40,.55); display:grid; place-items:center; padding:12px; }
+#pujafoto .caixa { background:#fff; border:2px solid var(--ink); width:min(980px, 100%); max-height:100%; overflow:auto; padding:12px 16px 16px; box-shadow:0 10px 30px rgba(20,10,40,.35); }
+#pujafoto .cap { display:flex; justify-content:space-between; align-items:center; gap:8px; } #pujafoto h2 { margin:0; font-size:20px; }
+#pujafoto .cap button { min-width:44px; min-height:44px; border:0; background:none; font-size:26px; }
+#pujafoto .cos { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:16px; margin-top:8px; }
+#pujafoto .marc { position:relative; overflow:hidden; touch-action:none; user-select:none; line-height:0; background:#111; margin:0 auto; width:fit-content; max-width:100%; }
+#pujafoto .marc img { display:block; max-width:100%; max-height:62vh; }
+#pujafoto .quadre { position:absolute; border:2px solid #fff; box-shadow:0 0 0 9999px rgba(0,0,0,.5); cursor:move; touch-action:none; }
+#pujafoto .quadre::after { content:''; position:absolute; inset:0; border:1px dashed rgba(0,0,0,.6); }
+#pujafoto .mida { margin-top:10px; } #pujafoto .mida input { padding:0; min-height:36px; border:0; }
+#pujafoto .costat { display:grid; gap:10px; align-content:start; }
+#pujafoto .previa { display:flex; gap:10px; align-items:end; } #pujafoto .previa canvas { width:96px; height:96px; border:2px solid var(--ink); }
+#pujafoto .accions { margin:4px 0 0; }
+#visorfoto { position:fixed; inset:0; z-index:96; background:#0c0a12; color:#fff; display:grid; place-items:center; touch-action:pan-y; }
+#visorfoto img { max-width:100%; max-height:calc(100% - 70px); object-fit:contain; }
+#visorfoto .text { position:absolute; left:0; right:0; bottom:0; margin:0; padding:12px 60px; text-align:center; background:linear-gradient(transparent, rgba(0,0,0,.7)); }
+#visorfoto .text small { color:#ccc; margin-left:8px; }
+#visorfoto button { position:absolute; border:0; background:rgba(0,0,0,.4); color:#fff; font-size:40px; width:56px; height:72px; }
+#visorfoto .ant { left:8px; top:50%; margin-top:-36px; } #visorfoto .seg { right:8px; top:50%; margin-top:-36px; }
+#visorfoto .tanca { right:8px; top:8px; width:56px; height:56px; font-size:32px; }
+@media (max-width: 760px) { #pujafoto { padding:0; } #pujafoto .caixa { height:100%; } #pujafoto .cos { grid-template-columns:1fr; } #pujafoto .marc img { max-height:48vh; } }
+
 /* Panell a sota: mòbil i tauleta */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
   #panel { top:auto; left:0; width:auto; height:min(58%, 620px); border-left:0; border-top:2px solid var(--ink); transform:translateY(105%); }
@@ -259,6 +308,7 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
         <div class="opcions">
           <button id="expsvg">Pòster SVG<small>El mapa sencer, vectorial, amb les fonts a dins</small></button>
           <button id="exppdf">Pòster PDF<small>Fulls A3 per enganxar: tria «Desa com a PDF» a la finestra d'impressió</small></button>
+          <label id="opfotos" class="marca" hidden><input type="checkbox" id="expfotos"> Amb les fotos<small>La miniatura de cada persona a la seva fitxa</small></label>
         </div>
       </details>
     </div>

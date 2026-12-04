@@ -25,6 +25,8 @@ export interface OpcionsVisor {
     /** La fitxa s'ha deixat a la x (coordenades del mapa) i s'ha confirmat «Fixa-la aquí». */
     fixa(id: string, x: number, y: number): void;
   };
+  /** Fotos (3.4): les miniatures en data URL per al pòster, per persona (només si se'n demanen). */
+  fotosPoster?: () => Promise<Map<string, string>>;
 }
 
 /** El que el visor deixa fer servir a la fitxa completa. */
@@ -63,6 +65,11 @@ export interface Visor {
   disposicio(): Layout;
   /** Tanca el panell si es pot (p. ex. la persona oberta s'ha eliminat). */
   tanca(): void;
+  /**
+   * Miniatures de les fotos (3.4): persona → adreça de la imatge. Substitueix les anteriors i refà només les fitxes
+   * que canvien. Es veuen a les fitxes de prop (zoom «near»).
+   */
+  posaFotos(fotos: Map<string, string>): void;
 }
 
 /** Munta el visor sobre el document (page/visor.html o page/web.html) amb unes dades ja calculades. */
@@ -102,8 +109,10 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
 
   // Les fitxes no canvien quan el mapa es recol·loca: el seu contingut es guarda (mesurar el text és car a la tauleta).
   const fitxesFetes = new Map<string, string>();
+  let fotos = new Map<string, string>();
+  const fotoDe = (p: VPerson) => fotos.get(p.pr ?? p.id);
   function dinsFitxa(p: VPerson) {
-    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.fx, p.ll]);
+    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.fx, p.ll, fotoDe(p)]);
     let h = fitxesFetes.get(k);
     if (h === undefined) fitxesFetes.set(k, (h = dinsFitxaNova(p)));
     return h;
@@ -111,7 +120,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   function dinsFitxaNova(p: VPerson) {
     // fitxa fixada a mà: una agulla a la cantonada
     const agulla = p.fx ? `<g class="agulla" transform="translate(${CW / 2 - 2},${-CH / 2 + 2})"><circle r="7"/><circle r="2.5" class="cap"/></g>` : '';
-    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g>${agulla}`;
+    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure, fotoDe(p))}</g><g class="m">${cardMid(p, CW, measure)}</g>${agulla}`;
   }
 
   function construeix() {
@@ -750,8 +759,10 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
 
   // ---- Exportació ----------------------------------------------------------------------------
   const DATA = new Date().toLocaleDateString('ca', { day: 'numeric', month: 'long', year: 'numeric' });
-  const poster = (fonts: boolean) =>
+  const ambFotos = () => !!fotos.size && !!opts.fotosPoster && !!$<HTMLInputElement>('#expfotos')?.checked;
+  const poster = async (fonts: boolean) =>
     posterSvg(md, measure, {
+      fotos: ambFotos() ? await opts.fotosPoster!() : undefined,
       amagades,
       unionsAmagades,
       titol: TITOL,
@@ -767,10 +778,10 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
   }
   document.querySelectorAll('details.menu .opcions button').forEach((b) => b.addEventListener('click', () => b.closest('details')!.removeAttribute('open')));
-  $('#expsvg').addEventListener('click', () => descarrega(`arbre-${md.arbre}.svg`, poster(true).svg, 'image/svg+xml'));
-  $('#exppdf').addEventListener('click', () => {
+  $('#expsvg').addEventListener('click', async () => descarrega(`arbre-${md.arbre}${ambFotos() ? '-amb-fotos' : ''}.svg`, (await poster(true)).svg, 'image/svg+xml'));
+  $('#exppdf').addEventListener('click', async () => {
     // PDF en fulls A3 apaïsats: una portada amb el mapa sencer i després el mapa per trossos, per enganxar.
-    const P = poster(false);
+    const P = await poster(false);
     const fullW = 420, fullH = 297; // mm
     const escala = (fullH - 20) / P.mapa.h; // mm per unitat: el mapa ocupa l'alçada del full
     const pas = (fullW - 20) / escala;
@@ -994,5 +1005,17 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       unions: {},
     }),
     tanca: () => (panel.classList.contains('obert') ? tancaPanel() : undefined),
+    posaFotos(nou) {
+      const abans = fotos;
+      fotos = nou;
+      const opcio = document.getElementById('opfotos');
+      if (opcio) opcio.hidden = !fotos.size || !opts.fotosPoster;
+      for (const p of md.persones) {
+        const id = p.pr ?? p.id;
+        if (abans.get(id) === fotos.get(id)) continue;
+        const g = pEl(p.id)?.querySelector('g.n');
+        if (g) g.innerHTML = cardNear(p, CW, CH, measure, fotos.get(id));
+      }
+    },
   };
 }

@@ -94,3 +94,20 @@ Fes-ho quan les proves hagin anat bé.
 El `Codi.gs` de la 3.2 afegeix l'operació `creaLloc`, la consulta de revisió (`?nomes=revisio&des=N`) i l'historial
 d'una persona (`?historial=<id>`, només editors). Cal tornar a executar **preparaFull** un cop a cada full
 (afegeix la columna `eliminada` a **Llocs**; no toca cap dada) i publicar una **Versió nova**.
+
+## Fotos (3.4)
+
+**Permís:** cap de nou. Les fotos es desen amb `DriveApp`, que necessita l'abast `drive` (veure i gestionar els fitxers de Drive). L'Apps Script ja el tenia des de la 3.1 per a les còpies de seguretat (fer una còpia del full, que no ha creat l'script, tampoc no es pot fer amb `drive.file`). `appsscript.json` no canvia, així que Google no torna a demanar autorització.
+
+Per a cada projecte (primer el de proves, després el bo):
+
+1. **Només al bo:** executa `copiaManual`.
+2. Enganxa el `Codi.gs` nou i desa (Ctrl+S).
+3. Executa `preparaFull`. Crea la pestanya **Fotos** al full i la carpeta privada **«Arbre — fotos (privada)»** a l'arrel del Drive (en desa l'id a la propietat `CARPETA_FOTOS`). No toca cap dada.
+4. **Només a proves:** executa `provaFotos` → ha d'acabar amb «✓ Tot correcte» (puja una foto de 16 px a l'arrel, la llegeix, comprova que és privada i desfà la pujada).
+5. *Implementa → Gestiona les implementacions → llapis → Versió nova → Implementa* (mateixa URL).
+6. Executa `provaLector`: ara la línia porta també «Fotos N».
+
+**La carpeta de fotos no s'ha de compartir mai amb enllaç.** Si algú ho fa, la propera pujada la torna privada; `revisaFotos` repassa tots els fitxers i els torna privats. L'Apps Script només serveix fitxers que siguin dins d'aquesta carpeta (encara que algú toqui a mà la columna «fitxer» de la pestanya Fotos).
+
+Treure una foto la marca com a eliminada a la pestanya Fotos; el fitxer es queda a Drive (es pot desfer).

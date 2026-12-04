@@ -20,6 +20,8 @@ export interface GasSimulat {
   instalaCopiaDiaria: Funcio;
   provaLector: Funcio;
   provaEscriptura: Funcio;
+  provaFotos: Funcio;
+  revisaFotos: Funcio;
   /** Crides a Utilities.sleep (ms). */
   esperes: number[];
   logs: string[];
@@ -27,7 +29,10 @@ export interface GasSimulat {
   /** Bloqueig de l'script: `ocupat` simula una altra execució que el té agafat. */
   lock: { ocupat: boolean; agafat: boolean; vegades: number };
   /** Drive simulat: carpetes i fitxers (copies del full). */
-  drive: { carpetes: { id: string; nom: string }[]; fitxers: { id: string; nom: string; carpeta: string; creat: number; paperera: boolean }[] };
+  drive: {
+    carpetes: { id: string; nom: string; acces: string; paperera?: boolean }[];
+    fitxers: { id: string; nom: string; carpeta: string; creat: number; paperera: boolean; bytes?: Uint8Array; mime?: string; acces?: string }[];
+  };
   activadors: { funcio: string; hora: number }[];
   /** Nombre d'escriptures (setValue/setValues) al full. */
   escriptures: { n: number };
@@ -89,10 +94,17 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
       getRange: rang,
     };
   };
-  const full = { getSheetByName: sheet };
+  const full = {
+    getSheetByName: sheet,
+    insertSheet: (nom: string) => {
+      fulls[nom] = [];
+      const s = sheet(nom)!;
+      return { ...s, setFrozenRows: () => undefined, setColumnWidth: () => undefined };
+    },
+  };
 
-  const nouFitxer = (nom: string, carpeta: string) => {
-    const f = { id: `f${++ids}`, nom, carpeta, creat: (rellotge += 1000), paperera: false };
+  const nouFitxer = (nom: string, carpeta: string, extra: { bytes?: Uint8Array; mime?: string } = {}) => {
+    const f = { id: `f${++ids}`, nom, carpeta, creat: (rellotge += 1000), paperera: false, acces: 'PRIVATE', ...extra };
     drive.fitxers.push(f);
     return fitxer(f);
   };
@@ -102,10 +114,23 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
     getDateCreated: () => new Date(f.creat),
     setTrashed: (t: boolean) => void (f.paperera = t),
     makeCopy: (nom: string, carpeta: { getId(): string }) => nouFitxer(nom, carpeta.getId()),
+    getParents: () => {
+      const l = drive.carpetes.filter((c) => c.id === f.carpeta);
+      let k = 0;
+      return { hasNext: () => k < l.length, next: () => carpeta(l[k++]) };
+    },
+    getBlob: () => ({ getBytes: () => f.bytes ?? new Uint8Array(), getContentType: () => f.mime ?? 'application/octet-stream' }),
+    getSharingAccess: () => f.acces ?? 'PRIVATE',
+    setSharing: (a: string) => void (f.acces = a),
   });
-  const carpeta = (c: { id: string; nom: string }) => ({
+  const carpeta = (c: GasSimulat['drive']['carpetes'][number]) => ({
     getId: () => c.id,
     getName: () => c.nom,
+    isTrashed: () => !!c.paperera,
+    setDescription: () => undefined,
+    getSharingAccess: () => c.acces,
+    setSharing: (a: string) => void (c.acces = a),
+    createFile: (b: { nom: string; bytes: Uint8Array; mime: string }) => nouFitxer(b.nom, c.id, { bytes: b.bytes, mime: b.mime }),
     getFiles: () => {
       const l = drive.fitxers.filter((f) => f.carpeta === c.id && !f.paperera);
       let k = 0;
@@ -126,6 +151,9 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
     Utilities: {
       sleep: (ms: number) => void esperes.push(ms),
       formatDate: (d: Date, _tz: string, f: string) => (f === 'yyyy-MM-dd' ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')),
+      base64Decode: (s: string) => new Uint8Array(Buffer.from(s, 'base64')),
+      base64Encode: (b: Uint8Array) => Buffer.from(b).toString('base64'),
+      newBlob: (bytes: Uint8Array, mime: string, nom: string) => ({ bytes, mime, nom }),
     },
     LockService: {
       getScriptLock: () => ({
@@ -138,7 +166,11 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
       }),
     },
     DriveApp: {
+      Access: { PRIVATE: 'PRIVATE', ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', ANYONE: 'ANYONE' },
+      Permission: { NONE: 'NONE', VIEW: 'VIEW' },
       getFileById: (id: string) => {
+        const f = drive.fitxers.find((x) => x.id === id);
+        if (f) return fitxer(f);
         if (id !== propietats.FULL_ID) throw new Error('No existeix');
         return fitxer({ id: 'FULL', nom: '', carpeta: '', creat: 0, paperera: false });
       },
@@ -148,7 +180,7 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
         return carpeta(c);
       },
       createFolder: (nom: string) => {
-        const c = { id: `c${++ids}`, nom };
+        const c = { id: `c${++ids}`, nom, acces: 'PRIVATE' };
         drive.carpetes.push(c);
         return carpeta(c);
       },
@@ -177,6 +209,8 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
     instalaCopiaDiaria: g.instalaCopiaDiaria,
     provaLector: g.provaLector,
     provaEscriptura: g.provaEscriptura,
+    provaFotos: g.provaFotos,
+    revisaFotos: g.revisaFotos,
     esperes,
     logs,
     propietats,

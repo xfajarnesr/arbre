@@ -81,18 +81,31 @@ const topRounded = (x: number, y: number, w: number, h: number, r: number) =>
   r ? `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z` : `M${x},${y}H${x + w}V${y + h}H${x}Z`;
 
 /** Fitxa completa (de prop): placa amb capçalera de color (nom), cognoms, anys i lloc. Centrada a (0,0). */
-export function cardNear(p: VPerson, w: number, h: number, m: Measure) {
+/** Costat de la miniatura dins de la fitxa (3.4), a sota de la franja del nom, a la dreta. */
+export const FOTO_FITXA = 31;
+
+/**
+ * Fitxa de prop. Amb `foto` (adreça de la miniatura, 3.4), la foto va a la dreta de les dues línies de sota i el
+ * cognom i els anys s'escurcen; el nom manté tota l'amplada.
+ */
+export function cardNear(p: VPerson, w: number, h: number, m: Measure, foto?: string) {
   const c = PALETTE[p.ll] ?? '#888';
   const rx = p.s === 'F' ? 10 : 0;
   const x = -w / 2, y = -h / 2, hh = 19;
   const fN = `700 12px ${FONT}`, fS = `400 11px ${FONT}`, fM = `300 10px ${FONT}`;
+  const F = FOTO_FITXA, fx = x + w - F - 4, fy = y + hh + 3;
+  const ample = foto ? w - 14 - F - 4 : w - 14;
   return (
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#fff"/>` +
     `<path d="${topRounded(x, y, w, hh, rx)}" fill="${c}"/>` +
+    (foto
+      ? `<image class="foto" href="${esc(foto)}" x="${fx}" y="${fy}" width="${F}" height="${F}" preserveAspectRatio="xMidYMid slice"/>` +
+        `<rect x="${fx}" y="${fy}" width="${F}" height="${F}" rx="2" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="1"/>`
+      : '') +
     `<rect class="ol" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${c}" stroke-width="1.6"/>` +
     txt(x + 7, y + 14, 12, 700, textOn(c), fit(m, p.n || '?', fN, w - 14)) +
-    txt(x + 7, y + 33, 11, 400, INK, fit(m, sur(p), fS, w - 14)) +
-    txt(x + 7, y + 48, 10, 300, INK_SOFT, fit(m, meta(p), fM, w - 14))
+    txt(x + 7, y + 33, 11, 400, INK, fit(m, sur(p), fS, ample)) +
+    txt(x + 7, y + 48, 10, 300, INK_SOFT, fit(m, meta(p), fM, ample))
   );
 }
 

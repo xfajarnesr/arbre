@@ -7,6 +7,7 @@ import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
 import { analitzaEliminacio, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
 import { cercaLlocs, llocExacte, operacions, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
+import type { FotosUi } from './fotos';
 import type { Resultat, Sessio } from './sessio';
 
 /** Afegir un parent (3.3): el formulari és el de la 3.2 per a una persona nova, o un cercador per enllaçar-ne una. */
@@ -26,6 +27,8 @@ export interface AccionsFitxa {
   avis(text: string, op?: string, error?: boolean): void;
   /** La persona que ha de quedar quieta a la pantalla quan el mapa es recol·loqui. */
   ancora(id: string): void;
+  /** Galeria de fotos (3.4). */
+  fotos?: FotosUi;
 }
 
 const buit = (): Valors => ({
@@ -66,6 +69,7 @@ const CAMPS: Record<string, string> = {
   noms: 'Noms', cognom1: 'Primer cognom', cognom2: 'Segon cognom', sexe: 'Sexe', naix_data: 'Data de naixement', naix_lloc: 'Lloc de naixement',
   mort_data: 'Data de defunció', mort_lloc: 'Lloc de defunció', difunt: 'Difunt', notes: 'Notes', fonts: 'Fonts', revisar: 'Per revisar',
   tipus: 'Tipus', subtipus: 'Subtipus', data: 'Data', lloc: 'Lloc', eliminada: 'Eliminada', parella1: 'Parella', parella2: 'Parella', ordre: 'Ordre',
+  peu: 'Peu de foto', principal: 'Principal',
 };
 
 export interface Fitxa extends Detall {
@@ -113,6 +117,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       (s
         ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">${s.desfet ? 'Torna-ho a fer' : 'Desfés'}</button>` : ''}${s.obre && sessio.tree.persones[s.obre] ? ` <button data-d="obre" data-id="${esc(s.obre)}">Obre la fitxa de ${esc(nomDe(s.obre))}</button>` : ''}</div>`
         : '') +
+      (accions.fotos?.html(persona) ?? '') +
       (sessio.editor ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` + botonsAfegir() : '') +
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
       `<dl><dt>Nom complet</dt><dd>${esc([p.noms || '?', p.cognom1 || '?', p.cognom2].filter(Boolean).join(' '))}<br><small>${sexe}</small></dd>` +
@@ -134,9 +139,15 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   };
   function canviHtml(c: OperacioHistorial['canvis'][number]): string {
     if (c.entitat === 'lloc') return `Lloc ${c.camp === '(fila)' ? 'nou' : ''} «${esc(c.id_entitat)}»`;
+    if (c.entitat === 'foto') {
+      if (c.camp === '(fila)') return 'Foto afegida';
+      if (c.camp === 'miniatura') return 'Foto: miniatura retallada de nou';
+      if (c.camp === 'eliminada') return /^true$/i.test(c.valor_nou) ? 'Foto treta' : 'Foto recuperada';
+      if (c.camp === 'principal') return /^true$/i.test(c.valor_nou) ? 'Foto: passa a ser la principal' : 'Foto: deixa de ser la principal';
+    }
     const qui =
       c.entitat === 'persona' ? (c.id_entitat === persona ? '' : `${nomDe(c.id_entitat)}: `)
-      : c.entitat === 'unio' ? `${unioNom(c.id_entitat)}: ` : 'Filiació: ';
+      : c.entitat === 'unio' ? `${unioNom(c.id_entitat)}: ` : c.entitat === 'foto' ? 'Foto: ' : 'Filiació: ';
     if (c.camp === '(fila)') return esc(`${qui}${c.entitat === 'persona' ? 'persona creada' : c.entitat === 'unio' ? 'unió creada' : 'fill afegit'}`);
     const llegible = (x: string) =>
       c.camp.endsWith('data') ? gedcomACa(x)
@@ -161,7 +172,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       .map(
         (o) =>
           `<li class="${o.desfeta ? 'desfeta' : ''}"><p><b>${esc(o.usuari)}</b> <small>${esc(quan(o.data_hora))}${o.desfer ? ' · va desfer un canvi' : ''}${o.desfeta ? ' · desfet' : ''}</small></p>` +
-          `<ul>${o.canvis.map((c) => `<li>${canviHtml(c)}</li>`).join('')}</ul>` +
+          `<ul>${o.canvis.filter((c) => !(c.entitat === 'foto' && (c.camp === 'mini_v' || c.camp === 'retall'))).map((c) => `<li>${canviHtml(c)}</li>`).join('')}</ul>` +
           (o.desfeta ? '' : `<button data-d="desfes" data-op="${esc(o.op)}"${sessio.desant ? ' disabled' : ''}>${o.desfer ? 'Torna-ho a fer' : 'Desfés'}</button>`) +
           `</li>`,
       )
@@ -688,6 +699,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       persona = id;
       el = contenidor;
       enllaca(contenidor);
+      accions.fotos?.enllaca(contenidor, () => persona);
       pinta();
     },
     tanca() {

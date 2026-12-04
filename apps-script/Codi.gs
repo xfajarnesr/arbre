@@ -1,7 +1,7 @@
 /**
- * Arbre genealògic — Apps Script (sessió 3.1: lectura i escriptura segura).
+ * Arbre genealògic — Apps Script (sessions 3.1–3.4: lectura, escriptura segura i fotos).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 75f1691d. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: 75cb1e2c. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -42,7 +42,9 @@ var Arbre = (() => {
   var main_exports = {};
   __export(main_exports, {
     VERSIO_API: () => VERSIO_API,
+    consultaFoto: () => consultaFoto,
     consultaHistorial: () => consultaHistorial,
+    consultaMiniatures: () => consultaMiniatures,
     consultaRevisio: () => consultaRevisio,
     copiaDiaria: () => copiaDiaria,
     copiaManual: () => copiaManual,
@@ -54,7 +56,9 @@ var Arbre = (() => {
     magatzemFull: () => magatzemFull,
     preparaFull: () => preparaFull,
     provaEscriptura: () => provaEscriptura,
-    provaLector: () => provaLector
+    provaFotos: () => provaFotos,
+    provaLector: () => provaLector,
+    revisaFotos: () => revisaFotos
   });
 
   // src/import/common.ts
@@ -94,6 +98,7 @@ var Arbre = (() => {
 
   // src/sheet/schema.ts
   var TABS = ["Persones", "Unions", "Fills", "Llocs", "Fonts", "Posicions", "Canvis", "Config", "Compartides"];
+  var TABS_OPCIONALS = ["Fotos"];
   var DISPOSICIO_VISOR = "visor";
   var t = (nom, ample = 110) => ({ nom, kind: "text", ample });
   var n = (nom, ample = 80) => ({ nom, kind: "num", ample });
@@ -158,7 +163,27 @@ var Arbre = (() => {
       t("context", 260)
     ],
     Config: [t("clau", 260), t("valor", 300), t("descripcio", 380)],
-    Compartides: [t("id_global", 200), t("arbre"), t("id_persona", 90), b("canonica", 80), t("notes", 260)]
+    Compartides: [t("id_global", 200), t("arbre"), t("id_persona", 90), b("canonica", 80), t("notes", 260)],
+    // 3.4. «fitxer»: id del fitxer de Drive (carpeta privada de l'Apps Script). «miniatura»: data URL JPEG de 96 px
+    // (la cara retallada), «mini_v»: la seva versió (canvia quan es torna a retallar; serveix per a la memòria cau),
+    // «retall»: el quadrat de la miniatura dins de la foto, «x,y,costat» en fraccions de l'amplada i l'alçada.
+    Fotos: [
+      t("arbre"),
+      t("id", 80),
+      t("persona", 80),
+      t("fitxer", 260),
+      b("principal", 80),
+      t("peu", 260),
+      t("data", 120),
+      t("pujada_per", 100),
+      t("pujada_el", 150),
+      n("amplada", 70),
+      n("alcada", 70),
+      t("retall", 150),
+      t("mini_v", 80),
+      t("miniatura", 300),
+      eliminada
+    ]
   };
 
   // src/import/sheet.ts
@@ -178,6 +203,9 @@ var Arbre = (() => {
   // src/edit/protocol.ts
   var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar"];
   var CAMPS_UNIO = ["tipus", "subtipus", "data", "lloc", "notes", "fonts"];
+  var CAMPS_FOTO = ["peu", "data", "principal", "miniatura", "mini_v", "retall"];
+  var MAX_FOTO_B64 = 6e6;
+  var MAX_MINI = 4e4;
   var nomLloc = (nomLocal, ambit) => `${nomLocal.trim()} (${ambit.trim()})`;
   function normalitzaAcces(v) {
     if (!v || typeof v !== "object") return null;
@@ -271,7 +299,7 @@ var Arbre = (() => {
   var MAX_TEXT = 5e3;
   var MAX_DECISIONS = 45e3;
   var TIPUS_UNIO = ["matrimoni", "parella", "desconegut"];
-  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "desfes"];
+  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "pujaFoto", "editaFoto", "desfes"];
   var err = (codi, m, extra) => new ErrorEdicio(codi, m, extra);
   var vbool = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
   var Estat = class {
@@ -284,7 +312,7 @@ var Arbre = (() => {
       return (_b = (_a = this.t)[tab]) != null ? _b : _a[tab] = new Taula(tab, this.m.llegeix(tab));
     }
     bolca() {
-      for (const tab of ["Llocs", "Persones", "Unions", "Fills", "Posicions", "Canvis", "Config"]) {
+      for (const tab of ["Llocs", "Persones", "Unions", "Fills", "Posicions", "Fotos", "Canvis", "Config"]) {
         const t2 = this.t[tab];
         if (t2 == null ? void 0 : t2.canviada) t2.bolca(this.m);
       }
@@ -323,7 +351,7 @@ var Arbre = (() => {
     return out;
   }
   var clau = (c) => `${c.arbre}|${c.entitat}|${c.id_entitat}`;
-  function executa(m, pet, acces, ara = /* @__PURE__ */ new Date()) {
+  function executa(m, pet, acces, ara = /* @__PURE__ */ new Date(), serveis = {}) {
     comprovaPeticio(pet);
     if (acces.rol !== "editor") throw err("permis", "Aquest codi només pot consultar l'arbre, no modificar-lo.");
     if (!acces.arbres.includes(pet.arbre)) throw err("permis", `Aquest codi no dona accés a l'arbre «${pet.arbre}».`);
@@ -336,7 +364,7 @@ var Arbre = (() => {
     if (!Number.isInteger(rev)) throw err("config", "La clau «revisio» de Config no és un número.");
     if (pet.revisio !== void 0 && pet.revisio > rev) throw err("peticio", `La revisió ${pet.revisio} encara no existeix (el full és a la ${rev}).`);
     for (const tab of ["Persones", "Unions", "Fills"]) E.taula(tab).col("eliminada");
-    const ctx = new Ctx(E, pet, acces, ara, rev + 1);
+    const ctx = new Ctx(E, pet, acces, ara, rev + 1, serveis);
     const desfer = pet.ops[0].tipus === "desfes";
     if (desfer) ctx.desfes(pet.ops[0].op);
     else for (const op of pet.ops) ctx.aplica(op);
@@ -375,9 +403,9 @@ var Arbre = (() => {
     E.bolca();
     return { ok: true, op: ctx.opId, revisio: ctx.rev, ids: ctx.ids, canvis, avisos: [...new Set(ctx.avisos)], altres };
   }
-  function respon(m, pet, acces, ara) {
+  function respon(m, pet, acces, ara, serveis) {
     try {
-      return executa(m, pet, acces, ara);
+      return executa(m, pet, acces, ara, serveis);
     } catch (e) {
       if (e instanceof ErrorEdicio) return __spreadValues({ ok: false, error: e.codi, missatge: e.message }, e.extra);
       throw e;
@@ -398,7 +426,13 @@ var Arbre = (() => {
     const unions = /* @__PURE__ */ new Set();
     for (let i = 0; i < U.files.length; i++) if (U.txt(i, "arbre") === arbre && [U.txt(i, "parella1"), U.txt(i, "parella2")].includes(persona)) unions.add(U.txt(i, "id"));
     const tots = llegeixCanvis(E.taula("Canvis")).filter((f) => f.c.arbre === arbre);
-    const toca = (c) => c.entitat === "persona" && c.id_entitat === persona || c.entitat === "unio" && unions.has(c.id_entitat) || c.entitat === "fill" && (c.id_entitat.split(">")[1] === persona || unions.has(c.id_entitat.split(">")[0]));
+    const fotos = /* @__PURE__ */ new Set();
+    try {
+      const Fo = E.taula("Fotos");
+      for (let i = 0; i < Fo.files.length; i++) if (Fo.txt(i, "arbre") === arbre && Fo.txt(i, "persona") === persona) fotos.add(Fo.txt(i, "id"));
+    } catch (e) {
+    }
+    const toca = (c) => c.entitat === "foto" && fotos.has(c.id_entitat) || c.entitat === "persona" && c.id_entitat === persona || c.entitat === "unio" && unions.has(c.id_entitat) || c.entitat === "fill" && (c.id_entitat.split(">")[1] === persona || unions.has(c.id_entitat.split(">")[0]));
     const ops = [...new Set(tots.filter((f) => toca(f.c)).sort((a, b2) => b2.c.rev - a.c.rev).map((f) => f.c.op))].slice(0, maxim);
     return ops.map((op) => {
       const fs = tots.filter((f) => f.c.op === op).map((f) => f.c);
@@ -443,12 +477,13 @@ var Arbre = (() => {
   }
   var ID_VALID = /^[A-Za-z0-9_-]{1,40}$/;
   var Ctx = class {
-    constructor(E, pet, acces, ara, rev) {
+    constructor(E, pet, acces, ara, rev, serveis = {}) {
       __publicField(this, "E", E);
       __publicField(this, "pet", pet);
       __publicField(this, "acces", acces);
       __publicField(this, "ara", ara);
       __publicField(this, "rev", rev);
+      __publicField(this, "serveis", serveis);
       __publicField(this, "canvis", []);
       __publicField(this, "avisos", []);
       __publicField(this, "ids", {});
@@ -622,7 +657,7 @@ var Arbre = (() => {
     }
     // ── Operacions ──────────────────────────────────────────────────────────
     aplica(op) {
-      var _a, _b, _c, _d, _e, _f, _g;
+      var _a, _b, _c, _d, _e, _f, _g, _h;
       this.tipusOp = op.tipus;
       const { P, U, F } = this;
       switch (op.tipus) {
@@ -741,11 +776,11 @@ var Arbre = (() => {
         }
         case "elimina":
         case "recupera": {
-          if (op.entitat !== "persona" && op.entitat !== "unio") throw err("peticio", "Només es poden eliminar persones o unions.");
-          const T = op.entitat === "persona" ? P : U;
+          if (op.entitat !== "persona" && op.entitat !== "unio" && op.entitat !== "foto") throw err("peticio", "Només es poden eliminar persones, unions o fotos.");
+          const T = op.entitat === "persona" ? P : op.entitat === "unio" ? U : this.Fo;
           const id = this.resol(op.id, "l'id");
           const i = this.fila(T, id);
-          const nom = op.entitat === "persona" ? "persona" : "unió";
+          const nom = op.entitat === "persona" ? "persona" : op.entitat === "unio" ? "unió" : "foto";
           if (i < 0) throw err("validacio", `No hi ha cap ${nom} «${id}» a l'arbre.`);
           const eliminada2 = T.bool(i, "eliminada");
           if (op.tipus === "elimina" && eliminada2) throw err("validacio", `La ${nom} «${id}» ja està eliminada.`);
@@ -816,9 +851,112 @@ var Arbre = (() => {
           else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
           return;
         }
+        case "pujaFoto": {
+          const persona = this.resol(op.persona, "la persona de la foto");
+          this.viva(P, persona, "persona");
+          const Fo = this.Fo;
+          if (typeof op.imatge !== "string" || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(op.imatge)) throw err("validacio", "La foto ha d'arribar com a JPEG en base64.");
+          if (op.imatge.length > MAX_FOTO_B64) throw err("validacio", "La foto és massa gran (el navegador l'havia de reduir a 1.600 px).");
+          const mini = this.miniatura(op.miniatura);
+          const v = this.miniV(op.mini_v);
+          const retall = this.retall(op.retall);
+          if (![op.amplada, op.alcada].every((x) => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 1e4)) throw err("validacio", "Falten les mides de la foto.");
+          const peu = this.text(op.peu, "peu de foto");
+          const data2 = this.text(op.data, "data de la foto");
+          if (data2) this.avisos.push(...avisosData(data2, "data de la foto", this.ara));
+          const ja = this.fotosDe(persona);
+          const principal = (_h = op.principal) != null ? _h : !ja.some((k) => Fo.bool(k, "principal"));
+          if (principal) {
+            for (const k of ja) if (Fo.bool(k, "principal")) this.posa(Fo, k, "foto", Fo.txt(k, "id"), "principal", false);
+          }
+          const id = this.idNou(Fo, op, "F", "una foto");
+          const nom = typeof op.nom === "string" ? op.nom.replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 60) : "";
+          const fitxer = this.serveis.desaImatge ? this.serveis.desaImatge(op.imatge, `${this.arbre} ${persona} ${id}${nom ? ` ${nom}` : ""}.jpg`) : "";
+          const fila = {
+            arbre: this.arbre,
+            id,
+            persona,
+            fitxer: fitxer || null,
+            principal,
+            peu,
+            data: data2,
+            pujada_per: this.acces.nom,
+            pujada_el: this.ara.toISOString(),
+            amplada: op.amplada,
+            alcada: op.alcada,
+            retall,
+            mini_v: v,
+            miniatura: mini,
+            eliminada: false
+          };
+          Fo.afegeix(fila);
+          this.log("foto", id, CAMP_FILA, "", JSON.stringify(Object.fromEntries(Object.entries({ persona, fitxer, principal, peu, data: data2 }).filter(([, x]) => x !== null && x !== "" && x !== false))));
+          return;
+        }
+        case "editaFoto": {
+          const id = this.resol(op.id, "l'id de la foto");
+          const Fo = this.Fo;
+          const i = this.fila(Fo, id);
+          if (i < 0) throw err("validacio", `No hi ha cap foto «${id}» a l'arbre.`);
+          if (Fo.bool(i, "eliminada")) throw err("validacio", `La foto «${id}» està eliminada.`);
+          const c = this.campsFoto(op.camps);
+          if ("miniatura" in c !== "mini_v" in c) throw err("validacio", "Una miniatura nova necessita la seva versió (mini_v).");
+          if (c.principal === true) {
+            for (const k of this.fotosDe(Fo.txt(i, "persona"))) if (k !== i && Fo.bool(k, "principal")) this.posa(Fo, k, "foto", Fo.txt(k, "id"), "principal", false);
+          }
+          for (const [k, v] of Object.entries(c)) this.posa(Fo, i, "foto", id, k, v);
+          return;
+        }
         case "desfes":
           throw err("peticio", "Desfer ha d'anar sol a la petició.");
       }
+    }
+    // ── Fotos (3.4) ─────────────────────────────────────────────────────────
+    get Fo() {
+      const T = this.E.taula("Fotos");
+      T.col("eliminada");
+      return T;
+    }
+    /** Files de les fotos actives d'una persona. */
+    fotosDe(persona) {
+      const Fo = this.Fo;
+      const out = [];
+      for (let k = 0; k < Fo.files.length; k++) if (Fo.txt(k, "arbre") === this.arbre && Fo.txt(k, "persona") === persona && !Fo.bool(k, "eliminada")) out.push(k);
+      return out;
+    }
+    miniatura(v) {
+      if (typeof v !== "string" || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(v)) throw err("validacio", "La miniatura ha de ser un JPEG (data:image/jpeg;base64,…).");
+      if (v.length > MAX_MINI) throw err("validacio", "La miniatura és massa gran.");
+      return v;
+    }
+    miniV(v) {
+      if (typeof v !== "string" || !/^[A-Za-z0-9]{1,16}$/.test(v)) throw err("validacio", "Falta la versió de la miniatura.");
+      return v;
+    }
+    retall(v) {
+      if (v === void 0 || v === null || v === "") return null;
+      if (typeof v !== "string") throw err("validacio", "El retall ha de ser «x,y,costat».");
+      const ns = v.split(",").map(Number);
+      if (ns.length !== 3 || ns.some((x) => !Number.isFinite(x) || x < 0 || x > 1.0001)) throw err("validacio", "El retall ha de ser tres fraccions entre 0 i 1: «x,y,costat».");
+      return ns.map((x) => Math.round(x * 1e4) / 1e4).join(",");
+    }
+    campsFoto(camps) {
+      if (!camps || typeof camps !== "object") throw err("peticio", "Falten els camps.");
+      const out = {};
+      for (const [k, v] of Object.entries(camps)) {
+        if (!CAMPS_FOTO.includes(k)) throw err("peticio", `Fotos no té el camp editable «${k}».`);
+        if (k === "principal") {
+          if (typeof v !== "boolean") throw err("validacio", "«principal» ha de ser cert o fals.");
+          out[k] = v;
+        } else if (k === "miniatura") out[k] = this.miniatura(v);
+        else if (k === "mini_v") out[k] = this.miniV(v);
+        else if (k === "retall") out[k] = this.retall(v);
+        else {
+          out[k] = this.text(v, k === "peu" ? "peu de foto" : "data de la foto");
+          if (k === "data" && out[k]) this.avisos.push(...avisosData(String(out[k]), "data de la foto", this.ara));
+        }
+      }
+      return out;
     }
     filaLloc(nom) {
       const L = this.E.taula("Llocs");
@@ -901,6 +1039,8 @@ var Arbre = (() => {
         }
         case "lloc":
           return { T: this.E.taula("Llocs"), i: this.filaLloc(c.id_entitat) };
+        case "foto":
+          return { T: this.Fo, i: this.fila(this.Fo, c.id_entitat) };
       }
       return { T: this.P, i: -1 };
     }
@@ -985,10 +1125,12 @@ var Arbre = (() => {
 
   // src/gas/main.ts
   var VERSIO_API = 2;
-  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true };
+  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true, Fotos: true };
   var MAX_FALLITS = 30;
   var COPIES_A_CONSERVAR = 30;
   var NOM_CARPETA = "Arbre — còpies de seguretat";
+  var NOM_CARPETA_FOTOS = "Arbre — fotos (privada)";
+  var MAX_IDS_MINIATURES = 300;
   var prop = (k) => PropertiesService.getScriptProperties().getProperty(k);
   var json = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   var ERROR_INTERN = { ok: false, error: "intern", missatge: "Error intern de l'Apps Script. Torna-ho a provar d'aquí a una estona." };
@@ -1045,6 +1187,10 @@ var Arbre = (() => {
     })];
     const ia = cap.indexOf("arbre");
     if (ia < 0) return [cap];
+    if (nom === "Fotos") {
+      const treu = ["miniatura", "fitxer"].map((c) => cap.indexOf(c)).filter((i) => i >= 0);
+      return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre).map((r) => r.map((c, i) => treu.includes(i) ? "" : c))];
+    }
     const id = nom === "Posicions" ? cap.indexOf("disposicio") : -1;
     return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
   }
@@ -1075,8 +1221,90 @@ var Arbre = (() => {
   }
   function llegeix(params) {
     if (params.nomes === "revisio") return consultaRevisio(params);
+    if (params.nomes === "miniatures") return consultaMiniatures(params);
+    if (params.foto) return consultaFoto(params);
     if (params.historial) return consultaHistorial(params);
     return llegeixArbre(params);
+  }
+  function filesFotos(arbre) {
+    var _a;
+    const sh = obreFull().getSheetByName("Fotos");
+    if (!sh) return null;
+    const v = valors(sh);
+    const cap = ((_a = v[0]) != null ? _a : []).map((c) => String(c != null ? c : "").trim());
+    const ia = cap.indexOf("arbre");
+    return { cap, files: v.slice(1).filter((r) => String(r[ia]) === arbre) };
+  }
+  var viu = (x) => !/^(true|1|sí|si|yes)$/i.test(String(x != null ? x : "").trim());
+  function consultaMiniatures(params) {
+    var _a;
+    const arbre = arbreDe(autentica(params.codi), params);
+    const f = filesFotos(arbre);
+    const out = {};
+    if (!f) return { ok: true, miniatures: out };
+    const ids = params.ids ? new Set(String(params.ids).split(",").slice(0, MAX_IDS_MINIATURES)) : null;
+    const [ii, im, iv, ie] = ["id", "miniatura", "mini_v", "eliminada"].map((c) => f.cap.indexOf(c));
+    for (const r of f.files) {
+      const id = String(r[ii]);
+      if (ids && !ids.has(id) || !viu(r[ie]) || !r[im]) continue;
+      out[id] = { v: String((_a = r[iv]) != null ? _a : ""), src: String(r[im]) };
+    }
+    return { ok: true, miniatures: out };
+  }
+  function consultaFoto(params) {
+    var _a;
+    const arbre = arbreDe(autentica(params.codi), params);
+    const f = filesFotos(arbre);
+    const [ii, ifx, ie] = ["id", "fitxer", "eliminada"].map((c) => {
+      var _a2;
+      return (_a2 = f == null ? void 0 : f.cap.indexOf(c)) != null ? _a2 : -1;
+    });
+    const r = f == null ? void 0 : f.files.find((x) => String(x[ii]) === String(params.foto));
+    if (!r || !viu(r[ie])) throw new ErrorEdicio("validacio", "Aquesta foto no existeix o s’ha eliminat.");
+    const id = String((_a = r[ifx]) != null ? _a : "");
+    if (!id) throw new ErrorEdicio("validacio", "Aquesta foto no té fitxer a Drive.");
+    const carpeta = prop("CARPETA_FOTOS");
+    let fitxer;
+    try {
+      fitxer = DriveApp.getFileById(id);
+    } catch (e) {
+      throw new ErrorEdicio("validacio", "El fitxer de la foto ja no és a Drive.");
+    }
+    let dins = false;
+    const pares = fitxer.getParents();
+    while (pares.hasNext()) if (pares.next().getId() === carpeta) dins = true;
+    if (!dins) throw new ErrorEdicio("permis", "Aquest fitxer no és a la carpeta de fotos de l’arbre.");
+    const blob = fitxer.getBlob();
+    const mime = String(blob.getContentType() || "");
+    if (!/^image\//.test(mime)) throw new ErrorEdicio("validacio", "El fitxer de la foto no és una imatge.");
+    return { ok: true, id: String(params.foto), mime, dades: Utilities.base64Encode(blob.getBytes()) };
+  }
+  function carpetaFotos() {
+    const props = PropertiesService.getScriptProperties();
+    const id = props.getProperty("CARPETA_FOTOS");
+    let c = null;
+    if (id) {
+      try {
+        c = DriveApp.getFolderById(id);
+        if (c.isTrashed()) c = null;
+      } catch (e) {
+        c = null;
+      }
+    }
+    if (!c) {
+      c = DriveApp.createFolder(NOM_CARPETA_FOTOS);
+      c.setDescription("Fotos de l'arbre genealògic. Privada: només l'Apps Script hi accedeix. No la comparteixis amb enllaç.");
+      props.setProperty("CARPETA_FOTOS", c.getId());
+    }
+    if (c.getSharingAccess() !== DriveApp.Access.PRIVATE) c.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    return c;
+  }
+  function desaImatge(base64, nom, creats) {
+    const bytes = Utilities.base64Decode(base64);
+    const f = carpetaFotos().createFile(Utilities.newBlob(bytes, "image/jpeg", nom));
+    if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    creats.push(f);
+    return f.getId();
   }
   function llegeixArbre(params) {
     const acces = autentica(params.codi);
@@ -1087,6 +1315,10 @@ var Arbre = (() => {
       const sh = full.getSheetByName(nom);
       if (!sh) throw new ErrorEdicio("config", `Al full li falta la pestanya «${nom}».`);
       fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+    }
+    for (const nom of TABS_OPCIONALS) {
+      const sh = full.getSheetByName(nom);
+      if (sh) fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
     }
     const config = {};
     for (const r of fulls.Config.slice(1)) config[String(r[0])] = r[1];
@@ -1102,7 +1334,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "75f1691d",
+      codiVersio: "75cb1e2c",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1159,18 +1391,37 @@ var Arbre = (() => {
     } catch (e) {
       return { ok: false, error: "ocupat", missatge: "Algú altre està desant ara mateix. Torna-ho a provar d’aquí a uns segons." };
     }
+    const creats = [];
+    const serveis = { desaImatge: (b64, nom) => desaImatge(b64, nom, creats) };
+    let r;
     try {
-      const r = respon(magatzemFull(obreFull()), pet, acces);
+      r = respon(magatzemFull(obreFull()), pet, acces, void 0, serveis);
       SpreadsheetApp.flush();
       return r;
     } finally {
+      if (!(r == null ? void 0 : r.ok)) for (const f of creats) f.setTrashed(true);
       lock.releaseLock();
     }
   }
   function preparaFull() {
     const full = obreFull();
     const fet = [];
-    for (const tab of TABS) {
+    for (const tab of TABS_OPCIONALS) {
+      if (full.getSheetByName(tab)) continue;
+      const s = full.insertSheet(tab);
+      const cols = COLUMNS[tab];
+      const cap = s.getRange(1, 1, 1, cols.length);
+      cap.setNumberFormat("@");
+      cap.setValues([cols.map((c) => c.nom)]);
+      s.setFrozenRows(1);
+      cols.forEach((c, i) => s.setColumnWidth(i + 1, c.ample));
+      fet.push(`Pestanya «${tab}» creada`);
+    }
+    if (!prop("CARPETA_FOTOS")) {
+      carpetaFotos();
+      fet.push(`Carpeta privada «${NOM_CARPETA_FOTOS}» creada a Drive`);
+    }
+    for (const tab of [...TABS, ...TABS_OPCIONALS]) {
       const s = full.getSheetByName(tab);
       if (!s) throw new Error(`Falta la pestanya «${tab}»`);
       const cap = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map((c) => String(c != null ? c : "").trim());
@@ -1246,8 +1497,8 @@ var Arbre = (() => {
     const t0 = Date.now();
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
-    const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"75f1691d"}`);
+    const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"75cb1e2c"}`);
   }
   function provaEscriptura() {
     var _a, _b;
@@ -1275,6 +1526,49 @@ var Arbre = (() => {
     const iguals = String((_b = fila2[P[0].indexOf("notes")]) != null ? _b : "") === notes;
     console.log(`${iguals && r2.ok && !r3.ok ? "✓ Tot correcte" : "✗ ALGUNA COSA NO QUADRA"}: revisió ${g.revisio} → ${g2.revisio}; notes ${iguals ? "restaurades" : "NO restaurades"}.`);
   }
+  var JPEG_PROVA = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwA0uwN9MwLFY0ALEdfp/OpdV0wWQWSN2aNjj5sZU4/XvVewvZLGYugDKwwyk8H/AOv/AI0/UdSkvioKhI1OQoOfz/z3rqaq+1uvhN9LH//Z";
+  function provaFotos() {
+    var _a, _b;
+    if (prop("ENTORN") !== "proves") throw new Error("provaFotos només funciona amb ENTORN = proves (mai amb el full bo).");
+    const cs = codis();
+    const codi = Object.keys(cs).find((k) => cs[k].rol === "editor");
+    if (!codi) throw new Error("No hi ha cap codi d'editor a CODIS");
+    const g = llegeixArbre({ codi });
+    if (!g.fulls.Fotos) throw new Error("Al full li falta la pestanya Fotos: executa preparaFull.");
+    const config = {};
+    for (const r of g.fulls.Config.slice(1)) config[String(r[0])] = r[1];
+    const arrel = String(config[`arbre.${g.arbre}.arrel`]);
+    const mini = `data:image/jpeg;base64,${JPEG_PROVA}`;
+    const r1 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: "pujaFoto", persona: arrel, imatge: JPEG_PROVA, miniatura: mini, mini_v: "prova", amplada: 16, alcada: 16, peu: "Foto de prova", principal: false }], motiu: "provaFotos" }));
+    console.log("1. pujar:", JSON.stringify(r1).slice(0, 300));
+    if (!r1.ok) throw new Error("La pujada ha fallat");
+    const id = r1.ids[Object.keys(r1.ids)[0]];
+    const gran = consultaFoto({ codi, arbre: g.arbre, foto: id });
+    const minis = consultaMiniatures({ codi, arbre: g.arbre, ids: id });
+    const fitxer = filesFotos(g.arbre);
+    const fila = fitxer.files.find((x) => String(x[fitxer.cap.indexOf("id")]) === id);
+    const f = DriveApp.getFileById(String(fila[fitxer.cap.indexOf("fitxer")]));
+    const privat = f.getSharingAccess() === DriveApp.Access.PRIVATE && carpetaFotos().getSharingAccess() === DriveApp.Access.PRIVATE;
+    console.log(`2. foto gran ${gran.dades === JPEG_PROVA ? "idèntica" : "DIFERENT"} · miniatura ${((_a = minis.miniatures[id]) == null ? void 0 : _a.src) === mini ? "correcta" : "INCORRECTA"} · fitxer ${privat ? "privat" : "NO PRIVAT"}`);
+    const r2 = escriu(JSON.stringify({ codi, arbre: g.arbre, ops: [{ tipus: "desfes", op: r1.op }] }));
+    console.log("3. desfer:", JSON.stringify(r2).slice(0, 200));
+    const ok = gran.dades === JPEG_PROVA && ((_b = minis.miniatures[id]) == null ? void 0 : _b.src) === mini && privat && r2.ok;
+    console.log(`${ok ? "✓ Tot correcte" : "✗ ALGUNA COSA NO QUADRA"}. El fitxer de prova queda a la carpeta de fotos (la foto, marcada com a eliminada).`);
+  }
+  function revisaFotos() {
+    const c = carpetaFotos();
+    let n2 = 0, arreglats = 0;
+    const it = c.getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      n2++;
+      if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+        f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+        arreglats++;
+      }
+    }
+    console.log(`Carpeta «${c.getName()}»: ${n2} fitxers, ${arreglats ? `${arreglats} tornats a privats` : "tots privats"}.`);
+  }
   return __toCommonJS(main_exports);
 })();
 
@@ -1286,3 +1580,5 @@ function copiaDiaria(e) { return Arbre.copiaDiaria(e); }
 function instalaCopiaDiaria(e) { return Arbre.instalaCopiaDiaria(e); }
 function provaLector(e) { return Arbre.provaLector(e); }
 function provaEscriptura(e) { return Arbre.provaEscriptura(e); }
+function provaFotos(e) { return Arbre.provaFotos(e); }
+function revisaFotos(e) { return Arbre.revisaFotos(e); }

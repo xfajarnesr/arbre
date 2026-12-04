@@ -7,6 +7,15 @@ export type CampPersona = (typeof CAMPS_PERSONA)[number];
 export type CampUnio = (typeof CAMPS_UNIO)[number];
 export type CampsPersona = Partial<Record<CampPersona, string | boolean>>;
 export type CampsUnio = Partial<Record<CampUnio, string>>;
+/** Camps editables d'una foto (3.4). Canviar `miniatura` (un altre retall) demana també `mini_v` i `retall`. */
+export const CAMPS_FOTO = ['peu', 'data', 'principal', 'miniatura', 'mini_v', 'retall'] as const;
+export type CampFoto = (typeof CAMPS_FOTO)[number];
+export type CampsFoto = Partial<Record<CampFoto, string | boolean>>;
+/** Límits de les fotos: el navegador les redueix abans d'enviar-les. */
+export const FOTO_COSTAT = 1600;
+export const MINI_COSTAT = 96;
+export const MAX_FOTO_B64 = 6_000_000;
+export const MAX_MINI = 40_000;
 
 /**
  * Operacions. Els ids poden ser «$nom» per referir-se a una persona o unió creada abans dins la mateixa petició
@@ -21,12 +30,18 @@ export type Op =
   | { tipus: 'treuFill'; unio: string; fill: string }
   | { tipus: 'posaParella'; unio: string; persona: string }
   | { tipus: 'treuParella'; unio: string; persona: string }
-  | { tipus: 'elimina'; entitat: 'persona' | 'unio'; id: string }
-  | { tipus: 'recupera'; entitat: 'persona' | 'unio'; id: string }
+  | { tipus: 'elimina'; entitat: 'persona' | 'unio' | 'foto'; id: string }
+  | { tipus: 'recupera'; entitat: 'persona' | 'unio' | 'foto'; id: string }
   | { tipus: 'fixaPosicio'; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number; fixada?: boolean }
   | { tipus: 'desaDecisions'; valor: string }
   /** Lloc nou a la pestanya Llocs; el nom que es desa a les dades és «nom_local (ambit)». Si ja hi és, no fa res. */
   | { tipus: 'creaLloc'; nom_local: string; ambit: string }
+  /**
+   * Foto nova d'una persona (3.4). `imatge`: el JPEG ja reduït, en base64 (sense «data:»). L'Apps Script el desa a la
+   * carpeta privada de Drive i a la pestanya Fotos només hi queden l'id del fitxer, la miniatura i les dades.
+   */
+  | { tipus: 'pujaFoto'; id?: string; nou?: string; persona: string; imatge: string; miniatura: string; mini_v: string; retall?: string; amplada: number; alcada: number; peu?: string; data?: string; principal?: boolean; nom?: string }
+  | { tipus: 'editaFoto'; id: string; camps: CampsFoto }
   /** Desfà una operació anterior: el seu id («o123») o «darrera» (l'última de qui la demana que encara no s'ha desfet). */
   | { tipus: 'desfes'; op: string };
 export type TipusOp = Op['tipus'];
@@ -59,7 +74,7 @@ export interface Canvi {
   estat: string;
   tipus: string;
 }
-export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc';
+export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto';
 
 /** La forma d'un lloc tal com es desa a les dades. */
 export const nomLloc = (nomLocal: string, ambit: string) => `${nomLocal.trim()} (${ambit.trim()})`;
@@ -83,6 +98,19 @@ export interface OperacioHistorial {
   desfeta: boolean;
   canvis: Pick<Canvi, 'entitat' | 'id_entitat' | 'camp' | 'valor_antic' | 'valor_nou'>[];
 }
+/** «?nomes=miniatures[&ids=F1,F2]»: miniatures per id de foto, amb la versió. */
+export interface RespostaMiniatures {
+  ok: true;
+  miniatures: Record<string, { v: string; src: string }>;
+}
+/** «?foto=<id>»: la foto gran (JPEG en base64). */
+export interface RespostaFoto {
+  ok: true;
+  id: string;
+  mime: string;
+  dades: string;
+}
+
 export interface RespostaHistorial {
   ok: true;
   operacions: OperacioHistorial[];

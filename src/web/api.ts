@@ -6,7 +6,7 @@ import { DISPOSICIO_VISOR } from '../sheet/schema';
 import type { TreeFile } from '../model/types';
 import { VERSIO_MOTOR } from '../viz/dades';
 import { aplicaCanvis, respon } from '../edit/motor';
-import type { Acces, Canvi, Peticio, RespostaEscriptura, RespostaHistorial, RespostaRevisio } from '../edit/protocol';
+import type { Acces, Canvi, Peticio, RespostaEscriptura, RespostaFoto, RespostaHistorial, RespostaMiniatures, RespostaRevisio } from '../edit/protocol';
 import { MagatzemMemoria } from '../edit/taula';
 
 export interface RespostaOk {
@@ -114,3 +114,8 @@ export const demanaRevisio = (api: string, codi: string, arbre: string, des: num
   consulta<RespostaRevisio>(api, { codi, arbre, nomes: 'revisio', des: String(des) });
 export const demanaHistorial = (api: string, codi: string, arbre: string, persona: string) =>
   consulta<RespostaHistorial>(api, { codi, arbre, historial: persona });
+/** Miniatures de les fotos (3.4): totes, o només les dels ids (les que no són a la memòria cau). */
+export const demanaMiniatures = (api: string, codi: string, arbre: string, ids?: string[]) =>
+  consulta<RespostaMiniatures>(api, { codi, arbre, nomes: 'miniatures', ...(ids ? { ids: ids.join(',') } : {}) });
+/** La foto gran, sota demanda. */
+export const demanaFoto = (api: string, codi: string, arbre: string, id: string) => consulta<RespostaFoto>(api, { codi, arbre, foto: id });
