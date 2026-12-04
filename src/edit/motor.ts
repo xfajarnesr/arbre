@@ -184,10 +184,12 @@ export function aplicaCanvis(m: Magatzem, canvis: Canvi[]): void {
     const T = E.taula(tab);
     const a = (i: number) => T.txt(i, 'arbre') === c.arbre;
     const [u, f] = c.id_entitat.split('>');
+    const [disp, el, idp] = c.id_entitat.split('/');
     const i = T.troba((i) =>
       c.entitat === 'config' ? T.txt(i, 'clau') === c.id_entitat
       : c.entitat === 'fill' ? a(i) && T.txt(i, 'unio') === u && T.txt(i, 'fill') === f
       : c.entitat === 'lloc' ? a(i) && T.txt(i, 'nom') === c.id_entitat
+      : c.entitat === 'posicio' ? a(i) && T.txt(i, 'disposicio') === disp && T.txt(i, 'element') === el && T.txt(i, 'id') === idp
       : a(i) && T.txt(i, 'id') === c.id_entitat,
     );
     if (i >= 0 && T.te(c.camp)) T.posa(i, c.camp, tipat(tab, c.camp, c.valor_nou));

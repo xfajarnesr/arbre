@@ -4,7 +4,8 @@ import { CLAU_REVISIO } from '../edit/motor';
 import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaHistorial, RespostaRevisio } from '../edit/protocol';
 import { readFull, str } from '../import/sheet';
 import type { Tree } from '../model/types';
-import { aplicaCanvisLocals, aplicaLocal, demanaHistorial, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
+import { DISPOSICIO_VISOR, type Cell } from '../sheet/schema';
+import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaHistorial, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
 
 export interface Transport {
   envia(pet: Peticio): Promise<RespostaEscriptura>;
@@ -25,7 +26,7 @@ export interface Lloc {
 }
 
 export type Resultat =
-  | { ok: true; op: string; avisos: string[]; estructura: boolean }
+  | { ok: true; op: string; avisos: string[]; estructura: boolean; ids?: Record<string, string> }
   /** `motiu`: «validacio» (no s'ha enviat o no s'ha acceptat), «conflicte», «xarxa» (no se sap si ha arribat) o «altre». */
   | { ok: false; motiu: 'validacio' | 'conflicte' | 'xarxa' | 'altre'; missatge: string };
 
@@ -34,12 +35,15 @@ export interface Esdeveniments {
   canvi(): void;
   /** Algú altre ha escrit al full des que es va carregar: cal recarregar. */
   desfasat(usuaris: string[]): void;
+  /** S'ha acabat de desar o de desfer (ja es pot tornar a escriure). */
+  lliure?(): void;
 }
 
 export class Sessio {
   readonly arbre: string;
   readonly editor: boolean;
   tree!: Tree;
+  arrel = '';
   llocs: Lloc[] = [];
   revisio: number;
   /** Revisió més alta de la qual ja s'ha avisat. */
@@ -62,7 +66,9 @@ export class Sessio {
 
   private rellegeix() {
     const f = readFull(this.resposta.fulls);
-    this.tree = f.arbres.find((a) => a.id === this.arbre)!.tree;
+    const a = f.arbres.find((a) => a.id === this.arbre)!;
+    this.tree = a.tree;
+    this.arrel = a.arrel;
     this.llocs = f.llocs.filter((l) => l.arbre === this.arbre && l.nom).map((l) => ({ nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit }));
   }
 
@@ -117,14 +123,23 @@ export class Sessio {
         }
         return { ok: false, motiu: r.error === 'validacio' ? 'validacio' : 'altre', missatge: `No s’ha desat. ${r.missatge}` };
       }
+      // Si el servidor ha donat altres ids a les persones o unions noves (algú n'havia creat mentrestant),
+      // la còpia local es refà amb els ids del servidor.
+      if (local.ok && Object.entries(r.ids).some(([k, v]) => local.ids[k] !== v)) {
+        this.resposta.fulls = abans;
+        aplicaLocal(this.resposta.fulls, { ...pet, ops: ambIds(ops, r.ids) }, this.acces);
+        this.rellegeix();
+        this.ev.canvi();
+      }
       this.posaAlDia(r.revisio, r.altres.map((c) => c.usuari));
-      return { ok: true, op: r.op, avisos: r.avisos, estructura: false };
+      return { ok: true, op: r.op, avisos: r.avisos, estructura: false, ids: r.ids };
     } catch (e) {
       console.warn(e);
       enrere();
       return { ok: false, motiu: 'xarxa', missatge: 'No he rebut resposta del full (connexió). He desfet el canvi a la pantalla; si havia arribat a desar-se, ho veuràs en recarregar. Pots tornar a prémer «Desa».' };
     } finally {
       this.desant = false;
+      this.ev.lliure?.();
     }
   }
 
@@ -161,6 +176,7 @@ export class Sessio {
       return { ok: false, motiu: 'xarxa', missatge: 'No he rebut resposta del full (connexió). Recarrega per comprovar si s’ha desfet.' };
     } finally {
       this.desant = false;
+      this.ev.lliure?.();
     }
   }
 
@@ -193,10 +209,55 @@ export class Sessio {
     }
   }
 
+  /** Files d'una pestanya de la còpia local, amb accés per nom de columna. */
+  private files(tab: string): ((c: string) => string)[] {
+    const T = this.resposta.fulls[tab];
+    if (!T?.length) return [];
+    const cap = T[0].map(str);
+    return T.slice(1).map((r: Cell[]) => (c: string) => (cap.indexOf(c) < 0 ? '' : str(r[cap.indexOf(c)]).trim()));
+  }
+  private static si = (s: string) => /^(true|1|sí|si|yes)$/i.test(s);
+
+  /** Ordre de cada fill d'una unió (columna «ordre» de Fills). */
+  ordres(unio: string): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const f of this.files('Fills')) if (f('arbre') === this.arbre && f('unio') === unio && !Sessio.si(f('eliminada')) && f('ordre') !== '') m.set(f('fill'), Number(f('ordre')));
+    return m;
+  }
+
+  /** Persones eliminades (marca reversible): per recuperar-les. */
+  eliminades(): { id: string; nom: string; anys: string }[] {
+    return this.files('Persones')
+      .filter((f) => f('arbre') === this.arbre && Sessio.si(f('eliminada')))
+      .map((f) => ({ id: f('id'), nom: [f('noms') || '?', f('cognom1'), f('cognom2')].filter(Boolean).join(' '), anys: [f('naix_any'), f('mort_any')].some(Boolean) ? `${f('naix_any')}–${f('mort_any')}` : '' }));
+  }
+
+  /** Si la fitxa d'una persona està fixada a mà al mapa. */
+  fixada(id: string): { x: number; y: number } | undefined {
+    const f = this.files('Posicions').find((f) => f('arbre') === this.arbre && f('disposicio') === DISPOSICIO_VISOR && f('element') === 'persona' && f('id') === id && Sessio.si(f('fixada')) && !Sessio.si(f('eliminada')));
+    return f ? { x: Number(f('x')), y: Number(f('y')) } : undefined;
+  }
+
+  /** L'arbre tal com el dibuixa el mapa: amb generacions, fitxes fixades i decisions desades. */
+  arbreMapa() {
+    return arbreDeFulls(this.resposta.fulls, this.arbre);
+  }
+
+  /** Valor d'una clau de Config a la còpia local. */
+  config(clau: string): string {
+    const f = this.files('Config').find((f) => f('clau') === clau);
+    return f ? f('valor') : '';
+  }
+
   async historial(persona: string): Promise<OperacioHistorial[]> {
     const r = await this.t.historial(persona);
     if (!r.ok) throw new Error(r.missatge);
     if (!r.operacions) throw new Error('L’Apps Script desplegat encara no sap donar l’historial.');
     return r.operacions;
   }
+}
+
+/** Les operacions amb els ids que ha assignat el servidor en lloc de «nou». */
+function ambIds(ops: Op[], ids: Record<string, string>): Op[] {
+  return ops.map((o) => ((o.tipus === 'creaPersona' || o.tipus === 'creaUnio') && o.nou && ids[o.nou] ? { ...o, id: ids[o.nou] } : o));
 }

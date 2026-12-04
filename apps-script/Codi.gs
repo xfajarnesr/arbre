@@ -1,7 +1,7 @@
 /**
  * Arbre genealògic — Apps Script (sessió 3.1: lectura i escriptura segura).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: bdd7c983. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: 75f1691d. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -94,6 +94,7 @@ var Arbre = (() => {
 
   // src/sheet/schema.ts
   var TABS = ["Persones", "Unions", "Fills", "Llocs", "Fonts", "Posicions", "Canvis", "Config", "Compartides"];
+  var DISPOSICIO_VISOR = "visor";
   var t = (nom, ample = 110) => ({ nom, kind: "text", ample });
   var n = (nom, ample = 80) => ({ nom, kind: "num", ample });
   var b = (nom, ample = 70) => ({ nom, kind: "bool", ample });
@@ -984,7 +985,7 @@ var Arbre = (() => {
 
   // src/gas/main.ts
   var VERSIO_API = 2;
-  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true };
+  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true };
   var MAX_FALLITS = 30;
   var COPIES_A_CONSERVAR = 30;
   var NOM_CARPETA = "Arbre — còpies de seguretat";
@@ -1044,7 +1045,8 @@ var Arbre = (() => {
     })];
     const ia = cap.indexOf("arbre");
     if (ia < 0) return [cap];
-    return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre)];
+    const id = nom === "Posicions" ? cap.indexOf("disposicio") : -1;
+    return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
   }
   function doGet(e) {
     var _a, _b;
@@ -1100,7 +1102,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "bdd7c983",
+      codiVersio: "75f1691d",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1245,7 +1247,7 @@ var Arbre = (() => {
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"bdd7c983"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"75f1691d"}`);
   }
   function provaEscriptura() {
     var _a, _b;

@@ -19,8 +19,8 @@ const files: string[] = [];
 for (const a of arbres) {
   const r = JSON.parse(gas.doGet({ parameter: { codi: `prova-${a}` } }).getContent()) as Resposta;
   if (!r.ok) throw new Error(`${a}: ${r.missatge}`);
-  const { t } = arbreDeResposta(r);
-  const info = mapDataDe(t, undefined, false);
+  const { t, fixades } = arbreDeResposta(r);
+  const info = mapDataDe(t, undefined, false, fixades);
   console.log(`${a}: ${Object.keys(t.persones).length} persones, motor complet ${info.ms.motor} ms`);
   files.push([clauDecisions(a), decisionsPerDesar(info.decisions), `Decisions de l'optimitzador del motor (npm run decisions). Sense això, cada aparell ha d'optimitzar el primer cop.`].join('\t'));
 }

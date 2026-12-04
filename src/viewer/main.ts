@@ -1,6 +1,7 @@
 // Visor del mapa (sessió 0.5). Rep MapData ja calculat (window.__MAP__) i només pinta i interactua:
 // zoom semàntic de 3 nivells, mode focus, cercador, minimapa, plegar blocs, parentiu i exportació.
 // Sessió 0.6: en plegar blocs, el mapa es recompacta al navegador (src/viz/refold.ts).
+import type { Layout } from '../model/types';
 import type { MapData, VPerson } from '../viz/mapData';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
@@ -17,6 +18,13 @@ export interface OpcionsVisor {
   titol: string;
   /** Fitxa completa (visor publicat, 3.2). Sense ella, el panell només ensenya els parents. */
   detall?: Detall;
+  /** Editor (3.3): arrossegar una fitxa seleccionada dins de la seva fila i fixar-la. */
+  arrossega?: {
+    /** Es pot moure aquesta persona? (p. ex. no mentre es desa). */
+    pot(id: string): boolean;
+    /** La fitxa s'ha deixat a la x (coordenades del mapa) i s'ha confirmat «Fixa-la aquí». */
+    fixa(id: string, x: number, y: number): void;
+  };
 }
 
 /** El que el visor deixa fer servir a la fitxa completa. */
@@ -44,6 +52,17 @@ export interface Visor {
   seleccionada(): string | null;
   /** Les dades d'algunes persones han canviat (sense canvis de parentiu): es refan les fitxes, no la disposició. */
   actualitza(canvis: Map<string, Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'>>): void;
+  /**
+   * Mapa nou (3.3: s'ha afegit o eliminat algú, o s'ha fixat una fitxa). Les fitxes van de la posició antiga a la
+   * nova amb una animació, i la vista es mou perquè `ancora` quedi al mateix lloc de la pantalla.
+   */
+  substitueix(md: MapData, opcions?: { ancora?: string }): void;
+  /** Posicions plegades precalculades per al mapa actual (arriben després del mapa). */
+  posaPlegats(plegats: MapData['plegats']): void;
+  /** La disposició actual sense plegar (per al mode incremental del motor). */
+  disposicio(): Layout;
+  /** Tanca el panell si es pot (p. ex. la persona oberta s'ha eliminat). */
+  tanca(): void;
 }
 
 /** Munta el visor sobre el document (page/visor.html o page/web.html) amb unes dades ja calculades. */
@@ -54,9 +73,9 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const CW = md.card.w, CH = md.card.h;
   const NS = 'http://www.w3.org/2000/svg';
   const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
-  const byId = new Map(md.persones.map((p) => [p.id, p]));
+  let byId = new Map(md.persones.map((p) => [p.id, p]));
   const band = (g: number) => md.bands.find((b) => b.g === g)!;
-  const kin = new KinshipIndex(md);
+  let kin = new KinshipIndex(md);
   const cv = document.createElement('canvas').getContext('2d')!;
   const measure: Measure = (s, font) => ((cv.font = font), cv.measureText(s).width);
   const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -71,8 +90,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const plegats = new Set<string>();
 
   // Blocs plegables: col·laterals amb persones per sota de la primera fila.
-  const blocs = blocsPlegables(md);
-  const blocDe = new Map<string, (typeof blocs)[number]>();
+  let blocs = blocsPlegables(md);
+  let blocDe = new Map<string, (typeof blocs)[number]>();
   for (const b of blocs) for (const id of b.membres) blocDe.set(id, b);
 
   // ---- Construcció del mapa -----------------------------------------------------------------
@@ -81,8 +100,18 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   world.id = 'world';
   svg.appendChild(world);
 
+  // Les fitxes no canvien quan el mapa es recol·loca: el seu contingut es guarda (mesurar el text és car a la tauleta).
+  const fitxesFetes = new Map<string, string>();
   function dinsFitxa(p: VPerson) {
-    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g>`;
+    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.fx, p.ll]);
+    let h = fitxesFetes.get(k);
+    if (h === undefined) fitxesFetes.set(k, (h = dinsFitxaNova(p)));
+    return h;
+  }
+  function dinsFitxaNova(p: VPerson) {
+    // fitxa fixada a mà: una agulla a la cantonada
+    const agulla = p.fx ? `<g class="agulla" transform="translate(${CW / 2 - 2},${-CH / 2 + 2})"><circle r="7"/><circle r="2.5" class="cap"/></g>` : '';
+    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure)}</g><g class="m">${cardMid(p, CW, measure)}</g>${agulla}`;
   }
 
   function construeix() {
@@ -145,12 +174,17 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   }
 
   // Índexs de línies per persona i per unió (focus, plegar, parentiu).
-  const linksDe = new Map<string, number[]>();
-  const linksU = new Map<string, number[]>();
-  md.links.forEach((l, i) => {
-    linksDe.set(l.p, [...(linksDe.get(l.p) ?? []), i]);
-    linksU.set(l.u, [...(linksU.get(l.u) ?? []), i]);
-  });
+  let linksDe = new Map<string, number[]>();
+  let linksU = new Map<string, number[]>();
+  const indexaLinks = () => {
+    linksDe = new Map();
+    linksU = new Map();
+    md.links.forEach((l, i) => {
+      linksDe.set(l.p, [...(linksDe.get(l.p) ?? []), i]);
+      linksU.set(l.u, [...(linksU.get(l.u) ?? []), i]);
+    });
+  };
+  indexaLinks();
 
   // ---- Vista: zoom i desplaçament -----------------------------------------------------------
   const wrap = $<HTMLDivElement>('#mapwrap');
@@ -215,8 +249,15 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const ptrs = new Map<number, { x: number; y: number }>();
   let gest: { x: number; y: number; t: number; mogut: boolean; d?: number; en?: Element } | null = null;
   let darrerTap = 0;
+  /** Fitxa que s'està arrossegant (editor, 3.3): només la seleccionada, i només en horitzontal. */
+  let arr: { id: string; x0: number; cx: number; x: number; mogut: boolean } | null = null;
   wrap.addEventListener('pointerdown', (e) => {
     if ((e.target as Element).closest('.overlay')) return;
+    const fitxa = (e.target as Element).closest?.('.p') as SVGGElement | null;
+    if (ptrs.size === 0 && fitxa && opts.arrossega && !fixant && fitxa.dataset.id === focus && !byId.get(focus)?.pr && !plegats.size && opts.arrossega.pot(focus)) {
+      const p = byId.get(focus)!;
+      arr = { id: focus, x0: p.x, cx: e.clientX, x: p.x, mogut: false };
+    } else if (ptrs.size > 0 && arr) cancelaArrossegar();
     try {
       wrap.setPointerCapture(e.pointerId);
     } catch {
@@ -234,7 +275,19 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     const p = ptrs.get(e.pointerId);
     if (!p) return;
     const r = wrap.getBoundingClientRect();
-    if (ptrs.size === 1) {
+    if (ptrs.size === 1 && arr) {
+      const dx = (e.clientX - arr.cx) / view.k;
+      if (Math.abs(e.clientX - arr.cx) > 6) arr.mogut = true;
+      if (gest && Math.hypot(e.clientX - gest.x, e.clientY - gest.y) > 6) gest.mogut = true;
+      if (arr.mogut) {
+        arr.x = Math.round(arr.x0 + dx);
+        const el = pEl(arr.id);
+        if (el) el.style.transform = `translate(${arr.x}px,${byId.get(arr.id)!.y}px)`;
+        el?.classList.add('arrossega');
+      }
+      p.x = e.clientX;
+      p.y = e.clientY;
+    } else if (ptrs.size === 1) {
       view.x += e.clientX - p.x;
       view.y += e.clientY - p.y;
       if (gest && Math.hypot(e.clientX - gest.x, e.clientY - gest.y) > 6) gest.mogut = true;
@@ -259,6 +312,20 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const fiPtr = (e: PointerEvent) => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
+    if (arr && ptrs.size === 0) {
+      const a = arr;
+      arr = null;
+      if (a.mogut && e.type === 'pointerup' && Math.abs(a.x - a.x0) >= 1) {
+        gest = null;
+        return preguntaFixar(a);
+      }
+      pEl(a.id)?.classList.remove('arrossega');
+      if (a.mogut) {
+        tornaFitxa(a.id);
+        gest = null;
+        return;
+      }
+    }
     if (ptrs.size === 0 && gest && !gest.mogut && performance.now() - gest.t < 500) {
       const ara = performance.now();
       const r = wrap.getBoundingClientRect();
@@ -300,10 +367,14 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
 
   // ---- Etiquetes de generació ----------------------------------------------------------------
   const gens = $<HTMLDivElement>('#gens');
-  gens.innerHTML = md.bands
-    .map((b) => `<div class="gen" data-g="${b.g}" style="background:${bandColor(md, b.g)}"><b>${esc(genNom(b.g))}</b><span>${esc(anysBanda(b))}</span></div>`)
-    .join('');
-  const genEls = [...gens.children] as HTMLElement[];
+  let genEls: HTMLElement[] = [];
+  function etiquetesGen() {
+    gens.innerHTML = md.bands
+      .map((b) => `<div class="gen" data-g="${b.g}" style="background:${bandColor(md, b.g)}"><b>${esc(genNom(b.g))}</b><span>${esc(anysBanda(b))}</span></div>`)
+      .join('');
+    genEls = [...gens.children] as HTMLElement[];
+  }
+  etiquetesGen();
   function etiquetes() {
     md.bands.forEach((b, i) => {
       const el = genEls[i];
@@ -529,10 +600,10 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
 
   // Recompactació: es calcula amb el mapa sencer com a base i els blocs plegats amagats. Les fitxes
   // es desplacen amb una transició i les línies es tornen a pintar en acabar.
-  const base = snapshot(md);
-  const basePts = md.links.map((l) => l.pts);
-  const abansX = md.persones.map((p) => p.x);
-  const abansD = md.links.map((l) => l.pts);
+  let base = snapshot(md);
+  let basePts = md.links.map((l) => l.pts);
+  let abansX = md.persones.map((p) => p.x);
+  let abansD = md.links.map((l) => l.pts);
   const linksG = () => document.getElementById('links')!;
   let reposT = 0;
   function reposiciona(ref?: string) {
@@ -610,7 +681,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   // ---- Cercador ------------------------------------------------------------------------------
   const cerca = $<HTMLInputElement>('#cerca'), res = $<HTMLUListElement>('#resultats');
   const textCerca = (p: VPerson) => norm(`${nomComplet(p)} ${p.a ?? ''} ${p.l ?? ''}`);
-  const index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: textCerca(p) }));
+  let index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: textCerca(p) }));
   let sel = 0, trobats: VPerson[] = [];
   function mostraResultats() {
     const q = norm(cerca.value.trim());
@@ -671,9 +742,9 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     const B = md.bounds;
     centra((B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, kMin() / 0.9);
   });
-  $('#llegenda').innerHTML = md.llinatges
-    .map((l, i) => `<span><i style="background:${PALETTE[i]}"></i>${esc(l.nom)}</span>`)
-    .join('');
+  const llegenda = () =>
+    ($('#llegenda').innerHTML = md.llinatges.map((l, i) => `<span><i style="background:${PALETTE[i]}"></i>${esc(l.nom)}</span>`).join(''));
+  llegenda();
 
   // ---- Exportació ----------------------------------------------------------------------------
   const DATA = new Date().toLocaleDateString('ca', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -741,6 +812,154 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     }
   }
 
+  // ---- Arrossegar i fixar (editor, 3.3) -----------------------------------------------------
+  let fixant: { id: string; x: number } | null = null;
+  const barra = document.createElement('div');
+  barra.id = 'fixabarra';
+  barra.className = 'overlay';
+  barra.setAttribute('role', 'dialog');
+  barra.hidden = true;
+  wrap.append(barra);
+  function cancelaArrossegar() {
+    if (!arr) return;
+    const id = arr.id;
+    arr = null;
+    tornaFitxa(id);
+  }
+  /** La fitxa torna on era (amb animació). */
+  function tornaFitxa(id: string) {
+    const p = byId.get(id);
+    const el = pEl(id);
+    if (!p || !el) return;
+    el.classList.remove('arrossega');
+    svg.classList.add('anima');
+    el.style.transform = `translate(${p.x}px,${p.y}px)`;
+    setTimeout(() => svg.classList.remove('anima'), 380);
+  }
+  function preguntaFixar(a: { id: string; x: number }) {
+    fixant = { id: a.id, x: a.x };
+    const p = byId.get(a.id)!;
+    barra.innerHTML = `<p>Deixar la fitxa de <b>${esc(nomComplet(p))}</b> aquí i fixar-la?</p><div class="accions"><button data-f="fixa" class="principal">Fixa-la aquí</button><button data-f="cancela">Cancel·la</button></div>`;
+    barra.hidden = false;
+    barra.querySelector<HTMLButtonElement>('[data-f=fixa]')!.focus();
+  }
+  function acabaFixar(fixa: boolean) {
+    if (!fixant) return;
+    const { id, x } = fixant;
+    fixant = null;
+    barra.hidden = true;
+    pEl(id)?.classList.remove('arrossega');
+    if (!fixa || !opts.arrossega) return tornaFitxa(id);
+    // la fitxa ja és on l'han deixada: el mapa nou parteix d'aquí
+    const p = byId.get(id)!;
+    p.x = x;
+    if (base.persones[id]) base.persones[id].x = x;
+    opts.arrossega.fixa(id, x, p.y);
+  }
+  barra.addEventListener('click', (e) => {
+    const f = (e.target as HTMLElement).closest<HTMLElement>('[data-f]')?.dataset.f;
+    if (f) acabaFixar(f === 'fixa');
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && fixant) (e.stopImmediatePropagation(), acabaFixar(false));
+  }, { capture: true });
+
+  // ---- Mapa nou (afegir, eliminar, fixar: 3.3) ----------------------------------------------
+  function deriva() {
+    byId = new Map(md.persones.map((p) => [p.id, p]));
+    kin = new KinshipIndex(md);
+    blocs = blocsPlegables(md);
+    blocDe = new Map();
+    for (const b of blocs) for (const id of b.membres) blocDe.set(id, b);
+    indexaLinks();
+    base = snapshot(md);
+    basePts = md.links.map((l) => l.pts);
+    abansX = md.persones.map((p) => p.x);
+    abansD = md.links.map((l) => l.pts);
+    index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: textCerca(p) }));
+    etiquetesGen();
+    llegenda();
+  }
+  function tancaForcat() {
+    opts.detall?.tanca();
+    amplia(false);
+    panel.classList.remove('obert', 'editant');
+    focus = null;
+    parentiu = null;
+    triantParentiu = null;
+    $('#avis').hidden = true;
+  }
+  let sortidaT = 0;
+  function substitueix(nou: MapData, o: { ancora?: string } = {}) {
+    if (arr) cancelaArrossegar();
+    if (fixant) acabaFixar(false);
+    const vell = new Map(md.persones.map((p) => [p.id, { x: p.x, y: p.y }]));
+    const dinsNou = new Map(nou.persones.map((p) => [p.id, p]));
+    // L'àncora: la que es demana, si no la persona oberta, si no qualsevol que hi sigui abans i després.
+    const anc = [o.ancora, focus, md.arrel].find((id) => id && vell.has(id) && dinsNou.has(id));
+    const d = anc ? { x: dinsNou.get(anc)!.x - vell.get(anc)!.x, y: dinsNou.get(anc)!.y - vell.get(anc)!.y } : { x: 0, y: 0 };
+    // Les fitxes que desapareixen s'esvaeixen.
+    const sortints = md.persones.filter((p) => !dinsNou.has(p.id)).map((p) => pEl(p.id)).filter((e): e is SVGGElement => !!e);
+    sortints.forEach((e) => e.remove());
+    plegats.clear();
+    amagades = new Set();
+    unionsAmagades = new Set();
+    md = nou;
+    deriva();
+    view.x -= d.x * view.k;
+    view.y -= d.y * view.k;
+    construeix();
+    actualitzaPlegats();
+    const anima = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (anima) {
+      for (const p of md.persones) {
+        const el = pEl(p.id);
+        const v = vell.get(p.id);
+        if (!el) continue;
+        if (v) el.style.transform = `translate(${v.x + d.x}px,${v.y + d.y}px)`;
+        else el.classList.add('neix');
+      }
+      if (sortints.length) {
+        const g = document.createElementNS(NS, 'g');
+        g.id = 'sortints';
+        for (const e of sortints) {
+          const v = vell.get(e.dataset.id!)!;
+          e.style.transform = `translate(${v.x + d.x}px,${v.y + d.y}px)`;
+          g.append(e);
+        }
+        document.getElementById('people')!.after(g);
+      }
+      linksG().classList.add('mou');
+      void world.getBoundingClientRect();
+      svg.classList.add('anima');
+      requestAnimationFrame(() => {
+        for (const p of md.persones) {
+          const el = pEl(p.id);
+          if (!el) continue;
+          el.style.transform = `translate(${p.x}px,${p.y}px)`;
+          el.classList.remove('neix');
+        }
+        document.getElementById('sortints')?.classList.add('surt');
+      });
+      clearTimeout(sortidaT);
+      sortidaT = window.setTimeout(() => {
+        svg.classList.remove('anima');
+        linksG().classList.remove('mou');
+        document.getElementById('sortints')?.remove();
+      }, 420);
+    }
+    aplica();
+    minimap();
+    // El panell: la persona oberta pot haver desaparegut.
+    if (parentiu && !parentiu.k.cami.every((id) => byId.has(id))) parentiu = null;
+    if (focus && !byId.has(focus)) (tancaForcat(), aplicaFocus());
+    else if (focus && panel.classList.contains('obert')) {
+      const dalt = cos.scrollTop;
+      selecciona(focus);
+      cos.scrollTop = dalt;
+    } else aplicaFocus();
+  }
+
   // ---- Inici ---------------------------------------------------------------------------------
   const llest = document.fonts.ready.then(() => {
     construeix();
@@ -763,5 +982,15 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       selecciona(id);
       centra(p.x, p.y, Math.max(view.k, 0.9), false);
     },
+    substitueix,
+    posaPlegats(pl) {
+      md.plegats = pl;
+    },
+    disposicio: () => ({
+      nom: 'D', arbre: md.arbre, font: 'visor',
+      persones: Object.fromEntries(md.persones.filter((p) => !p.pr).map((p) => [p.id, { ...base.persones[p.id] }])),
+      unions: {},
+    }),
+    tanca: () => (panel.classList.contains('obert') ? tancaPanel() : undefined),
   };
 }

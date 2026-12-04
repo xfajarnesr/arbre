@@ -32,6 +32,8 @@ export interface VPerson {
   u?: string[];
   /** Fitxa fantasma (portal) d'una altra persona. */
   pr?: string;
+  /** Posició fixada a mà per l'editor (3.3). */
+  fx?: 1;
 }
 
 export interface VUnion {

@@ -20,6 +20,9 @@ export type Tabs = Record<TabName, Cell[][]>;
 export const ARBRE_FAJARNES_ROSELL = 'fajarnes-rosell';
 export const ARBRE_ALIES: Record<string, string> = { definitiu: ARBRE_FAJARNES_ROSELL, torres: 'torres' };
 
+/** Disposició de la pestanya Posicions on el visor desa les fitxes fixades a mà (3.3). */
+export const DISPOSICIO_VISOR = 'visor';
+
 /** Separador de llistes dins d'una cel·la (fonts, motius de revisió). */
 export const SEP = ';';
 

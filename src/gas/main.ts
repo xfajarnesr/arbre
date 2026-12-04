@@ -13,7 +13,7 @@
 import { historialDe, respon, revisioDe } from '../edit/motor';
 import { normalitzaAcces, type Acces, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
-import { COLUMNS, TABS, type Cell, type Kind, type TabName } from '../sheet/schema';
+import { COLUMNS, DISPOSICIO_VISOR, TABS, type Cell, type Kind, type TabName } from '../sheet/schema';
 
 declare const __VERSIO__: string;
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,7 +28,7 @@ declare const ScriptApp: any;
 
 export const VERSIO_API = 2;
 /** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
-const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true };
+const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true };
 /** Intents fallits permesos per finestra de 10 minuts (per a tothom): frena qui provi codis a l'atzar. */
 const MAX_FALLITS = 30;
 const COPIES_A_CONSERVAR = 30;
@@ -96,7 +96,9 @@ function filtra(nom: TabName, v: Cell[][], arbre: string): Cell[][] {
   if (nom === 'Config') return [cap, ...v.slice(1).filter((r) => { const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\./); return !m || m[2] === arbre; })];
   const ia = cap.indexOf('arbre');
   if (ia < 0) return [cap];
-  return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre)];
+  // De Posicions només interessen les fitxes que el visor ha fixat (les disposicions de GenoPro no hi van).
+  const id = nom === 'Posicions' ? cap.indexOf('disposicio') : -1;
+  return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre && (id < 0 || String(r[id]) === DISPOSICIO_VISOR))];
 }
 
 // ── Lectura (doGet) ───────────────────────────────────────────────────────

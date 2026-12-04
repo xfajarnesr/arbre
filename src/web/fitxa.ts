@@ -1,10 +1,36 @@
 // La fitxa completa d'una persona dins del panell del visor, i el formulari d'edició (3.2).
 import { gedcomACa, parseDataCa, precisioCa } from '../edit/datesCa';
-import { nomLloc, type OperacioHistorial } from '../edit/protocol';
+import { nomLloc, type CampsPersona, type OperacioHistorial } from '../edit/protocol';
+import { indexTree } from '../analysis/graph';
+import { DISPOSICIO_VISOR } from '../sheet/schema';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
-import { cercaLlocs, llocExacte, operacions, valorsDe, type LlocNou, type Valors, type ValorsUnio } from './formulari';
+import { analitzaEliminacio, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
+import { cercaLlocs, llocExacte, operacions, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
 import type { Resultat, Sessio } from './sessio';
+
+/** Afegir un parent (3.3): el formulari és el de la 3.2 per a una persona nova, o un cercador per enllaçar-ne una. */
+export interface Afegeix {
+  rel: Relacio;
+  mode: 'nova' | 'existent';
+  /** Per a un fill: la unió (null = una de nova). */
+  unio?: string | null;
+  tipusUnio: string;
+  existent?: string;
+  cerca: string;
+}
+
+/** El que la fitxa demana a la resta del visor. */
+export interface AccionsFitxa {
+  /** Missatge a la part de baix de la pantalla (amb «Desfés» si porta l'operació). */
+  avis(text: string, op?: string, error?: boolean): void;
+  /** La persona que ha de quedar quieta a la pantalla quan el mapa es recol·loqui. */
+  ancora(id: string): void;
+}
+
+const buit = (): Valors => ({
+  noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [],
+});
 
 /** Edició a mitges, per no perdre-la si cal recarregar. */
 export interface Esborrany {
@@ -12,6 +38,8 @@ export interface Esborrany {
   inicial: Valors;
   ara: Valors;
   nous: LlocNou[];
+  /** Si és per afegir un parent de `persona` (3.3). */
+  afegeix?: Afegeix;
 }
 
 interface Edicio extends Esborrany {
@@ -29,6 +57,8 @@ interface Estat {
   text: string;
   op?: string;
   avisos?: string[];
+  /** Persona que s'acaba d'afegir: botó per obrir-ne la fitxa. */
+  obre?: string;
 }
 
 const TIPUS: Record<string, string> = { matrimoni: 'Matrimoni', parella: 'Parella', desconegut: 'Unió' };
@@ -46,15 +76,17 @@ export interface Fitxa extends Detall {
   recupera(e: Esborrany): void;
 }
 
-export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id: string) => string, enrere: () => void): Fitxa {
+export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id: string) => string, accions: AccionsFitxa): Fitxa {
   let el: HTMLElement | null = null;
   let eines: EinesDetall;
   let persona = '';
   let edicio: Edicio | null = null;
   let estat: Estat | null = null;
   let historial: { persona: string; ops?: OperacioHistorial[]; error?: string } | null = null;
+  /** Confirmació d'eliminar (3.3). */
+  let eliminant: { persona: string; amb: boolean } | null = null;
 
-  const brut = () => !!edicio && JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial);
+  const brut = () => !!edicio && (JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial) || !!edicio.afegeix?.existent);
   const panell = () => document.getElementById('panel')!;
 
   // ── Lectura ─────────────────────────────────────────────────────────────
@@ -63,6 +95,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
 
   function lectura(): string {
     const t = sessio.tree, p = t.persones[persona];
+    if (!p) return `<p class="nota">Aquesta persona ja no és a l’arbre.</p>`;
+    if (eliminant?.persona === persona) return confirmacioEliminar();
     const naix = dataLloc(p.naixement.date, p.naixement.place);
     const mort = dataLloc(p.defuncio.date, p.defuncio.place);
     const sexe = p.sexe === 'M' ? 'Home' : p.sexe === 'F' ? 'Dona' : 'Sexe desconegut';
@@ -77,9 +111,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const s = estat?.persona === persona ? estat : null;
     return (
       (s
-        ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">${s.desfet ? 'Torna-ho a fer' : 'Desfés'}</button>` : ''}</div>`
+        ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">${s.desfet ? 'Torna-ho a fer' : 'Desfés'}</button>` : ''}${s.obre && sessio.tree.persones[s.obre] ? ` <button data-d="obre" data-id="${esc(s.obre)}">Obre la fitxa de ${esc(nomDe(s.obre))}</button>` : ''}</div>`
         : '') +
-      (sessio.editor ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` : '') +
+      (sessio.editor ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` + botonsAfegir() : '') +
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
       `<dl><dt>Nom complet</dt><dd>${esc([p.noms || '?', p.cognom1 || '?', p.cognom2].filter(Boolean).join(' '))}<br><small>${sexe}</small></dd>` +
       `<dt>Naixement</dt><dd>${naix || '<small>No se sap</small>'}</dd>` +
@@ -90,7 +124,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       eines.llista('Fills', eines.fills(persona)) +
       bloc('Notes', p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '') +
       bloc('Fonts', p.fonts.length ? `<ul class="fonts">${p.fonts.map((f) => `<li>${esc(sessio.font(f))}</li>`).join('')}</ul>` : '') +
-      (sessio.editor ? historialHtml() : '')
+      (sessio.editor ? mapaHtml() + historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
     );
   }
 
@@ -134,6 +168,146 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       .join('')}</ol>`;
   }
 
+  // ── Afegir i eliminar (3.3) ─────────────────────────────────────────────
+  function botonsAfegir(): string {
+    const rs = relacionsPossibles(sessio.tree, persona);
+    return `<div class="accions afegir" aria-label="Afegeix"><span>Afegeix:</span>${rs
+      .map((r) => `<button data-d="afegeix" data-rel="${r.rel}"${r.motiu || sessio.desant ? ' disabled' : ''}${r.motiu ? ` title="${esc(r.motiu)}"` : ''}>${esc(NOM_RELACIO[r.rel])}</button>`)
+      .join('')}</div>`;
+  }
+  function mapaHtml(): string {
+    const f = sessio.fixada(persona);
+    return f
+      ? `<h3>Al mapa</h3><p class="nota">La fitxa està fixada a mà en aquest lloc de la fila.</p><div class="accions"><button data-d="desfixa"${sessio.desant ? ' disabled' : ''}>Desfixa-la</button></div>`
+      : `<h3>Al mapa</h3><p class="nota">Per moure la fitxa dins de la seva fila, arrossega-la al mapa i fixa-la.</p>`;
+  }
+  const llistaNoms = (ids: string[], max = 8) => {
+    const ns = ids.map(nomDe);
+    return esc(ns.slice(0, max).join(', ') + (ns.length > max ? ` i ${ns.length - max} més` : ''));
+  };
+  function confirmacioEliminar(): string {
+    const e = eliminant!;
+    const a = analitzaEliminacio(sessio.tree, sessio.arrel, [e.persona], e.amb);
+    if (a.error) return `<div class="estat error"><p>${esc(a.error)}</p></div><div class="accions"><button data-d="cancelaelimina">D’acord</button></div>`;
+    const altres = (u: string) => sessio.tree.unions[u]?.parella.filter((x) => x !== e.persona) ?? [];
+    const punts: string[] = [`<li><b>${esc(nomDe(e.persona))}</b> deixa de sortir a l’arbre. No s’esborra res: queda a la llista d’«Eliminades» i es pot recuperar.</li>`];
+    for (const u of a.unionsUnMembre)
+      punts.push(`<li>La unió amb ${esc(nomDe(u.membre))} es queda amb un sol membre (${esc(nomDe(u.membre))}) i els fills: ${llistaNoms(u.fills)}.</li>`);
+    for (const u of a.unionsEliminades) {
+      const o = altres(u.id);
+      punts.push(`<li>S’elimina també la unió${o.length ? ` amb ${esc(o.map(nomDe).join(' i '))}` : ''}: ${esc(u.motiu)}.</li>`);
+    }
+    if (a.fillsSensePares.length) punts.push(`<li>Es queden sense pares: ${llistaNoms(a.fillsSensePares)}.</li>`);
+    const desc = a.desconnectades.length
+      ? `<div class="avisos"><b>${a.desconnectades.length === 1 ? 'Una persona quedaria desconnectada' : `${a.desconnectades.length} persones quedarien desconnectades`} de l’arrel</b><p>${llistaNoms(a.desconnectades, 12)}</p>` +
+        `<p>Si no es connecten amb ningú més, deixen de veure’s al mapa i no es poden trobar amb el cercador.</p>` +
+        `<label class="marca"><input type="checkbox" data-e="amb"${e.amb ? ' checked' : ''}> Elimina-les també (es recuperen juntes)</label></div>`
+      : '';
+    return `<div class="elimina" role="alertdialog" aria-label="Confirma l’eliminació"><h2>Eliminar ${esc(nomDe(e.persona))}?</h2><ul>${punts.join('')}</ul>${desc}` +
+      `<div class="accions"><button data-d="confirmaelimina" class="perill"${sessio.desant ? ' disabled' : ''}>Elimina${a.persones.length > 1 ? ` (${a.persones.length} persones)` : ''}</button><button data-d="cancelaelimina">Cancel·la</button></div></div>`;
+  }
+  async function elimina() {
+    if (!eliminant || sessio.desant) return;
+    const qui = eliminant.persona;
+    const a = analitzaEliminacio(sessio.tree, sessio.arrel, [qui], eliminant.amb);
+    if (a.error) return;
+    // Al mapa queda quiet un parent que es manté.
+    const t = sessio.tree, idx = indexTree(t), fora = new Set(a.persones);
+    const veins = [...(t.unions[idx.origen.get(qui) ?? '']?.parella ?? []), ...(idx.unionsDe.get(qui) ?? []).flatMap((u) => [...t.unions[u].parella, ...t.unions[u].fills])];
+    accions.ancora(veins.find((v) => !fora.has(v)) ?? sessio.arrel);
+    const nom = nomDe(qui);
+    eliminant = null;
+    estat = { persona: qui, tipus: 'desant', text: 'Eliminant…' };
+    const p = sessio.desa(opsElimina(a));
+    pinta();
+    const r = await p;
+    if (r.ok) {
+      estat = null;
+      accions.avis(`${nom} s’ha eliminat${a.persones.length > 1 ? ` (amb ${a.persones.length - 1} ${a.persones.length === 2 ? 'persona' : 'persones'} més)` : ''}. Es pot recuperar a «Eliminades».`, r.op);
+    } else {
+      estat = { persona: qui, tipus: 'error', text: r.missatge };
+      if (persona !== qui) obre(qui);
+    }
+    pinta();
+  }
+  function comencaAfegir(rel: Relacio) {
+    const t = sessio.tree, p = t.persones[persona];
+    const ara = buit();
+    // Propostes raonables que es poden canviar: el sexe i els cognoms que se’n deriven.
+    const u = indexTree(t).origen.get(persona);
+    const pares = u ? t.unions[u].parella.map((x) => t.persones[x]) : [];
+    if (rel === 'pare') Object.assign(ara, { sexe: 'M', cognom1: p.cognom1 });
+    if (rel === 'mare') Object.assign(ara, { sexe: 'F', cognom1: p.cognom2 });
+    if (rel === 'germa') Object.assign(ara, { cognom1: pares.find((x) => x?.sexe === 'M')?.cognom1 ?? p.cognom1, cognom2: pares.find((x) => x?.sexe === 'F')?.cognom1 ?? p.cognom2 });
+    const opcionsUnio = rel === 'fill' ? unionsPerFill(t, persona) : [];
+    if (rel === 'fill') {
+      // primer cognom del pare i segon de la mare (si no se sap el pare, el de la mare primer)
+      const u0 = opcionsUnio[0]?.id;
+      const ps = u0 ? t.unions[u0].parella.map((x) => t.persones[x]) : [p];
+      const pare = ps.find((x) => x?.sexe === 'M'), mare = ps.find((x) => x?.sexe === 'F');
+      Object.assign(ara, pare ? { cognom1: pare.cognom1, cognom2: mare?.cognom1 ?? '' } : { cognom1: mare?.cognom1 ?? p.cognom1 });
+    }
+    comencaEdicio({ persona, inicial: buit(), ara, nous: [], afegeix: { rel, mode: 'nova', unio: opcionsUnio[0]?.id ?? null, tipusUnio: 'desconegut', cerca: '' } });
+  }
+  /** Les operacions del formulari: editar (3.2) o afegir un parent (3.3). */
+  function prepara(e: Edicio): Preparat {
+    if (!e.afegeix) return operacions(e.persona, e.inicial, e.ara, sessio.llocs, e.nous);
+    const a = e.afegeix;
+    const opc = { unio: a.unio, tipusUnio: a.rel === 'parella' ? a.tipusUnio : undefined, ordres: (u: string) => sessio.ordres(u) };
+    if (a.mode === 'existent') {
+      if (!a.existent) return { ops: [], errors: { existent: 'Tria una persona de la llista.' } };
+      return { ops: opsAfegeix(sessio.tree, a.rel, e.persona, { existent: a.existent }, opc), errors: {} };
+    }
+    const pr = operacions('$p', e.inicial, e.ara, sessio.llocs, e.nous);
+    const ed = pr.ops.find((o) => o.tipus === 'editaPersona') as { camps: CampsPersona } | undefined;
+    const camps = ed?.camps ?? {};
+    const errors = { ...pr.errors };
+    if (!String(camps.noms ?? '').trim() && !String(camps.cognom1 ?? '').trim()) errors.noms = 'Escriu com a mínim el nom o el primer cognom.';
+    return { ops: [...pr.ops.filter((o) => o.tipus === 'creaLloc'), ...opsAfegeix(sessio.tree, a.rel, e.persona, { nova: camps }, opc)], errors };
+  }
+  const anys = (id: string) => {
+    const p = sessio.tree.persones[id];
+    return p && (p.naixement.year || p.defuncio.year) ? `${p.naixement.year ?? '?'}–${p.defuncio.year ?? ''}` : '';
+  };
+  function trobats(q: string): string[] {
+    const ws = pla(q).split(/\s+/).filter(Boolean);
+    if (!ws.length) return [];
+    return Object.values(sessio.tree.persones)
+      .filter((p) => p.id !== persona)
+      .filter((p) => ws.every((w) => pla(`${p.noms} ${p.cognom1} ${p.cognom2} ${p.naixement.year ?? ''}`).includes(w)))
+      .slice(0, 8)
+      .map((p) => p.id);
+  }
+  const htmlTrobats = (q: string) => {
+    const ids = trobats(q);
+    if (!q.trim()) return '<p class="nota">Escriu el nom, els cognoms o l’any de naixement.</p>';
+    if (!ids.length) return '<p class="nota">No hi ha ningú amb aquest nom a l’arbre.</p>';
+    return ids.map((id) => `<button type="button" data-d="tria" data-id="${esc(id)}">${esc(nomDe(id))} <small>${esc(anys(id))}</small></button>`).join('');
+  };
+  function formulariAfegeix(): string {
+    const e = edicio!, a = e.afegeix!, v = e.ara;
+    const de = nomDe(e.persona);
+    const titol = { pare: `Afegeix el pare de ${de}`, mare: `Afegeix la mare de ${de}`, parella: `Afegeix una parella a ${de}`, fill: `Afegeix un fill o una filla a ${de}`, germa: `Afegeix un germà o una germana a ${de}` }[a.rel];
+    const radio = (val: string, txt: string) => `<label><input type="radio" name="mode" data-a="mode" value="${val}"${a.mode === val ? ' checked' : ''}> ${txt}</label>`;
+    let h = `<form class="edita afegeix" novalidate><h2>${esc(titol)}</h2><div class="modes" role="radiogroup">${radio('nova', 'Persona nova')}${radio('existent', 'Ja és a l’arbre')}</div>`;
+    if (a.rel === 'fill')
+      h += `<label class="camp"><span>Amb qui</span><select data-a="unio">${unionsPerFill(sessio.tree, e.persona).map((u) => `<option value="${esc(u.id ?? '')}"${(u.id ?? null) === (a.unio ?? null) ? ' selected' : ''}>${esc(u.text)}</option>`).join('')}</select></label>`;
+    if (a.rel === 'parella') h += tria('tipusUnio', 'Tipus d’unió', a.tipusUnio, [['matrimoni', 'Matrimoni'], ['parella', 'Parella'], ['desconegut', 'No se sap']]).replace('data-k=', 'data-a=');
+    if (a.mode === 'existent') {
+      h += a.existent
+        ? `<p class="triada">Persona triada: <b>${esc(nomDe(a.existent))}</b> <small>${esc(anys(a.existent))}</small> <button type="button" data-d="treu">Canvia</button></p>`
+        : `<label class="camp"><span>Cerca a l’arbre</span><input data-a="cerca" value="${esc(a.cerca)}" autocomplete="off" placeholder="Nom, cognoms o any"></label><div class="trobats">${htmlTrobats(a.cerca)}</div><p class="interp error" data-i="existent"></p>`;
+    } else {
+      h +=
+        camp('noms', 'Noms', v.noms) + `<p class="interp error" data-i="noms"></p>` + camp('cognom1', 'Primer cognom', v.cognom1) + camp('cognom2', 'Segon cognom', v.cognom2) +
+        tria('sexe', 'Sexe', v.sexe, [['M', 'Home'], ['F', 'Dona'], ['U', 'Desconegut']]) +
+        `<fieldset><legend>Naixement</legend>${campData('naix_data', 'Data', v.naix_data)}${campLloc('naix_lloc', 'Lloc', v.naix_lloc)}</fieldset>` +
+        `<fieldset><legend>Defunció</legend>${marca('difunt', 'És difunt', v.difunt)}${campData('mort_data', 'Data', v.mort_data)}${campLloc('mort_lloc', 'Lloc', v.mort_lloc)}</fieldset>` +
+        area('notes', 'Notes', v.notes, 3);
+    }
+    return h + `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal">Afegeix</button><button type="button" data-d="cancela">Cancel·la</button></div></div></form>`;
+  }
+
   // ── Formulari ───────────────────────────────────────────────────────────
   const camp = (k: string, etiqueta: string, valor: string, extra = '') =>
     `<label class="camp"><span>${etiqueta}</span><input data-k="${k}" value="${esc(valor)}" autocomplete="off" ${extra}></label>`;
@@ -148,6 +322,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   const marca = (k: string, etiqueta: string, v: boolean) => `<label class="marca"><input type="checkbox" data-k="${k}"${v ? ' checked' : ''}> ${etiqueta}</label>`;
 
   function formulari(): string {
+    if (edicio!.afegeix) return formulariAfegeix();
     const v = edicio!.ara;
     return (
       `<form class="edita" novalidate><h2>Edita ${esc(nomDe(persona))}</h2>` +
@@ -190,7 +365,11 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   /** Interpretacions sota cada camp, errors, avisos i estat del botó «Desa». */
   function revisa() {
     if (!edicio || !el) return;
-    const prep = operacions(persona, edicio.inicial, edicio.ara, sessio.llocs, edicio.nous);
+    const prep = prepara(edicio);
+    for (const k of ['noms', 'existent']) {
+      const i = q(`[data-i="${k}"]`);
+      if (i) i.textContent = prep.errors[k] && (k === 'existent' || edicio.ara.cognom1 !== edicio.inicial.cognom1 || edicio.ara.noms !== edicio.inicial.noms || edicio.error) ? prep.errors[k] : '';
+    }
     el.querySelectorAll<HTMLInputElement>('input[data-data]').forEach((inp) => {
       const k = inp.dataset.k!, i = q(`[data-i="${k}"]`)!;
       const r = parseDataCa(inp.value);
@@ -214,7 +393,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       resum.innerHTML =
         (edicio!.error ? `<p class="estat error">${esc(edicio!.error)}</p>` : '') +
         (edicio!.avisaSortida && brut() ? '<p class="estat error">Tens canvis sense desar: prem «Desa» o «Cancel·la».</p>' : '') +
-        (nErr ? `<p class="estat error">Hi ha ${nErr === 1 ? 'un camp' : `${nErr} camps`} per corregir.</p>` : !prep.ops.length ? '<p class="nota">No has canviat res.</p>' : '') +
+        (nErr ? `<p class="estat error">${prep.errors.noms && nErr === 1 ? esc(prep.errors.noms) : prep.errors.existent ? esc(prep.errors.existent) : `Hi ha ${nErr === 1 ? 'un camp' : `${nErr} camps`} per corregir.`}</p>` : !prep.ops.length ? '<p class="nota">No has canviat res.</p>' : '') +
         extra;
     };
     missatges('');
@@ -294,28 +473,42 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     edicio = e ?? { persona, inicial: v, ara: structuredClone(v), nous: [] };
     estat = null;
     // En una pantalla amb el panell a sota, el formulari s'obre a pantalla sencera.
-    if (matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1400px)').matches) eines.amplia(true);
+    if (matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1400px)').matches) {
+      eines.amplia(true);
+      ampliada = true;
+    }
     pinta();
     el!.closest('#panelcos')!.scrollTop = 0;
   }
+  /** El formulari s'ha obert a pantalla sencera: en acabar, el panell torna a deixar veure el mapa. */
+  let ampliada = false;
   function plegaEdicio() {
     edicio = null;
     panell().classList.remove('editant');
+    if (ampliada) {
+      ampliada = false;
+      eines?.amplia(false);
+    }
   }
 
   async function desa() {
     if (!edicio || sessio.desant) return;
     const e = edicio;
-    const prep = operacions(e.persona, e.inicial, e.ara, sessio.llocs, e.nous);
+    const prep = prepara(e);
     if (Object.keys(prep.errors).length || !prep.ops.length) return revisa();
-    estat = { persona: e.persona, tipus: 'desant', text: 'Desant al full…' };
+    const a = e.afegeix;
+    const nomNou = a ? (a.mode === 'existent' ? nomDe(a.existent!) : [e.ara.noms || '?', e.ara.cognom1].filter(Boolean).join(' ')) : '';
+    if (a) accions.ancora(e.persona);
+    estat = { persona: e.persona, tipus: 'desant', text: a ? 'Afegint…' : 'Desant al full…' };
     plegaEdicio();
     const p = sessio.desa(prep.ops); // el canvi es veu a l'instant
     pinta();
     el!.closest('#panelcos')!.scrollTop = 0;
     const r = await p;
     if (r.ok) {
-      estat = { persona: e.persona, tipus: 'fet', text: r.op ? 'Desat al full.' : 'Al full ja era així: no hi havia res a canviar.', op: r.op || undefined, avisos: r.avisos };
+      const nou = a ? (a.mode === 'existent' ? a.existent : r.ids?.p) : undefined;
+      const que = a ? `${nomNou} ${a.mode === 'existent' ? 'ara consta' : 's’ha afegit'} com a ${({ pare: 'pare', mare: 'mare', parella: 'parella', fill: 'fill o filla', germa: 'germà o germana' })[a.rel]} de ${nomDe(e.persona)}.` : '';
+      estat = { persona: e.persona, tipus: 'fet', text: a ? que : r.op ? 'Desat al full.' : 'Al full ja era així: no hi havia res a canviar.', op: r.op || undefined, avisos: r.avisos, obre: nou };
       if (historial?.persona === e.persona) historial = null;
       pinta();
     } else if (!edicio) {
@@ -333,17 +526,30 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   async function desfes(op: string, refent: boolean) {
     if (sessio.desant) return;
     const qui = persona;
+    accions.ancora(qui);
     estat = { persona: qui, tipus: 'desant', text: refent ? 'Tornant-ho a fer…' : 'Desfent…' };
     const p = sessio.desfes(op);
     pinta();
     const r: Resultat = await p;
     estat = r.ok
-      ? { persona: qui, tipus: 'fet', text: `${refent ? 'Refet' : 'Desfet'}.${r.estructura ? ' El canvi mou parentius: recarregant el mapa…' : ''}`, desfet: !refent, op: r.op || undefined, avisos: r.avisos }
+      ? { persona: qui, tipus: 'fet', text: `${refent ? 'Refet' : 'Desfet'}.`, desfet: !refent, op: r.op || undefined, avisos: r.avisos }
       : { persona: qui, tipus: 'error', text: r.missatge };
     if (r.ok && historial?.persona === qui) carregaHistorial();
     else pinta();
     el?.closest('#panelcos')?.scrollTo({ top: 0 });
-    if (r.ok && r.estructura) setTimeout(enrere, 900);
+  }
+
+  async function desfixa() {
+    const f = sessio.fixada(persona);
+    if (!f || sessio.desant) return;
+    const qui = persona;
+    accions.ancora(qui);
+    estat = { persona: qui, tipus: 'desant', text: 'Desfixant…' };
+    const p = sessio.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id: qui, x: f.x, y: f.y, fixada: false }]);
+    pinta();
+    const r = await p;
+    estat = r.ok ? { persona: qui, tipus: 'fet', text: 'La fitxa ja no està fixada: el mapa la torna a col·locar.', op: r.op || undefined } : { persona: qui, tipus: 'error', text: r.missatge };
+    pinta();
   }
 
   async function carregaHistorial() {
@@ -364,6 +570,14 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (!b) return;
       const d = b.dataset.d, k = b.dataset.k!;
       if (d === 'edita') comencaEdicio();
+      if (d === 'afegeix') comencaAfegir(b.dataset.rel as Relacio);
+      if (d === 'elimina') ((eliminant = { persona, amb: true }), (estat = null), pinta(), el?.closest('#panelcos')?.scrollTo({ top: 0 }));
+      if (d === 'cancelaelimina') ((eliminant = null), pinta());
+      if (d === 'confirmaelimina') elimina();
+      if (d === 'desfixa') desfixa();
+      if (d === 'obre') obre(b.dataset.id!);
+      if (d === 'tria' && edicio?.afegeix) ((edicio.afegeix.existent = b.dataset.id), (edicio.error = undefined), pinta());
+      if (d === 'treu' && edicio?.afegeix) ((edicio.afegeix.existent = undefined), pinta(), q<HTMLInputElement>('input[data-a=cerca]')?.focus());
       if (d === 'cancela') (plegaEdicio(), pinta());
       if (d === 'historial') carregaHistorial();
       if (d === 'desfes') desfes(b.dataset.op!, b.textContent === 'Torna-ho a fer');
@@ -377,6 +591,23 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     });
     const escrit = (ev: Event) => {
       const i = ev.target as HTMLInputElement;
+      if (i.dataset.e === 'amb' && eliminant) return ((eliminant.amb = i.checked), pinta());
+      if (edicio?.afegeix && i.dataset.a) {
+        const a = edicio.afegeix;
+        if (i.dataset.a === 'cerca') {
+          a.cerca = i.value;
+          q('.trobats')!.innerHTML = htmlTrobats(i.value);
+          return revisa();
+        }
+        if (ev.type !== 'change') return;
+        if (i.dataset.a === 'mode') a.mode = i.value as Afegeix['mode'];
+        if (i.dataset.a === 'unio') a.unio = i.value || null;
+        if (i.dataset.a === 'tipusUnio') a.tipusUnio = i.value;
+        edicio.error = undefined;
+        pinta();
+        if (i.dataset.a === 'mode') q<HTMLInputElement>(a.mode === 'existent' ? 'input[data-a=cerca]' : 'input[data-k=noms]')?.focus();
+        return;
+      }
       if (!edicio || !i.dataset.k) return;
       // Els camps de text ja avisen amb «input». El «change» que fan en perdre el focus repintaria les opcions
       // just entre prémer i deixar anar un botó, i el clic es perdria.
@@ -420,7 +651,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     c.addEventListener('submit', (ev) => (ev.preventDefault(), desa()));
     c.addEventListener('keydown', (ev) => {
       const i = ev.target as HTMLInputElement;
-      if (i.dataset.nl && ev.key === 'Enter') {
+      if (i.dataset.a === 'cerca' && ev.key === 'Enter') {
+        ev.preventDefault();
+        q<HTMLButtonElement>('.trobats button')?.click();
+      } else if (i.dataset.nl && ev.key === 'Enter') {
         ev.preventDefault();
         afegeixLloc(i.closest<HTMLElement>('.opcions')!.dataset.o!);
       } else if (i.hasAttribute('data-lloc') && ev.key === 'Enter') {
@@ -447,6 +681,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       eines = e;
       if (id !== persona) {
         plegaEdicio();
+        eliminant = null;
         if (historial?.persona !== id) historial = null;
         if (estat && estat.persona !== id && estat.tipus !== 'desant') estat = null;
       }
@@ -457,6 +692,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     },
     tanca() {
       plegaEdicio();
+      eliminant = null;
       if (estat?.tipus !== 'desant') estat = null;
       historial = null;
       persona = '';
@@ -465,9 +701,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     refresca() {
       if (!edicio) pinta();
     },
-    esborrany: () => (brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous } : undefined),
+    esborrany: () => (brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous, ...(edicio!.afegeix ? { afegeix: edicio!.afegeix } : {}) } : undefined),
     recupera(b) {
       if (b.persona !== persona || !sessio.editor) return;
+      if (b.afegeix) return comencaEdicio({ ...b });
       const v = valorsDe(sessio.tree, persona);
       const ara = structuredClone(v);
       // Només es tornen a posar els camps que s'havien tocat; la resta, amb les dades acabades de carregar.

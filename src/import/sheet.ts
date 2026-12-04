@@ -10,6 +10,8 @@ export type Fulls = Record<string, Cell[][]>;
 export interface FullData {
   arbres: { id: string; arrel: string; tree: Tree }[];
   layouts: { disposicio: string; layout: Layout }[];
+  /** Posicions fixades a mà (columna «fixada»), per arbre i disposició. */
+  fixades: { arbre: string; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number }[];
   llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; nota: string }[];
   fonts: { arbre: string; id: string; titol: string }[];
   canvis: { arbre: string; c: Correccio }[];
@@ -147,6 +149,10 @@ export function readFull(fulls: Fulls): FullData {
     (r.element === 'unio' ? l.unions : l.persones)[r.id] = p;
   }
 
+  const fixades: FullData['fixades'] = T.Posicions.filter((r) => bool(r.fixada) && r.x !== '' && !Number.isNaN(Number(r.x))).map((r) => ({
+    arbre: r.arbre, disposicio: r.disposicio, element: r.element === 'unio' ? 'unio' : 'persona', id: r.id, x: Number(r.x), y: Number(r.y),
+  }));
+
   // Llocs: tot lloc usat ha de ser a la taula del seu arbre.
   const taulaLlocs = new Set(T.Llocs.map((l) => `${l.arbre}\u0000${l.nom}`));
   for (const [tab, cols] of Object.entries(COLUMNES_LLOC) as [TabName, string[]][])
@@ -191,6 +197,7 @@ export function readFull(fulls: Fulls): FullData {
   return {
     arbres,
     layouts: [...grups.entries()].map(([disposicio, layout]) => ({ disposicio, layout })),
+    fixades,
     llocs: T.Llocs.map((l) => ({ arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, nota: l.notes })),
     fonts: T.Fonts.map((f) => ({ arbre: f.arbre, id: f.id, titol: f.titol })),
     canvis,
