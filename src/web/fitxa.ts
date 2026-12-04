@@ -24,6 +24,8 @@ interface Edicio extends Esborrany {
 interface Estat {
   persona: string;
   tipus: 'desant' | 'fet' | 'error';
+  /** El missatge ve d'haver desfet: l'operació que s'ofereix torna a fer el canvi. */
+  desfet?: boolean;
   text: string;
   op?: string;
   avisos?: string[];
@@ -75,7 +77,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const s = estat?.persona === persona ? estat : null;
     return (
       (s
-        ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">Desfés</button>` : ''}</div>`
+        ? `<div class="estat ${s.tipus}" role="status"><p>${esc(s.text)}</p>${s.avisos?.length ? `<ul>${s.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${s.op ? `<button data-d="desfes" data-op="${esc(s.op)}">${s.desfet ? 'Torna-ho a fer' : 'Desfés'}</button>` : ''}</div>`
         : '') +
       (sessio.editor ? `<div class="accions"><button data-d="edita" class="principal"${sessio.desant ? ' disabled' : ''}>Edita les dades</button></div>` : '') +
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
@@ -327,15 +329,16 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     }
   }
 
-  async function desfes(op: string) {
+  /** `refent`: el botó era «Torna-ho a fer», és a dir, es desfà un «desfer». */
+  async function desfes(op: string, refent: boolean) {
     if (sessio.desant) return;
     const qui = persona;
-    estat = { persona: qui, tipus: 'desant', text: 'Desfent…' };
+    estat = { persona: qui, tipus: 'desant', text: refent ? 'Tornant-ho a fer…' : 'Desfent…' };
     const p = sessio.desfes(op);
     pinta();
     const r: Resultat = await p;
     estat = r.ok
-      ? { persona: qui, tipus: 'fet', text: r.estructura ? 'Desfet. El canvi mou parentius: recarregant el mapa…' : 'Desfet.', op: r.op || undefined, avisos: r.avisos }
+      ? { persona: qui, tipus: 'fet', text: `${refent ? 'Refet' : 'Desfet'}.${r.estructura ? ' El canvi mou parentius: recarregant el mapa…' : ''}`, desfet: !refent, op: r.op || undefined, avisos: r.avisos }
       : { persona: qui, tipus: 'error', text: r.missatge };
     if (r.ok && historial?.persona === qui) carregaHistorial();
     else pinta();
@@ -363,7 +366,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (d === 'edita') comencaEdicio();
       if (d === 'cancela') (plegaEdicio(), pinta());
       if (d === 'historial') carregaHistorial();
-      if (d === 'desfes') desfes(b.dataset.op!);
+      if (d === 'desfes') desfes(b.dataset.op!, b.textContent === 'Torna-ho a fer');
       if (d === 'lloc') posaLloc(k, b.dataset.v!);
       if (d === 'nou') formLlocNou(k);
       if (d === 'afegeixlloc') afegeixLloc(k);
