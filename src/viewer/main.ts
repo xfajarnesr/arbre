@@ -213,7 +213,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
 
   // Gestos: un dit desplaça, dos dits fan zoom; roda o trackpad fan zoom; tocar selecciona.
   const ptrs = new Map<number, { x: number; y: number }>();
-  let gest: { x: number; y: number; t: number; mogut: boolean; d?: number } | null = null;
+  let gest: { x: number; y: number; t: number; mogut: boolean; d?: number; en?: Element } | null = null;
   let darrerTap = 0;
   wrap.addEventListener('pointerdown', (e) => {
     if ((e.target as Element).closest('.overlay')) return;
@@ -223,7 +223,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       /* alguns llapis i esdeveniments sintètics no ho permeten */
     }
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size === 1) gest = { x: e.clientX, y: e.clientY, t: performance.now(), mogut: false };
+    // el que es toca s'apunta ara: amb la captura, el pointerup ja arriba amb el mapa sencer com a destí
+    if (ptrs.size === 1) gest = { x: e.clientX, y: e.clientY, t: performance.now(), mogut: false, en: e.target as Element };
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
       gest = { ...(gest ?? { x: 0, y: 0, t: 0 }), mogut: true, d: Math.hypot(a.x - b.x, a.y - b.y) };
@@ -262,7 +263,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       const ara = performance.now();
       const r = wrap.getBoundingClientRect();
       if (ara - darrerTap < 300) zoomA(view.k * 2, e.clientX - r.left, e.clientY - r.top);
-      else toc(e.target as Element);
+      else toc(gest.en ?? (e.target as Element));
       darrerTap = ara;
     }
     if (ptrs.size === 0) gest = null;
