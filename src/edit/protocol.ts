@@ -1,0 +1,106 @@
+// Protocol d'escriptura (3.1): què envia el visor a doPost i què rep. Compartit pel navegador i l'Apps Script.
+
+/** Camps editables d'una persona (noms de columna de Persones). Les columnes derivades de les dates les escriu el motor. */
+export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data', 'naix_lloc', 'mort_data', 'mort_lloc', 'difunt', 'notes', 'fonts', 'revisar'] as const;
+export const CAMPS_UNIO = ['tipus', 'subtipus', 'data', 'lloc', 'notes', 'fonts'] as const;
+export type CampPersona = (typeof CAMPS_PERSONA)[number];
+export type CampUnio = (typeof CAMPS_UNIO)[number];
+export type CampsPersona = Partial<Record<CampPersona, string | boolean>>;
+export type CampsUnio = Partial<Record<CampUnio, string>>;
+
+/**
+ * Operacions. Els ids poden ser «$nom» per referir-se a una persona o unió creada abans dins la mateixa petició
+ * (creaPersona/creaUnio amb `nou: "nom"`).
+ */
+export type Op =
+  | { tipus: 'editaPersona'; id: string; camps: CampsPersona }
+  | { tipus: 'editaUnio'; id: string; camps: CampsUnio }
+  | { tipus: 'creaPersona'; id?: string; nou?: string; camps: CampsPersona }
+  | { tipus: 'creaUnio'; id?: string; nou?: string; parella?: string[]; camps?: CampsUnio }
+  | { tipus: 'afegeixFill'; unio: string; fill: string; ordre?: number }
+  | { tipus: 'treuFill'; unio: string; fill: string }
+  | { tipus: 'posaParella'; unio: string; persona: string }
+  | { tipus: 'treuParella'; unio: string; persona: string }
+  | { tipus: 'elimina'; entitat: 'persona' | 'unio'; id: string }
+  | { tipus: 'recupera'; entitat: 'persona' | 'unio'; id: string }
+  | { tipus: 'fixaPosicio'; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number; fixada?: boolean }
+  | { tipus: 'desaDecisions'; valor: string }
+  /** Desfà una operació anterior: el seu id («o123») o «darrera» (l'última de qui la demana que encara no s'ha desfet). */
+  | { tipus: 'desfes'; op: string };
+export type TipusOp = Op['tipus'];
+
+export interface Peticio {
+  codi: string;
+  arbre: string;
+  /** Revisió del full amb què treballa el client (la de l'última càrrega). Obligatòria excepte per desfer. */
+  revisio?: number;
+  /** Una operació o diverses: s'apliquen totes o cap, amb un sol id d'operació. `desfes` va sola. */
+  ops: Op[];
+  /** Per què es fa (opcional): va a la columna «motiu» de Canvis. */
+  motiu?: string;
+}
+
+/** Un canvi tal com queda a la pestanya Canvis. */
+export interface Canvi {
+  id: string;
+  op: string;
+  rev: number;
+  data_hora: string;
+  usuari: string;
+  arbre: string;
+  entitat: Entitat;
+  id_entitat: string;
+  /** Columna canviada, o «(fila)» quan es crea la fila. */
+  camp: string;
+  valor_antic: string;
+  valor_nou: string;
+  estat: string;
+  tipus: string;
+}
+export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config';
+
+export interface RespostaEscripturaOk {
+  ok: true;
+  /** Id de l'operació («o124»): serveix per desfer-la. */
+  op: string;
+  /** Revisió nova del full. */
+  revisio: number;
+  /** Ids assignats a les persones i unions creades: per id demanat o per `nou`. */
+  ids: Record<string, string>;
+  canvis: Canvi[];
+  /** Coses estranyes però permeses (dates impossibles, edats, llocs que no són a Llocs…). */
+  avisos: string[];
+  /**
+   * Canvis d'altres usuaris entre la revisió del client i aquesta, en files que aquesta operació no tocava.
+   * Si n'hi ha, el client no està al dia: ha de recarregar abans de posar `revisio` a la nova.
+   */
+  altres: Canvi[];
+}
+export interface RespostaEscripturaError {
+  ok: false;
+  error: 'peticio' | 'permis' | 'validacio' | 'conflicte' | 'config' | 'ocupat' | 'codi' | 'massa-intents' | 'intern';
+  missatge: string;
+  /** En un conflicte: els canvis que ho impedeixen. */
+  canvis?: Canvi[];
+  revisio?: number;
+}
+export type RespostaEscriptura = RespostaEscripturaOk | RespostaEscripturaError;
+
+export type Rol = 'lector' | 'editor';
+export interface Acces {
+  nom: string;
+  arbres: string[];
+  rol: Rol;
+}
+
+/**
+ * CODIS de l'Apps Script → accés normalitzat. Format nou: {"<codi>": {"nom", "arbres": [...], "rol"}};
+ * el de la 2.1 ({"arbre": "...", "rol"}) continua valent. Retorna null si l'entrada no serveix.
+ */
+export function normalitzaAcces(v: unknown): Acces | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const arbres = Array.isArray(o.arbres) ? o.arbres.map(String).filter(Boolean) : typeof o.arbre === 'string' && o.arbre ? [o.arbre] : [];
+  if (!arbres.length) return null;
+  return { nom: typeof o.nom === 'string' ? o.nom.trim() : '', arbres, rol: o.rol === 'editor' ? 'editor' : 'lector' };
+}

@@ -4,20 +4,34 @@ import { readFull, type Fulls } from '../import/sheet';
 import type { Decisions } from '../layout/columnBlocks';
 import type { TreeFile } from '../model/types';
 import { VERSIO_MOTOR } from '../viz/dades';
+import { respon } from '../edit/motor';
+import type { Acces, Peticio, RespostaEscriptura } from '../edit/protocol';
+import { MagatzemMemoria } from '../edit/taula';
 
 export interface RespostaOk {
   ok: true;
-  versio: 1;
+  /** 1: Apps Script de la 2.1 (només lectura). 2: 3.1 (arbres, revisió, entorn). */
+  versio: 1 | 2;
   arbre: string;
   rol: 'lector' | 'editor';
   nom: string;
   titol: string;
   generat: string;
   fulls: Fulls;
+  /** Arbres als quals dona accés el codi (versió 2). */
+  arbres?: string[];
+  /** Nom de la persona del codi (el que surt a Canvis). */
+  usuari?: string;
+  /** Revisió del full en el moment de la lectura: s'envia amb cada escriptura. */
+  revisio?: number;
+  /** «proves» a la implementació de proves. */
+  entorn?: string;
+  /** Versió del Codi.gs desplegat. */
+  codiVersio?: string;
 }
 export interface RespostaError {
   ok: false;
-  error: 'codi' | 'massa-intents' | 'config' | 'intern';
+  error: 'codi' | 'massa-intents' | 'config' | 'intern' | 'permis';
   missatge: string;
 }
 export type Resposta = RespostaOk | RespostaError;
@@ -54,4 +68,22 @@ export function arbreDeResposta(r: RespostaOk): { t: TreeFile; decisions?: Decis
   // Avisos esperats del filtratge per arbre: les persones compartides apunten a altres arbres.
   const avisos = full.avisos.filter((x) => !x.startsWith('Compartides:'));
   return { t, decisions: decisionsDeConfig(full.config, r.arbre), avisos };
+}
+
+/**
+ * Envia una petició d'escriptura a l'Apps Script. El cos va com a text/plain perquè el navegador no faci
+ * la consulta prèvia de CORS (preflight), que les web apps d'Apps Script no contesten.
+ */
+export async function envia(api: string, pet: Peticio): Promise<RespostaEscriptura> {
+  const r = await fetch(api, { method: 'POST', body: JSON.stringify(pet), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()) as RespostaEscriptura;
+}
+
+/**
+ * Aplica la petició a la còpia local de les pestanyes (canvi optimista), amb el mateix motor que l'Apps Script.
+ * Les pestanyes es modifiquen in situ. Sense Canvis complets al navegador, no es detecten conflictes: ho fa el servidor.
+ */
+export function aplicaLocal(fulls: Fulls, pet: Peticio, acces: Acces, ara?: Date): RespostaEscriptura {
+  return respon(new MagatzemMemoria(fulls), pet, acces, ara);
 }

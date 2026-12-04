@@ -1,150 +1,1200 @@
 /**
- * Arbre genealògic — web app de només lectura (fase 2, sessió 2.1).
- *
- * GET  <url de la web app>?codi=XXXX
- *   → { ok: true, versio: 1, arbre, rol, nom, generat, fulls: { Persones: [[capçalera], …], … } }
- *   → { ok: false, error: 'codi' | 'massa-intents' | 'config' | 'intern', missatge }
- *
- * Retorna les pestanyes del full filtrades per l'arbre del codi (només les files d'aquest arbre).
- * El visor (GitHub Pages) les llegeix amb el mateix codi que el laboratori (src/import/sheet.ts),
- * calcula la disposició i pinta el mapa. Aquest script no escriu res al full.
- *
- * Configuració (Configuració del projecte → Propietats de l'script):
- *   CODIS     JSON: { "<codi>": { "arbre": "<id de l'arbre>", "rol": "lector" }, … }
- *   FULL_ID   (opcional) id del full; si no hi és, el full al qual està lligat l'script.
- *
- * Els codis no són al repositori: només a les propietats de l'script.
- * Abast: spreadsheets (openById no funciona amb spreadsheets.readonly), però el codi no escriu mai al full.
+ * Arbre genealògic — Apps Script (sessió 3.1: lectura i escriptura segura).
+ * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
+ * Versió del codi: 990df730. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
-
-var VERSIO_API = 1;
-var PESTANYES = ['Persones', 'Unions', 'Fills', 'Llocs', 'Fonts', 'Posicions', 'Canvis', 'Config', 'Compartides'];
-/** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
-var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Config: true, Compartides: true };
-/** Intents fallits permesos per finestra de 10 minuts (per a tothom): frena qui provi codis a l'atzar. */
-var MAX_FALLITS = 30;
-
-function doGet(e) {
-  var params = (e && e.parameter) || {};
-  try {
-    return json_(respon_(params));
-  } catch (err) {
-    console.error(err && err.stack ? err.stack : err);
-    return json_({ ok: false, error: 'intern', missatge: "Error intern de l'Apps Script. Torna-ho a provar d'aquí a una estona." });
-  }
-}
-
-function respon_(params) {
-  var cache = CacheService.getScriptCache();
-  var fallits = Number(cache.get('fallits') || 0);
-  if (fallits >= MAX_FALLITS) {
-    return { ok: false, error: 'massa-intents', missatge: "Massa intents fallits. Espera deu minuts i torna-ho a provar." };
-  }
-
-  var codis = llegeixCodis_();
-  if (!codis) return { ok: false, error: 'config', missatge: "Falta la propietat CODIS a l'Apps Script." };
-
-  var codi = String(params.codi || '').trim();
-  var acces = codi && Object.prototype.hasOwnProperty.call(codis, codi) ? codis[codi] : null;
-  if (!acces || !acces.arbre) {
-    cache.put('fallits', String(fallits + 1), 600);
-    Utilities.sleep(700);
-    return { ok: false, error: 'codi', missatge: 'El codi no és correcte.' };
-  }
-
-  var full = obreFull_();
-  var fulls = {};
-  for (var i = 0; i < PESTANYES.length; i++) {
-    var nom = PESTANYES[i];
-    var sh = full.getSheetByName(nom);
-    if (!sh) return { ok: false, error: 'config', missatge: 'Al full li falta la pestanya «' + nom + '».' };
-    fulls[nom] = filtra_(nom, valors_(sh, !AMB_FILES[nom]), acces.arbre);
-  }
-
-  var config = {};
-  var cfg = fulls.Config;
-  for (var r = 1; r < cfg.length; r++) config[String(cfg[r][0])] = cfg[r][1];
-  if (!config['arbre.' + acces.arbre + '.arrel']) {
-    return { ok: false, error: 'config', missatge: "L'arbre «" + acces.arbre + "» no és a la pestanya Config." };
-  }
-
-  return {
-    ok: true,
-    versio: VERSIO_API,
-    arbre: acces.arbre,
-    rol: acces.rol || 'lector',
-    nom: String(config['arbre.' + acces.arbre + '.nom'] || acces.arbre),
-    titol: String(config['arbre.' + acces.arbre + '.titol'] || ''),
-    generat: new Date().toISOString(),
-    fulls: fulls,
+"use strict";
+var Arbre = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b2) => {
+    for (var prop2 in b2 || (b2 = {}))
+      if (__hasOwnProp.call(b2, prop2))
+        __defNormalProp(a, prop2, b2[prop2]);
+    if (__getOwnPropSymbols)
+      for (var prop2 of __getOwnPropSymbols(b2)) {
+        if (__propIsEnum.call(b2, prop2))
+          __defNormalProp(a, prop2, b2[prop2]);
+      }
+    return a;
   };
-}
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-function llegeixCodis_() {
-  var raw = PropertiesService.getScriptProperties().getProperty('CODIS');
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch (err) {
-    throw new Error('La propietat CODIS no és un JSON vàlid');
+  // src/gas/main.ts
+  var main_exports = {};
+  __export(main_exports, {
+    VERSIO_API: () => VERSIO_API,
+    copiaDiaria: () => copiaDiaria,
+    copiaManual: () => copiaManual,
+    doGet: () => doGet,
+    doPost: () => doPost,
+    escriu: () => escriu,
+    instalaCopiaDiaria: () => instalaCopiaDiaria,
+    llegeix: () => llegeix,
+    magatzemFull: () => magatzemFull,
+    preparaFull: () => preparaFull,
+    provaEscriptura: () => provaEscriptura,
+    provaLector: () => provaLector
+  });
+
+  // src/import/common.ts
+  var MONTHS = {
+    JAN: 1,
+    FEB: 2,
+    MAR: 3,
+    APR: 4,
+    MAY: 5,
+    JUN: 6,
+    JUL: 7,
+    AUG: 8,
+    SEP: 9,
+    OCT: 10,
+    NOV: 11,
+    DEC: 12
+  };
+  var QUALIFICADORS = /* @__PURE__ */ new Set(["ABT", "BEF", "AFT", "BET", "AND", "EST", "CAL", "FROM", "TO", "INT"]);
+  function canonDate(text) {
+    return text.trim().replace(new RegExp("^\\((.*)\\)$", "s"), "$1").replace(/\s+/g, " ").replace(/\b[A-Za-z]{2,4}\b/g, (w) => {
+      const u = w.toUpperCase();
+      if (MONTHS[u]) return u[0] + u.slice(1).toLowerCase();
+      return QUALIFICADORS.has(u) ? u : w;
+    });
   }
-}
+  function parseDate(text) {
+    var _a;
+    const date = text ? canonDate(text) : void 0;
+    if (!date) return {};
+    const m = date.match(/(?:(\d{1,2})\s+)?(?:([A-Za-z]{3})[a-z]*\.?\s+)?(\d{3,4})\b/);
+    if (!m) return { date };
+    const year = Number(m[3]);
+    const month = m[2] ? (_a = MONTHS[m[2].toUpperCase()]) != null ? _a : 0 : 0;
+    const day = m[1] && month ? Number(m[1]) : 0;
+    return { date, year, sortKey: year * 1e4 + month * 100 + day };
+  }
 
-function obreFull_() {
-  var id = PropertiesService.getScriptProperties().getProperty('FULL_ID');
-  var full = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
-  if (!full) throw new Error("No hi ha full: posa FULL_ID a les propietats de l'script");
-  return full;
-}
+  // src/sheet/schema.ts
+  var TABS = ["Persones", "Unions", "Fills", "Llocs", "Fonts", "Posicions", "Canvis", "Config", "Compartides"];
+  var t = (nom, ample = 110) => ({ nom, kind: "text", ample });
+  var n = (nom, ample = 80) => ({ nom, kind: "num", ample });
+  var b = (nom, ample = 70) => ({ nom, kind: "bool", ample });
+  var eliminada = { nom: "eliminada", kind: "bool", ample: 80, opcional: true };
+  var data = (p) => [
+    t(p === "data" ? "data" : `${p}_data`, 120),
+    n(`${p}_any`, 70),
+    n(`${p}_ordre`, 90),
+    t(`${p}_precisio`, 90),
+    t(`${p}_qual`, 70)
+  ];
+  var COLUMNS = {
+    Persones: [
+      t("arbre"),
+      t("id", 80),
+      t("noms", 150),
+      t("cognom1", 130),
+      t("cognom2", 130),
+      t("sexe", 50),
+      ...data("naix"),
+      t("naix_lloc", 240),
+      ...data("mort"),
+      t("mort_lloc", 240),
+      b("difunt"),
+      t("notes", 320),
+      t("fonts", 120),
+      t("revisar", 160),
+      eliminada
+    ],
+    Unions: [
+      t("arbre"),
+      t("id", 80),
+      t("parella1", 80),
+      t("parella2", 80),
+      t("tipus", 90),
+      t("subtipus", 90),
+      ...data("data"),
+      t("lloc", 240),
+      t("notes", 280),
+      t("fonts", 120),
+      eliminada
+    ],
+    Fills: [t("arbre"), t("unio", 80), n("ordre", 60), t("fill", 80), t("relacio", 90), eliminada],
+    Llocs: [t("arbre"), t("nom", 260), t("nom_local", 200), t("comarca_o_provincia", 180), t("pais", 100), n("lat"), n("lon"), t("notes", 260)],
+    Fonts: [t("arbre"), t("id", 80), t("tipus", 100), t("titol", 260), t("cita_o_url", 300), t("notes", 260)],
+    Posicions: [t("arbre"), t("disposicio", 90), t("element", 80), t("id", 80), n("x"), n("y"), b("fixada"), eliminada],
+    Canvis: [
+      t("id", 70),
+      t("data_hora", 130),
+      t("usuari", 90),
+      t("arbre"),
+      t("entitat", 80),
+      t("id_entitat", 90),
+      t("camp", 140),
+      t("valor_antic", 200),
+      t("valor_nou", 200),
+      t("motiu", 300),
+      t("font", 220),
+      t("categoria", 130),
+      t("estat", 90),
+      t("context", 260)
+    ],
+    Config: [t("clau", 260), t("valor", 300), t("descripcio", 380)],
+    Compartides: [t("id_global", 200), t("arbre"), t("id_persona", 90), b("canonica", 80), t("notes", 260)]
+  };
 
-/** Valors de la pestanya (o només la capçalera). Les dates es tornen text, perquè la lectura espera text. */
-function valors_(sh, nomesCapcalera) {
-  var files = nomesCapcalera ? 1 : sh.getLastRow();
-  var cols = sh.getLastColumn();
-  if (files < 1 || cols < 1) return [[]];
-  var v = sh.getRange(1, 1, files, cols).getValues();
-  for (var r = 0; r < v.length; r++)
-    for (var c = 0; c < v[r].length; c++)
-      if (v[r][c] instanceof Date) v[r][c] = Utilities.formatDate(v[r][c], 'UTC', 'yyyy-MM-dd');
-  return v;
-}
+  // src/import/sheet.ts
+  var str = (c) => c == null ? "" : typeof c === "boolean" ? c ? "TRUE" : "FALSE" : String(c);
 
-/** Només les files de l'arbre (columna «arbre»); Config no en té i va sencera, menys les claus d'altres arbres. */
-function filtra_(nom, v, arbre) {
-  if (v.length <= 1) return v;
-  var cap = v[0];
-  var out = [cap];
-  if (nom === 'Config') {
-    for (var r = 1; r < v.length; r++) {
-      var clau = String(v[r][0]);
-      var m = clau.match(/^(arbre|motor)\.([^.]+)\./);
-      if (!m || m[2] === arbre) out.push(v[r]);
+  // src/sheet/dates.ts
+  function dateCells(date) {
+    var _a;
+    if (!date) return [null, null, null, null, null];
+    const p = parseDate(date);
+    const sk = p.sortKey;
+    const precisio = p.year === void 0 || sk === void 0 ? "sense_any" : sk % 100 ? "dia" : Math.floor(sk / 100) % 100 ? "mes" : "any";
+    const q = date.trim().match(/^\(?\s*(ABT|BEF|AFT|BET|EST|CAL)\b/i);
+    return [date, (_a = p.year) != null ? _a : null, sk != null ? sk : null, precisio, q ? q[1].toUpperCase() : "exacta"];
+  }
+
+  // src/edit/protocol.ts
+  var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar"];
+  var CAMPS_UNIO = ["tipus", "subtipus", "data", "lloc", "notes", "fonts"];
+  function normalitzaAcces(v) {
+    if (!v || typeof v !== "object") return null;
+    const o = v;
+    const arbres = Array.isArray(o.arbres) ? o.arbres.map(String).filter(Boolean) : typeof o.arbre === "string" && o.arbre ? [o.arbre] : [];
+    if (!arbres.length) return null;
+    return { nom: typeof o.nom === "string" ? o.nom.trim() : "", arbres, rol: o.rol === "editor" ? "editor" : "lector" };
+  }
+
+  // src/edit/taula.ts
+  var ErrorEdicio = class extends Error {
+    constructor(codi, missatge, extra = {}) {
+      super(missatge);
+      __publicField(this, "codi", codi);
+      __publicField(this, "extra", extra);
+    }
+  };
+  var kindDe = (tab, nom) => {
+    var _a, _b;
+    return (_b = (_a = COLUMNS[tab].find((c) => c.nom === nom)) == null ? void 0 : _a.kind) != null ? _b : "text";
+  };
+  var Taula = class {
+    constructor(tab, valors2) {
+      __publicField(this, "tab", tab);
+      __publicField(this, "cap");
+      __publicField(this, "files");
+      __publicField(this, "idx", /* @__PURE__ */ new Map());
+      __publicField(this, "originals");
+      __publicField(this, "tocades", /* @__PURE__ */ new Map());
+      var _a;
+      this.cap = ((_a = valors2[0]) != null ? _a : []).map((c) => str(c).trim());
+      this.cap.forEach((c, i) => c && !this.idx.has(c) && this.idx.set(c, i));
+      this.files = valors2.slice(1).map((r) => {
+        const f = [...r];
+        while (f.length < this.cap.length) f.push(null);
+        return f;
+      });
+      this.originals = this.files.length;
+    }
+    te(nom) {
+      return this.idx.has(nom);
+    }
+    col(nom) {
+      const i = this.idx.get(nom);
+      if (i === void 0) throw new ErrorEdicio("config", `${this.tab}: falta la columna «${nom}». Executa preparaFull a l'Apps Script.`);
+      return i;
+    }
+    /** Valor en text (com el llegeix el visor). */
+    txt(i, nom) {
+      return this.te(nom) ? str(this.files[i][this.col(nom)]).trim() : "";
+    }
+    bool(i, nom) {
+      return /^(true|1|sí|si|yes)$/i.test(this.txt(i, nom));
+    }
+    posa(i, nom, valor) {
+      var _a;
+      const c = this.col(nom);
+      this.files[i][c] = valor;
+      if (i < this.originals) {
+        const s = (_a = this.tocades.get(i)) != null ? _a : /* @__PURE__ */ new Set();
+        s.add(c);
+        this.tocades.set(i, s);
+      }
+    }
+    afegeix(valors2) {
+      const f = this.cap.map(() => null);
+      for (const [k, v] of Object.entries(valors2)) f[this.col(k)] = v;
+      this.files.push(f);
+      return this.files.length - 1;
+    }
+    troba(pred) {
+      for (let i = 0; i < this.files.length; i++) if (pred(i)) return i;
+      return -1;
+    }
+    get canviada() {
+      return this.tocades.size > 0 || this.files.length > this.originals;
+    }
+    /** Escriu al magatzem les cel·les canviades i les files noves. */
+    bolca(m) {
+      const kinds = this.cap.map((c) => kindDe(this.tab, c));
+      for (const [i, cols] of [...this.tocades.entries()].sort((a, b2) => a[0] - b2[0]))
+        for (const c of [...cols].sort((a, b2) => a - b2)) m.escriu(this.tab, i + 2, c + 1, this.files[i][c], kinds[c]);
+      for (let i = this.originals; i < this.files.length; i++) m.afegeix(this.tab, this.files[i], kinds);
+    }
+  };
+
+  // src/edit/motor.ts
+  var CLAU_REVISIO = "revisio";
+  var CAMP_FILA = "(fila)";
+  var MAX_OPS = 50;
+  var MAX_TEXT = 5e3;
+  var MAX_DECISIONS = 45e3;
+  var TIPUS_UNIO = ["matrimoni", "parella", "desconegut"];
+  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "desfes"];
+  var err = (codi, m, extra) => new ErrorEdicio(codi, m, extra);
+  var vbool = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
+  var Estat = class {
+    constructor(m) {
+      __publicField(this, "m", m);
+      __publicField(this, "t", {});
+    }
+    taula(tab) {
+      var _a, _b;
+      return (_b = (_a = this.t)[tab]) != null ? _b : _a[tab] = new Taula(tab, this.m.llegeix(tab));
+    }
+    bolca() {
+      for (const tab of ["Persones", "Unions", "Fills", "Posicions", "Canvis", "Config"]) {
+        const t2 = this.t[tab];
+        if (t2 == null ? void 0 : t2.canviada) t2.bolca(this.m);
+      }
+    }
+  };
+  function llegeixCanvis(T) {
+    var _a;
+    const out = [];
+    for (let i = 0; i < T.files.length; i++) {
+      let ctx = {};
+      try {
+        ctx = JSON.parse(T.txt(i, "context") || "{}");
+      } catch (e) {
+        continue;
+      }
+      if (!ctx || typeof ctx.rev !== "number" || !ctx.op) continue;
+      out.push({
+        i,
+        c: {
+          id: T.txt(i, "id"),
+          op: ctx.op,
+          rev: ctx.rev,
+          tipus: (_a = ctx.tipus) != null ? _a : "",
+          data_hora: T.txt(i, "data_hora"),
+          usuari: T.txt(i, "usuari"),
+          arbre: T.txt(i, "arbre"),
+          entitat: T.txt(i, "entitat"),
+          id_entitat: T.txt(i, "id_entitat"),
+          camp: T.txt(i, "camp"),
+          valor_antic: T.txt(i, "valor_antic"),
+          valor_nou: T.txt(i, "valor_nou"),
+          estat: T.txt(i, "estat")
+        }
+      });
     }
     return out;
   }
-  var ia = cap.indexOf('arbre');
-  if (ia < 0) return [cap];
-  for (var i = 1; i < v.length; i++) if (String(v[i][ia]) === arbre) out.push(v[i]);
-  return out;
-}
+  var clau = (c) => `${c.arbre}|${c.entitat}|${c.id_entitat}`;
+  function executa(m, pet, acces, ara = /* @__PURE__ */ new Date()) {
+    comprovaPeticio(pet);
+    if (acces.rol !== "editor") throw err("permis", "Aquest codi només pot consultar l'arbre, no modificar-lo.");
+    if (!acces.arbres.includes(pet.arbre)) throw err("permis", `Aquest codi no dona accés a l'arbre «${pet.arbre}».`);
+    if (!acces.nom) throw err("config", "Aquest codi d'editor no té «nom» a CODIS: cal per al registre de canvis.");
+    const E = new Estat(m);
+    const C = E.taula("Config");
+    const fr = C.troba((i) => C.txt(i, "clau") === CLAU_REVISIO);
+    if (fr < 0) throw err("config", "Falta la clau «revisio» a Config. Executa preparaFull a l'Apps Script.");
+    const rev = Number(C.txt(fr, "valor") || 0);
+    if (!Number.isInteger(rev)) throw err("config", "La clau «revisio» de Config no és un número.");
+    if (pet.revisio !== void 0 && pet.revisio > rev) throw err("peticio", `La revisió ${pet.revisio} encara no existeix (el full és a la ${rev}).`);
+    for (const tab of ["Persones", "Unions", "Fills"]) E.taula(tab).col("eliminada");
+    const ctx = new Ctx(E, pet, acces, ara, rev + 1);
+    const desfer = pet.ops[0].tipus === "desfes";
+    if (desfer) ctx.desfes(pet.ops[0].op);
+    else for (const op of pet.ops) ctx.aplica(op);
+    const canvis = ctx.canvis;
+    if (!canvis.length) return { ok: true, op: "", revisio: rev, ids: ctx.ids, canvis: [], avisos: ctx.avisos, altres: [] };
+    let altres = [];
+    if (!desfer && pet.revisio < rev) {
+      const nostres = new Set(canvis.map(clau));
+      const posteriors = llegeixCanvis(E.taula("Canvis")).map((f) => f.c).filter((c) => c.rev > pet.revisio && c.usuari !== acces.nom);
+      const xoquen = posteriors.filter((c) => nostres.has(clau(c)));
+      if (xoquen.length)
+        throw err("conflicte", `Mentrestant algú ha canviat el mateix: ${resumCanvis(xoquen)}. Recarrega l'arbre i torna-ho a provar.`, { canvis: xoquen, revisio: rev });
+      altres = posteriors;
+    }
+    const K = E.taula("Canvis");
+    canvis.forEach((c, n2) => {
+      var _a;
+      c.id = `${ctx.opId}.${n2 + 1}`;
+      K.afegeix({
+        id: c.id,
+        data_hora: c.data_hora,
+        usuari: c.usuari,
+        arbre: c.arbre,
+        entitat: c.entitat,
+        id_entitat: c.id_entitat,
+        camp: c.camp,
+        valor_antic: c.valor_antic || null,
+        valor_nou: c.valor_nou || null,
+        motiu: ((_a = pet.motiu) == null ? void 0 : _a.trim()) || null,
+        font: "visor",
+        categoria: desfer ? "desfer" : "edicio",
+        estat: "aplicada",
+        context: JSON.stringify(__spreadValues({ op: ctx.opId, rev: ctx.rev, tipus: c.tipus }, ctx.desfa ? { desfa: ctx.desfa } : {}))
+      });
+    });
+    C.posa(fr, "valor", String(ctx.rev));
+    ctx.avisos.push(...avisosCoherencia(E, pet.arbre, ctx.afectats, ara));
+    E.bolca();
+    return { ok: true, op: ctx.opId, revisio: ctx.rev, ids: ctx.ids, canvis, avisos: [...new Set(ctx.avisos)], altres };
+  }
+  function respon(m, pet, acces, ara) {
+    try {
+      return executa(m, pet, acces, ara);
+    } catch (e) {
+      if (e instanceof ErrorEdicio) return __spreadValues({ ok: false, error: e.codi, missatge: e.message }, e.extra);
+      throw e;
+    }
+  }
+  function resumCanvis(cs) {
+    const vistos = [...new Set(cs.map((c) => `${c.usuari} (${c.op}, ${c.entitat} ${c.id_entitat}${c.camp === CAMP_FILA ? "" : ` · ${c.camp}`})`))];
+    return vistos.slice(0, 5).join("; ") + (vistos.length > 5 ? ` i ${vistos.length - 5} més` : "");
+  }
+  function comprovaPeticio(pet) {
+    if (!pet || typeof pet !== "object") throw err("peticio", "Petició buida.");
+    if (typeof pet.arbre !== "string" || !pet.arbre) throw err("peticio", "Falta l'arbre.");
+    if (!Array.isArray(pet.ops) || !pet.ops.length) throw err("peticio", "No hi ha cap operació.");
+    if (pet.ops.length > MAX_OPS) throw err("peticio", `Massa operacions en una petició (màxim ${MAX_OPS}).`);
+    for (const op of pet.ops) if (!op || !OPS.includes(op.tipus)) throw err("peticio", `Operació desconeguda: «${op == null ? void 0 : op.tipus}».`);
+    const desfer = pet.ops.some((o) => o.tipus === "desfes");
+    if (desfer && pet.ops.length > 1) throw err("peticio", "Desfer ha d'anar sol a la petició.");
+    if (!desfer && (typeof pet.revisio !== "number" || !Number.isInteger(pet.revisio) || pet.revisio < 0))
+      throw err("peticio", "Falta la revisió del full amb què treballes (revisio).");
+    if (pet.motiu !== void 0 && (typeof pet.motiu !== "string" || pet.motiu.length > MAX_TEXT)) throw err("peticio", "El motiu ha de ser un text curt.");
+  }
+  var kindCol = (tab, camp) => {
+    var _a, _b;
+    return (_b = (_a = COLUMNS[tab].find((c) => c.nom === camp)) == null ? void 0 : _a.kind) != null ? _b : "text";
+  };
+  function tipat(tab, camp, s) {
+    const k = kindCol(tab, camp);
+    if (s === "") return null;
+    if (k === "num") return Number(s);
+    if (k === "bool") return vbool(s);
+    return s;
+  }
+  var ID_VALID = /^[A-Za-z0-9_-]{1,40}$/;
+  var Ctx = class {
+    constructor(E, pet, acces, ara, rev) {
+      __publicField(this, "E", E);
+      __publicField(this, "pet", pet);
+      __publicField(this, "acces", acces);
+      __publicField(this, "ara", ara);
+      __publicField(this, "rev", rev);
+      __publicField(this, "canvis", []);
+      __publicField(this, "avisos", []);
+      __publicField(this, "ids", {});
+      __publicField(this, "afectats", /* @__PURE__ */ new Set());
+      __publicField(this, "desfa");
+      __publicField(this, "opId");
+      __publicField(this, "refs", {});
+      __publicField(this, "P");
+      __publicField(this, "U");
+      __publicField(this, "F");
+      __publicField(this, "tipusOp", "");
+      this.opId = `o${rev}`;
+      this.P = E.taula("Persones");
+      this.U = E.taula("Unions");
+      this.F = E.taula("Fills");
+    }
+    get arbre() {
+      return this.pet.arbre;
+    }
+    log(entitat, id, camp, antic, nou) {
+      this.canvis.push({
+        id: "",
+        op: this.opId,
+        rev: this.rev,
+        data_hora: this.ara.toISOString(),
+        usuari: this.acces.nom,
+        arbre: this.arbre,
+        entitat,
+        id_entitat: id,
+        camp,
+        valor_antic: antic,
+        valor_nou: nou,
+        estat: "aplicada",
+        tipus: this.tipusOp
+      });
+    }
+    // ── Cerca ───────────────────────────────────────────────────────────────
+    resol(id, que) {
+      if (typeof id !== "string" || !id) throw err("peticio", `Falta ${que}.`);
+      if (id.startsWith("$")) {
+        const r = this.refs[id.slice(1)];
+        if (!r) throw err("peticio", `«${id}» no fa referència a res creat abans en aquesta petició.`);
+        return r;
+      }
+      return id;
+    }
+    fila(T, id) {
+      return T.troba((i) => T.txt(i, "arbre") === this.arbre && T.txt(i, "id") === id);
+    }
+    viva(T, id, que) {
+      const i = this.fila(T, id);
+      const nom = que === "persona" ? "persona" : "unió";
+      if (i < 0) throw err("validacio", `No hi ha cap ${nom} «${id}» a l'arbre.`);
+      if (T.bool(i, "eliminada")) throw err("validacio", `La ${nom} «${id}» està eliminada.`);
+      return i;
+    }
+    nom(id) {
+      const i = this.fila(this.P, id);
+      if (i < 0) return id;
+      const n2 = [this.P.txt(i, "noms"), this.P.txt(i, "cognom1")].filter(Boolean).join(" ");
+      return n2 ? `${n2} (${id})` : id;
+    }
+    parella(u) {
+      return [this.U.txt(u, "parella1"), this.U.txt(u, "parella2")].filter(Boolean);
+    }
+    filaFill(unio, fill) {
+      const F = this.F;
+      return F.troba((i) => F.txt(i, "arbre") === this.arbre && F.txt(i, "unio") === unio && F.txt(i, "fill") === fill);
+    }
+    fillsDe(unio) {
+      const F = this.F;
+      const out = [];
+      for (let i = 0; i < F.files.length; i++) if (F.txt(i, "arbre") === this.arbre && F.txt(i, "unio") === unio && !F.bool(i, "eliminada")) out.push(F.txt(i, "fill"));
+      return out;
+    }
+    /** Descendents (actius) d'una persona. */
+    descendents(p) {
+      const U = this.U;
+      const vist = /* @__PURE__ */ new Set();
+      const cua = [p];
+      while (cua.length) {
+        const x = cua.pop();
+        for (let u = 0; u < U.files.length; u++) {
+          if (U.txt(u, "arbre") !== this.arbre || U.bool(u, "eliminada") || !this.parella(u).includes(x)) continue;
+          for (const f of this.fillsDe(U.txt(u, "id"))) if (!vist.has(f)) vist.add(f), cua.push(f);
+        }
+      }
+      return vist;
+    }
+    // ── Escriptura amb registre ─────────────────────────────────────────────
+    /** Posa un camp (amb les columnes derivades de les dates) i el registra si canvia. */
+    posa(T, i, entitat, id, camp, valor) {
+      const antic = str(T.files[i][T.col(camp)]);
+      if (antic === str(valor)) return;
+      T.posa(i, camp, valor);
+      const pref = camp === "data" ? "data" : camp.endsWith("_data") ? camp.slice(0, -5) : null;
+      if (pref && (T.tab === "Persones" || T.tab === "Unions")) {
+        const [, any, ordre, precisio, qual] = dateCells(valor ? String(valor) : void 0);
+        for (const [c, v] of [[`${pref}_any`, any], [`${pref}_ordre`, ordre], [`${pref}_precisio`, precisio], [`${pref}_qual`, qual]])
+          if (T.te(c)) T.posa(i, c, v);
+      }
+      this.log(entitat, id, camp, antic, str(valor));
+    }
+    text(v, camp) {
+      if (v === null || v === void 0) return null;
+      if (typeof v !== "string") throw err("validacio", `«${camp}» ha de ser text.`);
+      const s = v.trim().replace(/\r\n?/g, "\n");
+      if (s.length > MAX_TEXT) throw err("validacio", `«${camp}» és massa llarg (màxim ${MAX_TEXT} caràcters).`);
+      if (s.startsWith("=")) throw err("validacio", `«${camp}» no pot començar amb «=» (el full ho prendria per una fórmula).`);
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)) throw err("validacio", `«${camp}» té caràcters de control.`);
+      return s || null;
+    }
+    campsPersona(camps) {
+      if (camps === void 0) return {};
+      if (!camps || typeof camps !== "object") throw err("peticio", "Falten els camps.");
+      const out = {};
+      for (const [k, v] of Object.entries(camps)) {
+        if (!CAMPS_PERSONA.includes(k)) throw err("peticio", `Persones no té el camp editable «${k}».`);
+        if (k === "difunt") {
+          if (typeof v !== "boolean") throw err("validacio", "«difunt» ha de ser cert o fals.");
+          out[k] = v;
+        } else if (k === "sexe") {
+          const s = String(v != null ? v : "").trim().toUpperCase() || "U";
+          if (!["M", "F", "U"].includes(s)) throw err("validacio", "El sexe ha de ser M, F o U (desconegut).");
+          out[k] = s;
+        } else out[k] = this.text(v, k);
+        if (k.endsWith("_data") && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
+        if (k.endsWith("_lloc") && out[k]) this.comprovaLloc(String(out[k]));
+      }
+      return out;
+    }
+    campsUnio(camps) {
+      var _a;
+      if (camps === void 0) return {};
+      if (!camps || typeof camps !== "object") throw err("peticio", "Falten els camps.");
+      const out = {};
+      for (const [k, v] of Object.entries(camps)) {
+        if (!CAMPS_UNIO.includes(k)) throw err("peticio", `Unions no té el camp editable «${k}».`);
+        out[k] = this.text(v, k);
+        if (k === "tipus" && !TIPUS_UNIO.includes(String((_a = out[k]) != null ? _a : ""))) throw err("validacio", `El tipus d'unió ha de ser ${TIPUS_UNIO.join(", ")}.`);
+        if (k === "data" && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
+        if (k === "lloc" && out[k]) this.comprovaLloc(String(out[k]));
+      }
+      return out;
+    }
+    comprovaLloc(nom) {
+      const L = this.E.taula("Llocs");
+      if (L.troba((i) => L.txt(i, "arbre") === this.arbre && L.txt(i, "nom") === nom) < 0) this.avisos.push(`El lloc «${nom}» no és a la pestanya Llocs.`);
+    }
+    nouId(T, prefix) {
+      let max = 0;
+      for (let i = 0; i < T.files.length; i++) {
+        if (T.txt(i, "arbre") !== this.arbre) continue;
+        const m = T.txt(i, "id").match(new RegExp(`^${prefix}(\\d+)$`));
+        if (m) max = Math.max(max, Number(m[1]));
+      }
+      return `${prefix}${max + 1}`;
+    }
+    idNou(T, op, prefix, que) {
+      if (op.nou !== void 0 && (typeof op.nou !== "string" || !/^[A-Za-z0-9_]{1,20}$/.test(op.nou))) throw err("peticio", "«nou» ha de ser un nom curt (lletres, xifres, _).");
+      if (op.nou && this.refs[op.nou]) throw err("peticio", `«${op.nou}» ja s'ha fet servir en aquesta petició.`);
+      let id;
+      if (op.id !== void 0) {
+        if (typeof op.id !== "string" || !ID_VALID.test(op.id)) throw err("validacio", "L'id només pot tenir lletres, xifres, «_» i «-» (màxim 40).");
+        if (this.fila(T, op.id) >= 0) throw err("validacio", `Ja hi ha ${que} amb l'id «${op.id}» (encara que estigui eliminada, els ids no es reaprofiten).`);
+        id = op.id;
+      } else id = this.nouId(T, prefix);
+      if (op.nou) this.refs[op.nou] = id;
+      this.ids[op.nou || id] = id;
+      return id;
+    }
+    // ── Operacions ──────────────────────────────────────────────────────────
+    aplica(op) {
+      var _a, _b, _c, _d, _e, _f, _g;
+      this.tipusOp = op.tipus;
+      const { P, U, F } = this;
+      switch (op.tipus) {
+        case "editaPersona": {
+          const id = this.resol(op.id, "l'id de la persona");
+          const i = this.viva(P, id, "persona");
+          for (const [k, v] of Object.entries(this.campsPersona(op.camps))) this.posa(P, i, "persona", id, k, v);
+          this.afectats.add(id);
+          return;
+        }
+        case "editaUnio": {
+          const id = this.resol(op.id, "l'id de la unió");
+          const i = this.viva(U, id, "unio");
+          for (const [k, v] of Object.entries(this.campsUnio(op.camps))) this.posa(U, i, "unio", id, k, v);
+          this.parella(i).forEach((p) => this.afectats.add(p));
+          return;
+        }
+        case "creaPersona": {
+          const camps = this.campsPersona((_a = op.camps) != null ? _a : {});
+          const id = this.idNou(P, op, "P", "una persona");
+          const fila = __spreadValues({ arbre: this.arbre, id, sexe: "U", difunt: false, eliminada: false }, camps);
+          for (const d of ["naix", "mort"]) {
+            const v = fila[`${d}_data`];
+            if (v) {
+              const [, any, ordre, precisio, qual] = dateCells(String(v));
+              Object.assign(fila, { [`${d}_any`]: any, [`${d}_ordre`]: ordre, [`${d}_precisio`]: precisio, [`${d}_qual`]: qual });
+            }
+          }
+          P.afegeix(fila);
+          this.log("persona", id, CAMP_FILA, "", JSON.stringify(Object.fromEntries(Object.entries(__spreadValues({ sexe: fila.sexe }, camps)).filter(([, v]) => v !== null && v !== "" && v !== false))));
+          this.afectats.add(id);
+          return;
+        }
+        case "creaUnio": {
+          const camps = this.campsUnio(op.camps);
+          const parella = ((_b = op.parella) != null ? _b : []).map((p, k) => this.resol(p, `la parella ${k + 1}`));
+          if (!Array.isArray((_c = op.parella) != null ? _c : []) || parella.length > 2) throw err("validacio", "Una unió té com a molt dues persones.");
+          if (parella.length === 2 && parella[0] === parella[1]) throw err("validacio", "Una persona no pot formar parella amb ella mateixa.");
+          parella.forEach((p) => this.viva(P, p, "persona"));
+          if (parella.length === 2) {
+            const ja = U.troba((u) => U.txt(u, "arbre") === this.arbre && !U.bool(u, "eliminada") && parella.every((p) => this.parella(u).includes(p)));
+            if (ja >= 0) this.avisos.push(`Ja hi ha una unió entre ${this.nom(parella[0])} i ${this.nom(parella[1])} (${U.txt(ja, "id")}).`);
+          }
+          const id = this.idNou(U, op, "U", "una unió");
+          const fila = __spreadValues({ arbre: this.arbre, id, parella1: (_d = parella[0]) != null ? _d : null, parella2: (_e = parella[1]) != null ? _e : null, tipus: "desconegut", eliminada: false }, camps);
+          if (fila.data) {
+            const [, any, ordre, precisio, qual] = dateCells(String(fila.data));
+            Object.assign(fila, { data_any: any, data_ordre: ordre, data_precisio: precisio, data_qual: qual });
+          }
+          U.afegeix(fila);
+          this.log("unio", id, CAMP_FILA, "", JSON.stringify(Object.fromEntries(Object.entries(__spreadValues({ parella1: fila.parella1, parella2: fila.parella2, tipus: fila.tipus }, camps)).filter(([, v]) => v !== null && v !== ""))));
+          parella.forEach((p) => this.afectats.add(p));
+          return;
+        }
+        case "afegeixFill": {
+          const unio = this.resol(op.unio, "la unió");
+          const fill = this.resol(op.fill, "el fill");
+          const u = this.viva(U, unio, "unio");
+          this.viva(P, fill, "persona");
+          const pares = this.parella(u);
+          if (pares.includes(fill)) throw err("validacio", `${this.nom(fill)} no pot ser fill i pare o mare de la mateixa unió.`);
+          const desc = this.descendents(fill);
+          for (const p of pares)
+            if (desc.has(p)) throw err("validacio", `${this.nom(fill)} no pot ser fill de ${this.nom(p)}: ${this.nom(p)} ja és descendent seu.`);
+          const ja = this.filaFill(unio, fill);
+          if (ja >= 0 && !F.bool(ja, "eliminada")) throw err("validacio", `${this.nom(fill)} ja és fill d'aquesta unió.`);
+          const altres = F.troba((i) => F.txt(i, "arbre") === this.arbre && F.txt(i, "fill") === fill && !F.bool(i, "eliminada") && F.txt(i, "unio") !== unio && this.unioActiva(F.txt(i, "unio")));
+          if (altres >= 0) this.avisos.push(`${this.nom(fill)} ja era fill d'una altra unió (${F.txt(altres, "unio")}).`);
+          if (op.ordre !== void 0 && (typeof op.ordre !== "number" || !Number.isFinite(op.ordre))) throw err("validacio", "L'ordre ha de ser un número.");
+          if (ja >= 0) {
+            this.posa(F, ja, "fill", `${unio}>${fill}`, "eliminada", false);
+            if (op.ordre !== void 0) this.posa(F, ja, "fill", `${unio}>${fill}`, "ordre", op.ordre);
+          } else {
+            let max = 0;
+            for (let i = 0; i < F.files.length; i++) if (F.txt(i, "arbre") === this.arbre && F.txt(i, "unio") === unio) max = Math.max(max, Number(F.txt(i, "ordre")) || 0);
+            const ordre = (_f = op.ordre) != null ? _f : max + 1;
+            F.afegeix({ arbre: this.arbre, unio, ordre, fill, relacio: "biològic", eliminada: false });
+            this.log("fill", `${unio}>${fill}`, CAMP_FILA, "", JSON.stringify({ ordre, relacio: "biològic" }));
+          }
+          [fill, ...pares].forEach((p) => this.afectats.add(p));
+          return;
+        }
+        case "treuFill": {
+          const unio = this.resol(op.unio, "la unió");
+          const fill = this.resol(op.fill, "el fill");
+          const i = this.filaFill(unio, fill);
+          if (i < 0 || F.bool(i, "eliminada")) throw err("validacio", `${this.nom(fill)} no és fill de la unió «${unio}».`);
+          this.posa(F, i, "fill", `${unio}>${fill}`, "eliminada", true);
+          return;
+        }
+        case "posaParella": {
+          const unio = this.resol(op.unio, "la unió");
+          const p = this.resol(op.persona, "la persona");
+          const u = this.viva(U, unio, "unio");
+          this.viva(P, p, "persona");
+          const ara = this.parella(u);
+          if (ara.includes(p)) throw err("validacio", `${this.nom(p)} ja és a la unió «${unio}».`);
+          if (ara.length >= 2) throw err("validacio", `La unió «${unio}» ja té dues persones.`);
+          const fills = this.fillsDe(unio);
+          if (fills.includes(p)) throw err("validacio", `${this.nom(p)} no pot ser pare o mare i fill de la mateixa unió.`);
+          for (const f of fills)
+            if (f === p || this.descendents(f).has(p)) throw err("validacio", `${this.nom(p)} no pot ser pare o mare de ${this.nom(f)}: ja n'és descendent.`);
+          const camp = U.txt(u, "parella1") ? "parella2" : "parella1";
+          this.posa(U, u, "unio", unio, camp, p);
+          [p, ...fills].forEach((x) => this.afectats.add(x));
+          return;
+        }
+        case "treuParella": {
+          const unio = this.resol(op.unio, "la unió");
+          const p = this.resol(op.persona, "la persona");
+          const u = this.viva(U, unio, "unio");
+          const camp = U.txt(u, "parella1") === p ? "parella1" : U.txt(u, "parella2") === p ? "parella2" : null;
+          if (!camp) throw err("validacio", `${this.nom(p)} no és a la unió «${unio}».`);
+          this.posa(U, u, "unio", unio, camp, null);
+          return;
+        }
+        case "elimina":
+        case "recupera": {
+          if (op.entitat !== "persona" && op.entitat !== "unio") throw err("peticio", "Només es poden eliminar persones o unions.");
+          const T = op.entitat === "persona" ? P : U;
+          const id = this.resol(op.id, "l'id");
+          const i = this.fila(T, id);
+          const nom = op.entitat === "persona" ? "persona" : "unió";
+          if (i < 0) throw err("validacio", `No hi ha cap ${nom} «${id}» a l'arbre.`);
+          const eliminada2 = T.bool(i, "eliminada");
+          if (op.tipus === "elimina" && eliminada2) throw err("validacio", `La ${nom} «${id}» ja està eliminada.`);
+          if (op.tipus === "recupera" && !eliminada2) throw err("validacio", `La ${nom} «${id}» no està eliminada.`);
+          if (op.tipus === "elimina" && op.entitat === "persona") {
+            let parelles = 0;
+            for (let u = 0; u < U.files.length; u++) if (U.txt(u, "arbre") === this.arbre && !U.bool(u, "eliminada") && this.parella(u).includes(id)) parelles++;
+            const fill = F.troba((k) => F.txt(k, "arbre") === this.arbre && F.txt(k, "fill") === id && !F.bool(k, "eliminada")) >= 0;
+            if (parelles || fill) this.avisos.push(`${this.nom(id)} desapareix de ${parelles} ${parelles === 1 ? "unió" : "unions"} com a parella${fill ? " i de la llista de fills dels seus pares" : ""}.`);
+          }
+          this.posa(T, i, op.entitat, id, "eliminada", op.tipus === "elimina");
+          return;
+        }
+        case "fixaPosicio": {
+          const id = this.resol(op.id, "l'id");
+          if (op.element !== "persona" && op.element !== "unio") throw err("peticio", "L'element ha de ser persona o unio.");
+          if (typeof op.disposicio !== "string" || !ID_VALID.test(op.disposicio)) throw err("peticio", "Falta la disposició.");
+          if (![op.x, op.y].every((v) => typeof v === "number" && Number.isFinite(v))) throw err("validacio", "Les coordenades han de ser números.");
+          this.viva(op.element === "persona" ? P : U, id, op.element);
+          const S = this.E.taula("Posicions");
+          const k = `${op.disposicio}/${op.element}/${id}`;
+          const fixada = (_g = op.fixada) != null ? _g : true;
+          const i = S.troba((r) => S.txt(r, "arbre") === this.arbre && S.txt(r, "disposicio") === op.disposicio && S.txt(r, "element") === op.element && S.txt(r, "id") === id);
+          if (i >= 0) {
+            this.posa(S, i, "posicio", k, "x", op.x);
+            this.posa(S, i, "posicio", k, "y", op.y);
+            this.posa(S, i, "posicio", k, "fixada", fixada);
+            if (S.bool(i, "eliminada")) this.posa(S, i, "posicio", k, "eliminada", false);
+          } else {
+            S.afegeix({ arbre: this.arbre, disposicio: op.disposicio, element: op.element, id, x: op.x, y: op.y, fixada, eliminada: false });
+            this.log("posicio", k, CAMP_FILA, "", JSON.stringify({ x: op.x, y: op.y, fixada }));
+          }
+          return;
+        }
+        case "desaDecisions": {
+          if (typeof op.valor !== "string" || op.valor.length > MAX_DECISIONS) throw err("validacio", "Les decisions han de ser un text JSON (màxim 45.000 caràcters).");
+          let d;
+          try {
+            d = JSON.parse(op.valor);
+          } catch (e) {
+            throw err("validacio", "Les decisions no són un JSON vàlid.");
+          }
+          if (!d || typeof d.versio !== "string" || !Array.isArray(d.girades) || !d.costats || typeof d.costats !== "object")
+            throw err("validacio", "Les decisions han de tenir versio, girades i costats.");
+          const C = this.E.taula("Config");
+          const k = `motor.${this.arbre}.decisions`;
+          const i = C.troba((r) => C.txt(r, "clau") === k);
+          if (i >= 0) this.posa(C, i, "config", k, "valor", op.valor);
+          else {
+            C.afegeix({ clau: k, valor: op.valor, descripcio: "Decisions de l'optimitzador del mapa (les desa el visor)" });
+            this.log("config", k, CAMP_FILA, "", op.valor);
+          }
+          return;
+        }
+        case "desfes":
+          throw err("peticio", "Desfer ha d'anar sol a la petició.");
+      }
+    }
+    unioActiva(id) {
+      const i = this.fila(this.U, id);
+      return i >= 0 && !this.U.bool(i, "eliminada");
+    }
+    // ── Desfer ──────────────────────────────────────────────────────────────
+    desfes(quina) {
+      this.tipusOp = "desfes";
+      if (typeof quina !== "string" || !quina) throw err("peticio", "Falta quina operació s'ha de desfer.");
+      const K = this.E.taula("Canvis");
+      const tots = llegeixCanvis(K).filter((f) => f.c.arbre === this.arbre);
+      let op = quina;
+      if (quina === "darrera") {
+        const meves = tots.filter((f) => f.c.usuari === this.acces.nom && f.c.estat === "aplicada" && f.c.tipus !== "desfes");
+        if (!meves.length) throw err("validacio", "No tens cap operació per desfer.");
+        op = meves.reduce((a, b2) => b2.c.rev > a.c.rev ? b2 : a).c.op;
+      }
+      const files = tots.filter((f) => f.c.op === op);
+      if (!files.length) throw err("validacio", `No hi ha cap operació «${op}» en aquest arbre.`);
+      if (files.some((f) => f.c.estat === "desfeta")) throw err("validacio", `L'operació ${op} ja s'ha desfet.`);
+      const rev = files[0].c.rev;
+      const posteriors = tots.filter((f) => f.c.rev > rev && f.c.estat === "aplicada");
+      this.desfa = op;
+      for (const { c } of [...files].sort((a, b2) => b2.i - a.i)) {
+        const mateixa = posteriors.filter((f) => clau(f.c) === clau(c)).map((f) => f.c);
+        const conflicte = (detall, cs) => {
+          throw err("conflicte", `No es pot desfer ${op}: ${detall}${cs.length ? ` (${resumCanvis(cs)})` : ""}. Desfés primer els canvis posteriors o corregeix-ho a mà.`, { canvis: cs });
+        };
+        const { T, i } = this.filaDe(c);
+        if (i < 0) conflicte(`no es troba la fila de ${c.entitat} ${c.id_entitat}`, []);
+        if (c.camp === CAMP_FILA) {
+          const editada = mateixa.filter((x) => x.tipus !== "desfes");
+          if (editada.length) conflicte(`${c.entitat} ${c.id_entitat} s'ha modificat després`, editada);
+          if (c.entitat === "config") this.posa(T, i, c.entitat, c.id_entitat, "valor", null);
+          else if (!T.bool(i, "eliminada")) this.posa(T, i, c.entitat, c.id_entitat, "eliminada", true);
+        } else {
+          const ara = str(T.files[i][T.col(c.camp)]);
+          if (ara !== c.valor_nou) conflicte(`${c.entitat} ${c.id_entitat} · ${c.camp} ja no val «${c.valor_nou}» sinó «${ara}»`, mateixa.filter((x) => x.camp === c.camp));
+          this.posa(T, i, c.entitat, c.id_entitat, c.camp, tipat(T.tab, c.camp, c.valor_antic));
+        }
+        for (const p of [c.id_entitat, ...c.id_entitat.split(">")]) if (c.entitat === "persona" || c.entitat === "fill") this.afectats.add(p);
+      }
+      for (const f of files) K.posa(f.i, "estat", "desfeta");
+    }
+    filaDe(c) {
+      switch (c.entitat) {
+        case "persona":
+          return { T: this.P, i: this.fila(this.P, c.id_entitat) };
+        case "unio":
+          return { T: this.U, i: this.fila(this.U, c.id_entitat) };
+        case "fill": {
+          const [u, f] = c.id_entitat.split(">");
+          return { T: this.F, i: this.filaFill(u, f) };
+        }
+        case "posicio": {
+          const S = this.E.taula("Posicions");
+          const [d, el, id] = c.id_entitat.split("/");
+          return { T: S, i: S.troba((r) => S.txt(r, "arbre") === this.arbre && S.txt(r, "disposicio") === d && S.txt(r, "element") === el && S.txt(r, "id") === id) };
+        }
+        case "config": {
+          const C = this.E.taula("Config");
+          return { T: C, i: C.troba((r) => C.txt(r, "clau") === c.id_entitat) };
+        }
+      }
+      return { T: this.P, i: -1 };
+    }
+  };
+  var MESOS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  var diesMes = (m, a) => m === 2 ? a === void 0 || a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0) ? 29 : 28 : [4, 6, 9, 11].includes(m) ? 30 : 31;
+  var MES = `(?:${Object.keys(MESOS).join("|")})`;
+  var DATA = `(?:(?:\\d{1,2} )?${MES} \\d{3,4}|\\d{3,4}(?:/\\d{2})?|\\d{1,2} ${MES})`;
+  var GEDCOM = new RegExp(`^(?:(?:(?:ABT|CAL|EST|BEF|AFT|FROM|TO|INT) )?${DATA}|BET ${DATA} AND ${DATA}|FROM ${DATA} TO ${DATA})$`, "i");
+  var esGedcom = (d) => GEDCOM.test(d);
+  function avisosData(text, camp, ara = /* @__PURE__ */ new Date()) {
+    const out = [];
+    const d = canonDate(text);
+    const p = parseDate(d);
+    if (!esGedcom(d)) out.push(`${camp}: «${text}» no és una data GEDCOM (per exemple «9 Feb 1900», «ABT 1900», «BET 1880 AND 1890», «9 Feb»).`);
+    for (const m of d.matchAll(/(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{3,4}))?/g)) {
+      const mes = MESOS[m[2].toUpperCase()];
+      if (mes && Number(m[1]) > diesMes(mes, m[3] ? Number(m[3]) : void 0)) out.push(`${camp}: el dia ${m[1]} ${m[2]} no existeix${m[3] ? ` el ${m[3]}` : ""}.`);
+      if (mes && Number(m[1]) === 0) out.push(`${camp}: el dia 0 no existeix.`);
+    }
+    if (p.year !== void 0 && p.year > ara.getFullYear()) out.push(`${camp}: l'any ${p.year} és al futur.`);
+    const bet = d.match(/BET\D*?(\d{3,4}).*?AND\D*?(\d{3,4})/i);
+    if (bet && Number(bet[1]) > Number(bet[2])) out.push(`${camp}: «entre ${bet[1]} i ${bet[2]}» té els anys al revés.`);
+    return out;
+  }
+  function avisosCoherencia(E, arbre, ids, ara = /* @__PURE__ */ new Date()) {
+    var _a, _b, _c, _d;
+    if (!ids.size) return [];
+    const P = E.taula("Persones");
+    const U = E.taula("Unions");
+    const F = E.taula("Fills");
+    const pers = /* @__PURE__ */ new Map();
+    for (let i = 0; i < P.files.length; i++) {
+      if (P.txt(i, "arbre") !== arbre || P.bool(i, "eliminada")) continue;
+      const id = P.txt(i, "id");
+      const nom = [P.txt(i, "noms"), P.txt(i, "cognom1")].filter(Boolean).join(" ") || id;
+      pers.set(id, { nom: nom === id ? id : `${nom} (${id})`, sexe: P.txt(i, "sexe"), naix: parseDate(P.txt(i, "naix_data")).year, mort: parseDate(P.txt(i, "mort_data")).year });
+    }
+    const out = [];
+    for (const id of ids) {
+      const p = pers.get(id);
+      if (!p) continue;
+      if (p.naix !== void 0 && p.mort !== void 0) {
+        if (p.mort < p.naix) out.push(`${p.nom}: mor (${p.mort}) abans de néixer (${p.naix}).`);
+        else if (p.mort - p.naix > 110) out.push(`${p.nom}: hauria viscut ${p.mort - p.naix} anys.`);
+      }
+      if (p.naix !== void 0 && p.mort === void 0 && ara.getFullYear() - p.naix > 110 && !vbool(P.txt(P.troba((i) => P.txt(i, "arbre") === arbre && P.txt(i, "id") === id), "difunt")))
+        out.push(`${p.nom}: va néixer el ${p.naix} i no consta com a difunt.`);
+    }
+    const unions = /* @__PURE__ */ new Map();
+    for (let u = 0; u < U.files.length; u++)
+      if (U.txt(u, "arbre") === arbre && !U.bool(u, "eliminada")) unions.set(U.txt(u, "id"), [U.txt(u, "parella1"), U.txt(u, "parella2")].filter(Boolean));
+    const unionsDeFill = /* @__PURE__ */ new Map();
+    for (let i = 0; i < F.files.length; i++) {
+      if (F.txt(i, "arbre") !== arbre || F.bool(i, "eliminada")) continue;
+      const u = F.txt(i, "unio");
+      const f = F.txt(i, "fill");
+      const pares = unions.get(u);
+      if (!pares) continue;
+      unionsDeFill.set(f, [...(_a = unionsDeFill.get(f)) != null ? _a : [], u]);
+      for (const pid of pares) {
+        if (!ids.has(pid) && !ids.has(f)) continue;
+        const pa = pers.get(pid);
+        const fi = pers.get(f);
+        if (!pa || !fi || fi.naix === void 0) continue;
+        if (pa.naix !== void 0) {
+          const edat = fi.naix - pa.naix;
+          const max = pa.sexe === "F" ? 55 : 80;
+          if (edat < 0) out.push(`${fi.nom} neix ${-edat} anys abans que ${pa.nom}, que en consta com a pare o mare.`);
+          else if (edat < 12) out.push(`${pa.nom} tenia ${edat} anys quan va néixer ${fi.nom}.`);
+          else if (edat > max) out.push(`${pa.nom} tenia ${edat} anys quan va néixer ${fi.nom}.`);
+        }
+        if (pa.mort !== void 0 && fi.naix > pa.mort + (pa.sexe === "F" ? 0 : 1)) out.push(`${fi.nom} neix (${fi.naix}) després de la mort de ${pa.nom} (${pa.mort}).`);
+      }
+    }
+    for (const id of ids) {
+      const us = (_b = unionsDeFill.get(id)) != null ? _b : [];
+      if (us.length > 1) out.push(`${(_d = (_c = pers.get(id)) == null ? void 0 : _c.nom) != null ? _d : id} és fill de ${us.length} unions (${us.join(", ")}).`);
+    }
+    return out;
+  }
 
-function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}
+  // src/gas/main.ts
+  var VERSIO_API = 2;
+  var AMB_FILES = { Persones: true, Unions: true, Fills: true, Llocs: true, Config: true, Compartides: true };
+  var MAX_FALLITS = 30;
+  var COPIES_A_CONSERVAR = 30;
+  var NOM_CARPETA = "Arbre — còpies de seguretat";
+  var prop = (k) => PropertiesService.getScriptProperties().getProperty(k);
+  var json = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  var ERROR_INTERN = { ok: false, error: "intern", missatge: "Error intern de l'Apps Script. Torna-ho a provar d'aquí a una estona." };
+  function codis() {
+    const raw = prop("CODIS");
+    if (!raw) throw new ErrorEdicio("config", "Falta la propietat CODIS a l'Apps Script.");
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch (e) {
+      throw new ErrorEdicio("config", "La propietat CODIS no és un JSON vàlid.");
+    }
+    const out = {};
+    for (const k of Object.keys(obj)) {
+      const a = normalitzaAcces(obj[k]);
+      if (a) out[k] = a;
+    }
+    return out;
+  }
+  function autentica(codiRaw) {
+    const cache = CacheService.getScriptCache();
+    const fallits = Number(cache.get("fallits") || 0);
+    if (fallits >= MAX_FALLITS) throw new ErrorEdicio("massa-intents", "Massa intents fallits. Espera deu minuts i torna-ho a provar.");
+    const cs = codis();
+    const codi = String(codiRaw != null ? codiRaw : "").trim();
+    const acces = codi && Object.prototype.hasOwnProperty.call(cs, codi) ? cs[codi] : null;
+    if (!acces) {
+      cache.put("fallits", String(fallits + 1), 600);
+      Utilities.sleep(700);
+      throw new ErrorEdicio("codi", "El codi no és correcte.");
+    }
+    return acces;
+  }
+  function obreFull() {
+    const id = prop("FULL_ID");
+    const full = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+    if (!full) throw new Error("No hi ha full: posa FULL_ID a les propietats de l'script");
+    return full;
+  }
+  function valors(sh, nomesCapcalera = false) {
+    const files = nomesCapcalera ? 1 : sh.getLastRow();
+    const cols = sh.getLastColumn();
+    if (files < 1 || cols < 1) return [[]];
+    const v = sh.getRange(1, 1, files, cols).getValues();
+    for (const r of v) for (let c = 0; c < r.length; c++) if (r[c] instanceof Date) r[c] = Utilities.formatDate(r[c], "UTC", "yyyy-MM-dd");
+    return v;
+  }
+  function filtra(nom, v, arbre) {
+    if (v.length <= 1) return v;
+    const cap = v[0];
+    if (nom === "Config") return [cap, ...v.slice(1).filter((r) => {
+      const m = String(r[0]).match(/^(arbre|motor)\.([^.]+)\./);
+      return !m || m[2] === arbre;
+    })];
+    const ia = cap.indexOf("arbre");
+    if (ia < 0) return [cap];
+    return [cap, ...v.slice(1).filter((r) => String(r[ia]) === arbre)];
+  }
+  function doGet(e) {
+    var _a, _b;
+    try {
+      return json(llegeix((_a = e == null ? void 0 : e.parameter) != null ? _a : {}));
+    } catch (err2) {
+      if (err2 instanceof ErrorEdicio) return json({ ok: false, error: err2.codi, missatge: err2.message });
+      console.error((_b = err2 == null ? void 0 : err2.stack) != null ? _b : err2);
+      return json(ERROR_INTERN);
+    }
+  }
+  function llegeix(params) {
+    const acces = autentica(params.codi);
+    const arbre = params.arbre ? String(params.arbre) : acces.arbres[0];
+    if (!acces.arbres.includes(arbre)) throw new ErrorEdicio("permis", `Aquest codi no dona accés a l'arbre «${arbre}».`);
+    const full = obreFull();
+    const fulls = {};
+    for (const nom of TABS) {
+      const sh = full.getSheetByName(nom);
+      if (!sh) throw new ErrorEdicio("config", `Al full li falta la pestanya «${nom}».`);
+      fulls[nom] = filtra(nom, valors(sh, !AMB_FILES[nom]), arbre);
+    }
+    const config = {};
+    for (const r of fulls.Config.slice(1)) config[String(r[0])] = r[1];
+    if (!config[`arbre.${arbre}.arrel`]) throw new ErrorEdicio("config", `L'arbre «${arbre}» no és a la pestanya Config.`);
+    return {
+      ok: true,
+      versio: VERSIO_API,
+      arbre,
+      arbres: acces.arbres,
+      rol: acces.rol,
+      nom: String(config[`arbre.${arbre}.nom`] || arbre),
+      titol: String(config[`arbre.${arbre}.titol`] || ""),
+      usuari: acces.nom,
+      revisio: Number(config.revisio || 0),
+      entorn: prop("ENTORN") || "",
+      codiVersio: "990df730",
+      generat: (/* @__PURE__ */ new Date()).toISOString(),
+      fulls
+    };
+  }
+  function magatzemFull(full) {
+    const sh = (tab) => {
+      const s = full.getSheetByName(tab);
+      if (!s) throw new ErrorEdicio("config", `Al full li falta la pestanya «${tab}».`);
+      return s;
+    };
+    const format = (k) => k === "text" ? "@" : k === "num" ? "0.######" : "General";
+    return {
+      llegeix: (tab) => valors(sh(tab)),
+      escriu: (tab, fila, col, valor, kind) => {
+        const r = sh(tab).getRange(fila, col);
+        if (kind === "text") r.setNumberFormat("@");
+        r.setValue(valor === null ? "" : valor);
+      },
+      afegeix: (tab, fila, kinds) => {
+        const s = sh(tab);
+        const r = s.getRange(s.getLastRow() + 1, 1, 1, fila.length);
+        r.setNumberFormats([kinds.map(format)]);
+        r.setValues([fila.map((v) => v === null ? "" : v)]);
+      }
+    };
+  }
+  function doPost(e) {
+    var _a, _b, _c;
+    try {
+      return json(escriu((_b = (_a = e == null ? void 0 : e.postData) == null ? void 0 : _a.contents) != null ? _b : ""));
+    } catch (err2) {
+      console.error((_c = err2 == null ? void 0 : err2.stack) != null ? _c : err2);
+      return json(ERROR_INTERN);
+    }
+  }
+  function escriu(cos) {
+    let pet;
+    try {
+      pet = JSON.parse(cos);
+    } catch (e) {
+      return { ok: false, error: "peticio", missatge: "El cos de la petició no és JSON." };
+    }
+    let acces;
+    try {
+      acces = autentica(pet == null ? void 0 : pet.codi);
+    } catch (err2) {
+      if (err2 instanceof ErrorEdicio) return { ok: false, error: err2.codi, missatge: err2.message };
+      throw err2;
+    }
+    if (acces.rol !== "editor") return { ok: false, error: "permis", missatge: "Aquest codi només pot consultar l'arbre, no modificar-lo." };
+    const lock = LockService.getScriptLock();
+    try {
+      lock.waitLock(2e4);
+    } catch (e) {
+      return { ok: false, error: "ocupat", missatge: "Algú altre està desant ara mateix. Torna-ho a provar d’aquí a uns segons." };
+    }
+    try {
+      const r = respon(magatzemFull(obreFull()), pet, acces);
+      SpreadsheetApp.flush();
+      return r;
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  function preparaFull() {
+    const full = obreFull();
+    const fet = [];
+    for (const tab of TABS) {
+      const s = full.getSheetByName(tab);
+      if (!s) throw new Error(`Falta la pestanya «${tab}»`);
+      const cap = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map((c) => String(c != null ? c : "").trim());
+      for (const col of COLUMNS[tab]) {
+        if (!col.opcional || cap.includes(col.nom)) continue;
+        const c = cap.filter(Boolean).length + 1;
+        s.getRange(1, c).setValue(col.nom);
+        cap[c - 1] = col.nom;
+        fet.push(`${tab}: columna «${col.nom}» afegida (columna ${c})`);
+      }
+    }
+    const C = full.getSheetByName("Config");
+    const claus = valors(C).slice(1).map((r) => String(r[0]));
+    if (!claus.includes("revisio")) {
+      const r = C.getRange(C.getLastRow() + 1, 1, 1, 3);
+      r.setNumberFormat("@");
+      r.setValues([["revisio", "0", "Revisió del full: puja a cada operació d'escriptura (no la toquis a mà)"]]);
+      fet.push("Config: clau «revisio» afegida (0)");
+    }
+    SpreadsheetApp.flush();
+    console.log(fet.length ? fet.join("\n") : "El full ja estava preparat: no he canviat res.");
+    return fet;
+  }
+  function carpetaCopies() {
+    const props = PropertiesService.getScriptProperties();
+    const id = props.getProperty("CARPETA_COPIES");
+    if (id) {
+      try {
+        return DriveApp.getFolderById(id);
+      } catch (e) {
+      }
+    }
+    const f = DriveApp.createFolder(NOM_CARPETA);
+    props.setProperty("CARPETA_COPIES", f.getId());
+    return f;
+  }
+  function copia(etiqueta) {
+    const id = prop("FULL_ID");
+    if (!id) throw new Error("Falta FULL_ID a les propietats de l'script");
+    const original = DriveApp.getFileById(id);
+    const carpeta = carpetaCopies();
+    const quan = Utilities.formatDate(/* @__PURE__ */ new Date(), "Europe/Madrid", "yyyy-MM-dd HH.mm");
+    const nom = `${original.getName()} — còpia ${quan} (${etiqueta})`;
+    const nova = original.makeCopy(nom, carpeta);
+    const diaries = [];
+    const it = carpeta.getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      if (/\(diària\)$/.test(f.getName())) diaries.push(f);
+    }
+    diaries.sort((a, b2) => b2.getDateCreated().getTime() - a.getDateCreated().getTime());
+    const sobren = diaries.slice(COPIES_A_CONSERVAR);
+    for (const f of sobren) f.setTrashed(true);
+    console.log(`Còpia «${nom}» feta a la carpeta «${carpeta.getName()}». ${sobren.length ? `${sobren.length} còpies diàries antigues a la paperera.` : ""}`);
+    return nova;
+  }
+  function copiaDiaria() {
+    return copia("diària");
+  }
+  function copiaManual() {
+    return copia("manual");
+  }
+  function instalaCopiaDiaria() {
+    for (const t2 of ScriptApp.getProjectTriggers()) if (t2.getHandlerFunction() === "copiaDiaria") ScriptApp.deleteTrigger(t2);
+    ScriptApp.newTrigger("copiaDiaria").timeBased().everyDays(1).atHour(3).create();
+    console.log("Activador instal·lat: copiaDiaria cada dia entre les 3 i les 4. Mira'l a «Activadors» (icona del rellotge).");
+  }
+  function provaLector() {
+    var _a;
+    const cs = codis();
+    const codi = (_a = Object.keys(cs).find((k) => cs[k].rol !== "editor")) != null ? _a : Object.keys(cs)[0];
+    if (!codi) throw new Error("No hi ha cap codi a CODIS");
+    const t0 = Date.now();
+    const r = llegeix({ codi });
+    const mida = JSON.stringify(r).length;
+    const resum = TABS.map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"__VERSIO_PENDENT__"}`);
+  }
+  function provaEscriptura() {
+    var _a, _b;
+    if (prop("ENTORN") !== "proves") throw new Error("provaEscriptura només funciona amb ENTORN = proves (mai amb el full bo).");
+    const cs = codis();
+    const codi = Object.keys(cs).find((k) => cs[k].rol === "editor");
+    if (!codi) throw new Error("No hi ha cap codi d'editor a CODIS");
+    const g = llegeix({ codi });
+    const config = {};
+    for (const r of g.fulls.Config.slice(1)) config[String(r[0])] = r[1];
+    const arrel = String(config[`arbre.${g.arbre}.arrel`]);
+    const P = g.fulls.Persones;
+    const fila = P.find((r) => String(r[P[0].indexOf("id")]) === arrel);
+    const notes = String((_a = fila[P[0].indexOf("notes")]) != null ? _a : "");
+    const marca = `${notes}${notes ? "\n" : ""}[prova ${(/* @__PURE__ */ new Date()).toISOString()}]`;
+    const r1 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: "editaPersona", id: arrel, camps: { notes: marca } }], motiu: "provaEscriptura" }));
+    console.log("1. editar notes:", JSON.stringify(r1).slice(0, 300));
+    if (!r1.ok) throw new Error("La primera escriptura ha fallat");
+    const r2 = escriu(JSON.stringify({ codi, arbre: g.arbre, ops: [{ tipus: "desfes", op: r1.op }] }));
+    console.log("2. desfer:", JSON.stringify(r2).slice(0, 300));
+    const r3 = escriu(JSON.stringify({ codi, arbre: g.arbre, revisio: g.revisio, ops: [{ tipus: "afegeixFill", unio: "no-existeix", fill: arrel }] }));
+    console.log("3. operació impossible (ha de fallar):", JSON.stringify(r3).slice(0, 200));
+    const g2 = llegeix({ codi });
+    const fila2 = g2.fulls.Persones.find((r) => String(r[P[0].indexOf("id")]) === arrel);
+    const iguals = String((_b = fila2[P[0].indexOf("notes")]) != null ? _b : "") === notes;
+    console.log(`${iguals && r2.ok && !r3.ok ? "✓ Tot correcte" : "✗ ALGUNA COSA NO QUADRA"}: revisió ${g.revisio} → ${g2.revisio}; notes ${iguals ? "restaurades" : "NO restaurades"}.`);
+  }
+  return __toCommonJS(main_exports);
+})();
 
-/**
- * Per provar-ho des de l'editor (Executa → provaLector): escriu al registre el que retornaria la web app
- * amb el primer codi de lector de CODIS, sense publicar res.
- */
-function provaLector() {
-  var codis = llegeixCodis_() || {};
-  var codi = Object.keys(codis).filter(function (k) { return codis[k].rol !== 'editor'; })[0];
-  if (!codi) throw new Error('No hi ha cap codi de lector a CODIS');
-  var t0 = Date.now();
-  var r = respon_({ codi: codi });
-  var mida = JSON.stringify(r).length;
-  var resum = r.ok
-    ? PESTANYES.map(function (p) { return p + ' ' + (r.fulls[p].length - 1); }).join(', ')
-    : r.error + ': ' + r.missatge;
-  console.log('arbre ' + r.arbre + ' · ' + resum + ' · ' + Math.round(mida / 1024) + ' kB · ' + (Date.now() - t0) + ' ms');
-}
+function doGet(e) { return Arbre.doGet(e); }
+function doPost(e) { return Arbre.doPost(e); }
+function preparaFull(e) { return Arbre.preparaFull(e); }
+function copiaManual(e) { return Arbre.copiaManual(e); }
+function copiaDiaria(e) { return Arbre.copiaDiaria(e); }
+function instalaCopiaDiaria(e) { return Arbre.instalaCopiaDiaria(e); }
+function provaLector(e) { return Arbre.provaLector(e); }
+function provaEscriptura(e) { return Arbre.provaEscriptura(e); }

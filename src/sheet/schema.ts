@@ -8,6 +8,8 @@ export interface Col {
   kind: Kind;
   /** Amplada en píxels. */
   ample: number;
+  /** Columna afegida després de la primera versió del full: si falta, es llegeix com a buida (preparaFull la crea). */
+  opcional?: boolean;
 }
 
 export const TABS = ['Persones', 'Unions', 'Fills', 'Llocs', 'Fonts', 'Posicions', 'Canvis', 'Config', 'Compartides'] as const;
@@ -24,6 +26,8 @@ export const SEP = ';';
 const t = (nom: string, ample = 110): Col => ({ nom, kind: 'text', ample });
 const n = (nom: string, ample = 80): Col => ({ nom, kind: 'num', ample });
 const b = (nom: string, ample = 70): Col => ({ nom, kind: 'bool', ample });
+/** Marca d'eliminació (3.1): mai s'esborra cap fila, es marca. Última columna de la pestanya. */
+const eliminada: Col = { nom: 'eliminada', kind: 'bool', ample: 80, opcional: true };
 
 /** Una data parcial: el text GEDCOM (font de veritat) i quatre columnes derivades que escriu el codi i la lectura ignora. */
 const data = (p: string): Col[] => [
@@ -42,16 +46,16 @@ export const COLUMNS: Record<TabName, Col[]> = {
     t('arbre'), t('id', 80), t('noms', 150), t('cognom1', 130), t('cognom2', 130), t('sexe', 50),
     ...data('naix'), t('naix_lloc', 240),
     ...data('mort'), t('mort_lloc', 240),
-    b('difunt'), t('notes', 320), t('fonts', 120), t('revisar', 160),
+    b('difunt'), t('notes', 320), t('fonts', 120), t('revisar', 160), eliminada,
   ],
   Unions: [
     t('arbre'), t('id', 80), t('parella1', 80), t('parella2', 80), t('tipus', 90), t('subtipus', 90),
-    ...data('data'), t('lloc', 240), t('notes', 280), t('fonts', 120),
+    ...data('data'), t('lloc', 240), t('notes', 280), t('fonts', 120), eliminada,
   ],
-  Fills: [t('arbre'), t('unio', 80), n('ordre', 60), t('fill', 80), t('relacio', 90)],
+  Fills: [t('arbre'), t('unio', 80), n('ordre', 60), t('fill', 80), t('relacio', 90), eliminada],
   Llocs: [t('arbre'), t('nom', 260), t('nom_local', 200), t('comarca_o_provincia', 180), t('pais', 100), n('lat'), n('lon'), t('notes', 260)],
   Fonts: [t('arbre'), t('id', 80), t('tipus', 100), t('titol', 260), t('cita_o_url', 300), t('notes', 260)],
-  Posicions: [t('arbre'), t('disposicio', 90), t('element', 80), t('id', 80), n('x'), n('y'), b('fixada')],
+  Posicions: [t('arbre'), t('disposicio', 90), t('element', 80), t('id', 80), n('x'), n('y'), b('fixada'), eliminada],
   Canvis: [
     t('id', 70), t('data_hora', 130), t('usuari', 90), t('arbre'), t('entitat', 80), t('id_entitat', 90), t('camp', 140),
     t('valor_antic', 200), t('valor_nou', 200), t('motiu', 300), t('font', 220), t('categoria', 130), t('estat', 90), t('context', 260),

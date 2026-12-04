@@ -42,7 +42,7 @@ npm run dev      # visor mínim
 ## Visor publicat (fase 2)
 
 El visor de la 0.5 es publica a GitHub Pages i llegeix les dades del full de Google a través d'una web app
-d'Apps Script de només lectura (`apps-script/Codi.gs`), amb un codi d'accés per arbre. Al repositori i a la
+d'Apps Script (`apps-script/Codi.gs`, generat amb `npm run gas`), amb un codi d'accés per persona. Al repositori i a la
 compilació no hi ha cap dada: els noms que fan servir els scripts de laboratori i les proves amb dades reals
 són a `data/casos.json` (ignorat).
 
@@ -60,3 +60,20 @@ npm run decisions  # data/decisions-config.tsv: les decisions del motor per enga
   seves decisions (uns 600 bytes) es desen a Config (`motor.<arbre>.decisions`); amb elles, el motor fa una sola
   avaluació (~0,1 s) i el mapa és idèntic. Si no hi són, el visor optimitza el primer cop i ho recorda a l'aparell.
 - `.github/workflows/pages.yml`: proves, compilació i publicació a cada push a `main`.
+
+## Escriptura segura (fase 3, sessió 3.1)
+
+L'Apps Script ja no s'escriu a mà: `npm run gas` empaqueta `src/gas/main.ts` i el motor d'edició `src/edit/` en un sol
+`apps-script/Codi.gs` (fitxer generat, amb un número de versió a la capçalera), que s'enganxa a cada implementació
+(la bona i la de proves). Les proves executen exactament aquest fitxer i fallen si no està al dia.
+
+- `src/edit/protocol.ts`: operacions (`editaPersona`, `creaPersona`, `creaUnio`, `afegeixFill`, `treuFill`, `posaParella`,
+  `treuParella`, `elimina`, `recupera`, `fixaPosicio`, `desaDecisions`, `desfes`), respostes i format de `CODIS`.
+- `src/edit/motor.ts`: validació, aplicació tot o res, registre a `Canvis` (un id d'operació `o<revisió>`), revisió a
+  Config, conflictes (mateixes files i un altre usuari des de la revisió del client) i desfer a partir de `Canvis`.
+- `src/edit/taula.ts`: les pestanyes per nom de columna; `Magatzem` = full de Google (Apps Script) o memòria (navegador).
+- `src/web/api.ts`: `envia()` (POST text/plain, sense preflight CORS) i `aplicaLocal()` (el mateix motor, per al canvi optimista).
+- Mai s'esborra cap fila: `eliminada` (última columna de Persones, Unions, Fills i Posicions) i `readFull` les ignora.
+- Manteniment des de l'editor d'Apps Script: `preparaFull`, `copiaManual`, `instalaCopiaDiaria` (còpia diària a Drive,
+  30 còpies), `provaLector` i `provaEscriptura` (només amb `ENTORN = proves`).
+- `tests/escriptura.test.ts`: permisos, operacions, validacions, revisió i conflictes, bloqueig, desfer, còpies.

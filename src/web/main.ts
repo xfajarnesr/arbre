@@ -33,6 +33,8 @@ const guarda = {
 
 const params = new URLSearchParams(location.search);
 const API = params.get('api') || __API__ || guarda.get('arbre.api') || '';
+/** El codi recordat va per implementació: provar el full de proves amb ?api= no esborra el codi del full bo. */
+const CLAU_CODI = params.get('api') ? `arbre.codi|${params.get('api')}` : 'arbre.codi';
 const form = $<HTMLFormElement>('#entrada');
 const inp = $<HTMLInputElement>('#codi');
 const recorda = $<HTMLInputElement>('#recorda');
@@ -51,7 +53,8 @@ function ocupat(si: boolean) {
 }
 
 async function demana(codi: string): Promise<Resposta> {
-  const url = `${API}${API.includes('?') ? '&' : '?'}codi=${encodeURIComponent(codi)}`;
+  const arbre = params.get('arbre');
+  const url = `${API}${API.includes('?') ? '&' : '?'}codi=${encodeURIComponent(codi)}${arbre ? `&arbre=${encodeURIComponent(arbre)}` : ''}`;
   const r = await fetch(url, { cache: 'no-store', redirect: 'follow' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as Resposta;
@@ -86,13 +89,13 @@ async function entra(codi: string) {
     const r = await demana(codi);
     const t1 = performance.now();
     if (!r.ok) {
-      if (r.error === 'codi') guarda.set('arbre.codi', null);
+      if (r.error === 'codi') guarda.set(CLAU_CODI, null);
       ocupat(false);
       missatge(r.missatge, true);
       inp.select();
       return;
     }
-    if (recorda.checked) guarda.set('arbre.codi', codi);
+    if (recorda.checked) guarda.set(CLAU_CODI, codi);
     missatge('Dibuixant el mapa…');
     const c = await calcula(r);
     const t2 = performance.now();
@@ -104,11 +107,22 @@ async function entra(codi: string) {
     form.closest('#porta')!.remove();
     document.body.classList.remove('entrada');
     iniciaVisor(c.md, { fontCss: window.__FONTCSS__, titol: r.titol || `Família ${r.nom}` });
+    if (r.entorn === 'proves') marcaProves(r.codiVersio);
   } catch (err) {
     ocupat(false);
     console.error(err);
     missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : "No s'ha pogut carregar l'arbre. Torna-ho a provar d'aquí a una estona.", true);
   }
+}
+
+/** Implementació de proves (ENTORN = proves): una etiqueta fixa perquè no es confongui amb el full bo. */
+function marcaProves(versio?: string) {
+  document.title = `[PROVES] ${document.title}`;
+  const b = document.createElement('div');
+  b.textContent = 'PROVES';
+  b.title = `Full de proves${versio ? ` · Codi.gs ${versio}` : ''}`;
+  b.setAttribute('style', 'position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:9999;background:#c0392b;color:#fff;font:600 12px/1 sans-serif;letter-spacing:.12em;padding:4px 12px;border-radius:0 0 6px 6px;pointer-events:none');
+  document.body.append(b);
 }
 
 form.addEventListener('submit', (e) => {
@@ -119,11 +133,11 @@ form.addEventListener('submit', (e) => {
 });
 
 $('#surt').addEventListener('click', () => {
-  guarda.set('arbre.codi', null);
+  guarda.set(CLAU_CODI, null);
   location.reload();
 });
 
-const desat = guarda.get('arbre.codi');
+const desat = guarda.get(CLAU_CODI);
 if (desat) {
   inp.value = desat;
   recorda.checked = true;

@@ -65,16 +65,16 @@ export function buildTabs(input: FullInput): Tabs {
         id, p.id, buit(p.noms), buit(p.cognom1), buit(p.cognom2), p.sexe,
         ...dateCells(p.naixement.date), lloc(p.naixement.place),
         ...dateCells(p.defuncio.date), lloc(p.defuncio.place),
-        !!p.defuncio.isDead, buit(p.notes), llista(p.fonts, `${p.id}.fonts`), llista(p.revisar, `${p.id}.revisar`),
+        !!p.defuncio.isDead, buit(p.notes), llista(p.fonts, `${p.id}.fonts`), llista(p.revisar, `${p.id}.revisar`), false,
       ]);
     }
     for (const u of Object.values(tree.unions)) {
       u.fonts?.forEach((f) => fontsVistes.add(`${id}\u0000${f}`));
       tabs.Unions.push([
         id, u.id, buit(u.parella[0]), buit(u.parella[1]), u.tipus, buit(u.subtipus),
-        ...dateCells(u.data?.date), lloc(u.data?.place), buit(u.notes), llista(u.fonts, `${u.id}.fonts`),
+        ...dateCells(u.data?.date), lloc(u.data?.place), buit(u.notes), llista(u.fonts, `${u.id}.fonts`), false,
       ]);
-      u.fills.forEach((f, i) => tabs.Fills.push([id, u.id, i + 1, f, 'biològic']));
+      u.fills.forEach((f, i) => tabs.Fills.push([id, u.id, i + 1, f, 'biològic', false]));
     }
 
     // Llocs: la taula normalitzada de l'arbre i, després, els que s'usen sense fila pròpia (p. ex. el Torres, que no s'ha netejat).
@@ -97,8 +97,8 @@ export function buildTabs(input: FullInput): Tabs {
   for (const { disposicio, arbre, layout } of input.layouts) {
     cfg(`disposicio.${disposicio}.nom`, layout.nom, 'Nom de la disposició');
     cfg(`disposicio.${disposicio}.font`, layout.font, 'Fitxer d\'on surten les posicions');
-    for (const [pid, p] of Object.entries(layout.persones)) tabs.Posicions.push([arbre, disposicio, 'persona', pid, p.x, p.y, false]);
-    for (const [uid, p] of Object.entries(layout.unions)) tabs.Posicions.push([arbre, disposicio, 'unio', uid, p.x, p.y, false]);
+    for (const [pid, p] of Object.entries(layout.persones)) tabs.Posicions.push([arbre, disposicio, 'persona', pid, p.x, p.y, false, false]);
+    for (const [uid, p] of Object.entries(layout.unions)) tabs.Posicions.push([arbre, disposicio, 'unio', uid, p.x, p.y, false, false]);
   }
 
   for (const { arbre, c } of input.correccions) {

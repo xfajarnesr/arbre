@@ -19,7 +19,8 @@
     "corregir": "tsx scripts/corregir.ts",
     "full": "tsx scripts/full.ts",
     "web": "tsx scripts/web.ts",
-    "decisions": "tsx scripts/decisions.ts"
+    "decisions": "tsx scripts/decisions.ts",
+    "gas": "tsx scripts/gas.ts"
   },
   "license": "UNLICENSED",
   "devDependencies": {

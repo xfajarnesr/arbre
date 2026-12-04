@@ -56,7 +56,7 @@ describe('Apps Script (simulat)', () => {
   it('codi bo: només les files del seu arbre, i Canvis, Fonts i Posicions només amb la capçalera', () => {
     const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS) });
     const r = crida(gas, ' lector-bb-456 ') as RespostaOk;
-    expect(r).toMatchObject({ ok: true, versio: 1, arbre: 'bb', rol: 'lector', nom: 'Arbre bb' });
+    expect(r).toMatchObject({ ok: true, versio: 2, arbre: 'bb', arbres: ['bb'], rol: 'lector', nom: 'Arbre bb', revisio: 0, entorn: '' });
     const ia = r.fulls.Persones[0].indexOf('arbre');
     expect(r.fulls.Persones.slice(1).map((f) => f[ia])).toEqual(Array(9).fill('bb'));
     expect(r.fulls.Unions).toHaveLength(4);
@@ -87,7 +87,7 @@ describe('Apps Script (simulat)', () => {
   it('provaLector escriu un resum al registre', () => {
     const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS) });
     gas.provaLector();
-    expect(gas.logs[0]).toMatch(/^arbre aa · Persones 9, Unions 3, Fills 5/);
+    expect(gas.logs[0]).toMatch(/^arbre aa · revisió 0 · Persones 9, Unions 3, Fills 5/);
   });
 });
 

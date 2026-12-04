@@ -31,14 +31,14 @@ function taula(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
   const rows = fulls[tab];
   if (!rows?.length) throw new Error(`Falta la pestanya «${tab}» o no té capçalera`);
   const idx = new Map(rows[0].map((c, i) => [str(c).trim(), i]));
-  for (const col of COLUMNS[tab]) if (!idx.has(col.nom)) throw new Error(`${tab}: falta la columna «${col.nom}»`);
+  for (const col of COLUMNS[tab]) if (!col.opcional && !idx.has(col.nom)) throw new Error(`${tab}: falta la columna «${col.nom}»`);
   const out: Fila[] = [];
   let tipusDolents = 0;
   rows.slice(1).forEach((r, i) => {
     if (r.every((c) => str(c) === '')) return;
     const f = { _fila: i + 2 } as Fila;
     for (const col of COLUMNS[tab]) {
-      const raw = r[idx.get(col.nom)!];
+      const raw = idx.has(col.nom) ? r[idx.get(col.nom)!] : null;
       f[col.nom] = str(raw);
       const mal =
         (col.kind === 'text' && typeof raw === 'number') ||
@@ -62,6 +62,12 @@ export function readFull(fulls: Fulls): FullData {
   for (const tab of TABS) if (!fulls[tab]) throw new Error(`Falta la pestanya «${tab}»`);
   const avisos: string[] = [];
   const T = Object.fromEntries(TABS.map((tab) => [tab, taula(fulls, tab, avisos)])) as Record<TabName, Fila[]>;
+  // Files eliminades (marca de la 3.1): no formen part de l'arbre. Les referències a persones eliminades es treuen sense avís.
+  const eliminades = new Set(T.Persones.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
+  const unionsEliminades = new Set(T.Unions.filter((r) => bool(r.eliminada)).map((r) => `${r.arbre}\u0000${r.id}`));
+  for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions'] as const) T[tab] = T[tab].filter((r) => !bool(r.eliminada));
+  const viva = (arbre: string, id: string) => !eliminades.has(`${arbre}\u0000${id}`);
+  T.Fills = T.Fills.filter((r) => viva(r.arbre, r.fill) && !unionsEliminades.has(`${r.arbre}\u0000${r.unio}`));
 
   const config: Record<string, string> = {};
   for (const r of T.Config) config[r.clau] = r.valor;
@@ -102,7 +108,7 @@ export function readFull(fulls: Fulls): FullData {
       const fonts = llista(r.fonts);
       unions[r.id] = {
         id: r.id,
-        parella: [r.parella1, r.parella2].filter(Boolean),
+        parella: [r.parella1, r.parella2].filter((x) => x && viva(id, x)),
         fills: (fills.get(r.id) ?? []).sort((a, b) => a.ordre - b.ordre).map((x) => x.fill),
         tipus: (['matrimoni', 'parella'].includes(r.tipus) ? r.tipus : 'desconegut') as UnionType,
         ...(r.subtipus ? { subtipus: r.subtipus } : {}),

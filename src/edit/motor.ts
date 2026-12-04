@@ -1,0 +1,682 @@
+// Motor d'edició (3.1). Aplica una petició (una o diverses operacions) a les pestanyes, tot o res:
+// valida, calcula els canvis en memòria, comprova conflictes amb la revisió del client i, si tot va bé,
+// escriu les cel·les, afegeix les files de Canvis i apuja la revisió de Config.
+// Corre igual a l'Apps Script (empaquetat a Codi.gs amb `npm run gas`) i al navegador (MagatzemMemoria).
+import { canonDate, parseDate } from '../import/common';
+import { str } from '../import/sheet';
+import { dateCells } from '../sheet/dates';
+import { COLUMNS, type Cell, type TabName } from '../sheet/schema';
+import {
+  CAMPS_PERSONA,
+  CAMPS_UNIO,
+  type Acces,
+  type Canvi,
+  type CampsPersona,
+  type CampsUnio,
+  type Entitat,
+  type Op,
+  type Peticio,
+  type RespostaEscriptura,
+  type RespostaEscripturaOk,
+} from './protocol';
+import { ErrorEdicio, Taula, type Magatzem } from './taula';
+
+export const CLAU_REVISIO = 'revisio';
+export const CAMP_FILA = '(fila)';
+const MAX_OPS = 50;
+const MAX_TEXT = 5000;
+const MAX_DECISIONS = 45000;
+const TIPUS_UNIO = ['matrimoni', 'parella', 'desconegut'];
+const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'desfes'];
+
+const err = (codi: ConstructorParameters<typeof ErrorEdicio>[0], m: string, extra?: Record<string, unknown>) => new ErrorEdicio(codi, m, extra);
+const vbool = (s: string) => /^(true|1|sí|si|yes)$/i.test(s.trim());
+
+/** Pestanyes llegides a demanda; s'escriuen totes juntes al final (Config, amb la revisió, l'última). */
+class Estat {
+  private t: Partial<Record<TabName, Taula>> = {};
+  constructor(private m: Magatzem) {}
+  taula(tab: TabName): Taula {
+    return (this.t[tab] ??= new Taula(tab, this.m.llegeix(tab)));
+  }
+  bolca(): void {
+    for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Canvis', 'Config'] as TabName[]) {
+      const t = this.t[tab];
+      if (t?.canviada) t.bolca(this.m);
+    }
+  }
+}
+
+interface FilaCanvi {
+  i: number;
+  c: Canvi;
+}
+
+/** Les files de Canvis escrites pel motor (les correccions de la fase 1 no en són: no tenen revisió). */
+function llegeixCanvis(T: Taula): FilaCanvi[] {
+  const out: FilaCanvi[] = [];
+  for (let i = 0; i < T.files.length; i++) {
+    let ctx: { op?: string; rev?: number; tipus?: string } = {};
+    try {
+      ctx = JSON.parse(T.txt(i, 'context') || '{}');
+    } catch {
+      continue;
+    }
+    if (!ctx || typeof ctx.rev !== 'number' || !ctx.op) continue;
+    out.push({
+      i,
+      c: {
+        id: T.txt(i, 'id'), op: ctx.op, rev: ctx.rev, tipus: ctx.tipus ?? '', data_hora: T.txt(i, 'data_hora'), usuari: T.txt(i, 'usuari'), arbre: T.txt(i, 'arbre'),
+        entitat: T.txt(i, 'entitat') as Entitat, id_entitat: T.txt(i, 'id_entitat'), camp: T.txt(i, 'camp'),
+        valor_antic: T.txt(i, 'valor_antic'), valor_nou: T.txt(i, 'valor_nou'), estat: T.txt(i, 'estat'),
+      },
+    });
+  }
+  return out;
+}
+const clau = (c: Pick<Canvi, 'arbre' | 'entitat' | 'id_entitat'>) => `${c.arbre}|${c.entitat}|${c.id_entitat}`;
+
+/** Executa la petició. Llança ErrorEdicio si no es pot aplicar; en aquest cas no s'ha escrit res. */
+export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new Date()): RespostaEscripturaOk {
+  comprovaPeticio(pet);
+  if (acces.rol !== 'editor') throw err('permis', 'Aquest codi només pot consultar l\'arbre, no modificar-lo.');
+  if (!acces.arbres.includes(pet.arbre)) throw err('permis', `Aquest codi no dona accés a l'arbre «${pet.arbre}».`);
+  if (!acces.nom) throw err('config', 'Aquest codi d\'editor no té «nom» a CODIS: cal per al registre de canvis.');
+
+  const E = new Estat(m);
+  const C = E.taula('Config');
+  const fr = C.troba((i) => C.txt(i, 'clau') === CLAU_REVISIO);
+  if (fr < 0) throw err('config', 'Falta la clau «revisio» a Config. Executa preparaFull a l\'Apps Script.');
+  const rev = Number(C.txt(fr, 'valor') || 0);
+  if (!Number.isInteger(rev)) throw err('config', 'La clau «revisio» de Config no és un número.');
+  if (pet.revisio !== undefined && pet.revisio > rev) throw err('peticio', `La revisió ${pet.revisio} encara no existeix (el full és a la ${rev}).`);
+  for (const tab of ['Persones', 'Unions', 'Fills'] as TabName[]) E.taula(tab).col('eliminada');
+
+  const ctx = new Ctx(E, pet, acces, ara, rev + 1);
+  const desfer = pet.ops[0].tipus === 'desfes';
+  if (desfer) ctx.desfes((pet.ops[0] as Extract<Op, { tipus: 'desfes' }>).op);
+  else for (const op of pet.ops) ctx.aplica(op);
+
+  const canvis = ctx.canvis;
+  if (!canvis.length) return { ok: true, op: '', revisio: rev, ids: ctx.ids, canvis: [], avisos: ctx.avisos, altres: [] };
+
+  // Conflictes: canvis d'altres usuaris des de la revisió del client a les mateixes files.
+  let altres: Canvi[] = [];
+  if (!desfer && pet.revisio! < rev) {
+    const nostres = new Set(canvis.map(clau));
+    const posteriors = llegeixCanvis(E.taula('Canvis')).map((f) => f.c).filter((c) => c.rev > pet.revisio! && c.usuari !== acces.nom);
+    const xoquen = posteriors.filter((c) => nostres.has(clau(c)));
+    if (xoquen.length)
+      throw err('conflicte', `Mentrestant algú ha canviat el mateix: ${resumCanvis(xoquen)}. Recarrega l'arbre i torna-ho a provar.`, { canvis: xoquen, revisio: rev });
+    altres = posteriors;
+  }
+
+  const K = E.taula('Canvis');
+  canvis.forEach((c, n) => {
+    c.id = `${ctx.opId}.${n + 1}`;
+    K.afegeix({
+      id: c.id, data_hora: c.data_hora, usuari: c.usuari, arbre: c.arbre, entitat: c.entitat, id_entitat: c.id_entitat, camp: c.camp,
+      valor_antic: c.valor_antic || null, valor_nou: c.valor_nou || null, motiu: pet.motiu?.trim() || null, font: 'visor',
+      categoria: desfer ? 'desfer' : 'edicio', estat: 'aplicada',
+      context: JSON.stringify({ op: ctx.opId, rev: ctx.rev, tipus: c.tipus, ...(ctx.desfa ? { desfa: ctx.desfa } : {}) }),
+    });
+  });
+  C.posa(fr, 'valor', String(ctx.rev));
+  ctx.avisos.push(...avisosCoherencia(E, pet.arbre, ctx.afectats, ara));
+  E.bolca();
+  return { ok: true, op: ctx.opId, revisio: ctx.rev, ids: ctx.ids, canvis, avisos: [...new Set(ctx.avisos)], altres };
+}
+
+/** Com `executa`, però els errors esdevenen una resposta { ok: false }. */
+export function respon(m: Magatzem, pet: Peticio, acces: Acces, ara?: Date): RespostaEscriptura {
+  try {
+    return executa(m, pet, acces, ara);
+  } catch (e) {
+    if (e instanceof ErrorEdicio) return { ok: false, error: e.codi, missatge: e.message, ...e.extra };
+    throw e;
+  }
+}
+
+export function resumCanvis(cs: Canvi[]): string {
+  const vistos = [...new Set(cs.map((c) => `${c.usuari} (${c.op}, ${c.entitat} ${c.id_entitat}${c.camp === CAMP_FILA ? '' : ` · ${c.camp}`})`))];
+  return vistos.slice(0, 5).join('; ') + (vistos.length > 5 ? ` i ${vistos.length - 5} més` : '');
+}
+
+function comprovaPeticio(pet: Peticio): void {
+  if (!pet || typeof pet !== 'object') throw err('peticio', 'Petició buida.');
+  if (typeof pet.arbre !== 'string' || !pet.arbre) throw err('peticio', 'Falta l\'arbre.');
+  if (!Array.isArray(pet.ops) || !pet.ops.length) throw err('peticio', 'No hi ha cap operació.');
+  if (pet.ops.length > MAX_OPS) throw err('peticio', `Massa operacions en una petició (màxim ${MAX_OPS}).`);
+  for (const op of pet.ops) if (!op || !OPS.includes(op.tipus)) throw err('peticio', `Operació desconeguda: «${(op as { tipus?: string })?.tipus}».`);
+  const desfer = pet.ops.some((o) => o.tipus === 'desfes');
+  if (desfer && pet.ops.length > 1) throw err('peticio', 'Desfer ha d\'anar sol a la petició.');
+  if (!desfer && (typeof pet.revisio !== 'number' || !Number.isInteger(pet.revisio) || pet.revisio < 0))
+    throw err('peticio', 'Falta la revisió del full amb què treballes (revisio).');
+  if (pet.motiu !== undefined && (typeof pet.motiu !== 'string' || pet.motiu.length > MAX_TEXT)) throw err('peticio', 'El motiu ha de ser un text curt.');
+}
+
+const kindCol = (tab: TabName, camp: string) => COLUMNS[tab].find((c) => c.nom === camp)?.kind ?? 'text';
+/** Text guardat a Canvis → valor de la cel·la. */
+function tipat(tab: TabName, camp: string, s: string): Cell {
+  const k = kindCol(tab, camp);
+  if (s === '') return null;
+  if (k === 'num') return Number(s);
+  if (k === 'bool') return vbool(s);
+  return s;
+}
+
+const ID_VALID = /^[A-Za-z0-9_-]{1,40}$/;
+
+class Ctx {
+  canvis: Canvi[] = [];
+  avisos: string[] = [];
+  ids: Record<string, string> = {};
+  afectats = new Set<string>();
+  desfa?: string;
+  readonly opId: string;
+  private refs: Record<string, string> = {};
+  private P: Taula;
+  private U: Taula;
+  private F: Taula;
+  private tipusOp = '';
+
+  constructor(
+    private E: Estat,
+    private pet: Peticio,
+    private acces: Acces,
+    private ara: Date,
+    readonly rev: number,
+  ) {
+    this.opId = `o${rev}`;
+    this.P = E.taula('Persones');
+    this.U = E.taula('Unions');
+    this.F = E.taula('Fills');
+  }
+  private get arbre() {
+    return this.pet.arbre;
+  }
+
+  private log(entitat: Entitat, id: string, camp: string, antic: string, nou: string) {
+    this.canvis.push({
+      id: '', op: this.opId, rev: this.rev, data_hora: this.ara.toISOString(), usuari: this.acces.nom, arbre: this.arbre,
+      entitat, id_entitat: id, camp, valor_antic: antic, valor_nou: nou, estat: 'aplicada', tipus: this.tipusOp,
+    });
+  }
+
+  // ── Cerca ───────────────────────────────────────────────────────────────
+  private resol(id: unknown, que: string): string {
+    if (typeof id !== 'string' || !id) throw err('peticio', `Falta ${que}.`);
+    if (id.startsWith('$')) {
+      const r = this.refs[id.slice(1)];
+      if (!r) throw err('peticio', `«${id}» no fa referència a res creat abans en aquesta petició.`);
+      return r;
+    }
+    return id;
+  }
+  private fila(T: Taula, id: string): number {
+    return T.troba((i) => T.txt(i, 'arbre') === this.arbre && T.txt(i, 'id') === id);
+  }
+  private viva(T: Taula, id: string, que: 'persona' | 'unio'): number {
+    const i = this.fila(T, id);
+    const nom = que === 'persona' ? 'persona' : 'unió';
+    if (i < 0) throw err('validacio', `No hi ha cap ${nom} «${id}» a l'arbre.`);
+    if (T.bool(i, 'eliminada')) throw err('validacio', `La ${nom} «${id}» està eliminada.`);
+    return i;
+  }
+  private nom(id: string): string {
+    const i = this.fila(this.P, id);
+    if (i < 0) return id;
+    const n = [this.P.txt(i, 'noms'), this.P.txt(i, 'cognom1')].filter(Boolean).join(' ');
+    return n ? `${n} (${id})` : id;
+  }
+  private parella(u: number): string[] {
+    return [this.U.txt(u, 'parella1'), this.U.txt(u, 'parella2')].filter(Boolean);
+  }
+  private filaFill(unio: string, fill: string): number {
+    const F = this.F;
+    return F.troba((i) => F.txt(i, 'arbre') === this.arbre && F.txt(i, 'unio') === unio && F.txt(i, 'fill') === fill);
+  }
+  private fillsDe(unio: string): string[] {
+    const F = this.F;
+    const out: string[] = [];
+    for (let i = 0; i < F.files.length; i++) if (F.txt(i, 'arbre') === this.arbre && F.txt(i, 'unio') === unio && !F.bool(i, 'eliminada')) out.push(F.txt(i, 'fill'));
+    return out;
+  }
+  /** Descendents (actius) d'una persona. */
+  private descendents(p: string): Set<string> {
+    const U = this.U;
+    const vist = new Set<string>();
+    const cua = [p];
+    while (cua.length) {
+      const x = cua.pop()!;
+      for (let u = 0; u < U.files.length; u++) {
+        if (U.txt(u, 'arbre') !== this.arbre || U.bool(u, 'eliminada') || !this.parella(u).includes(x)) continue;
+        for (const f of this.fillsDe(U.txt(u, 'id'))) if (!vist.has(f)) (vist.add(f), cua.push(f));
+      }
+    }
+    return vist;
+  }
+
+  // ── Escriptura amb registre ─────────────────────────────────────────────
+  /** Posa un camp (amb les columnes derivades de les dates) i el registra si canvia. */
+  private posa(T: Taula, i: number, entitat: Entitat, id: string, camp: string, valor: Cell) {
+    const antic = str(T.files[i][T.col(camp)]);
+    if (antic === str(valor)) return;
+    T.posa(i, camp, valor);
+    const pref = camp === 'data' ? 'data' : camp.endsWith('_data') ? camp.slice(0, -5) : null;
+    if (pref && (T.tab === 'Persones' || T.tab === 'Unions')) {
+      const [, any, ordre, precisio, qual] = dateCells(valor ? String(valor) : undefined);
+      for (const [c, v] of [[`${pref}_any`, any], [`${pref}_ordre`, ordre], [`${pref}_precisio`, precisio], [`${pref}_qual`, qual]] as [string, Cell][])
+        if (T.te(c)) T.posa(i, c, v);
+    }
+    this.log(entitat, id, camp, antic, str(valor));
+  }
+
+  private text(v: unknown, camp: string): string | null {
+    if (v === null || v === undefined) return null;
+    if (typeof v !== 'string') throw err('validacio', `«${camp}» ha de ser text.`);
+    const s = v.trim().replace(/\r\n?/g, '\n');
+    if (s.length > MAX_TEXT) throw err('validacio', `«${camp}» és massa llarg (màxim ${MAX_TEXT} caràcters).`);
+    if (s.startsWith('=')) throw err('validacio', `«${camp}» no pot començar amb «=» (el full ho prendria per una fórmula).`);
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)) throw err('validacio', `«${camp}» té caràcters de control.`);
+    return s || null;
+  }
+
+  private campsPersona(camps: CampsPersona | undefined): Record<string, Cell> {
+    if (camps === undefined) return {};
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps.');
+    const out: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_PERSONA as readonly string[]).includes(k)) throw err('peticio', `Persones no té el camp editable «${k}».`);
+      if (k === 'difunt') {
+        if (typeof v !== 'boolean') throw err('validacio', '«difunt» ha de ser cert o fals.');
+        out[k] = v;
+      } else if (k === 'sexe') {
+        const s = String(v ?? '').trim().toUpperCase() || 'U';
+        if (!['M', 'F', 'U'].includes(s)) throw err('validacio', 'El sexe ha de ser M, F o U (desconegut).');
+        out[k] = s;
+      } else out[k] = this.text(v, k);
+      if (k.endsWith('_data') && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
+      if (k.endsWith('_lloc') && out[k]) this.comprovaLloc(String(out[k]));
+    }
+    return out;
+  }
+  private campsUnio(camps: CampsUnio | undefined): Record<string, Cell> {
+    if (camps === undefined) return {};
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps.');
+    const out: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_UNIO as readonly string[]).includes(k)) throw err('peticio', `Unions no té el camp editable «${k}».`);
+      out[k] = this.text(v, k);
+      if (k === 'tipus' && !TIPUS_UNIO.includes(String(out[k] ?? ''))) throw err('validacio', `El tipus d'unió ha de ser ${TIPUS_UNIO.join(', ')}.`);
+      if (k === 'data' && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
+      if (k === 'lloc' && out[k]) this.comprovaLloc(String(out[k]));
+    }
+    return out;
+  }
+  private comprovaLloc(nom: string) {
+    const L = this.E.taula('Llocs');
+    if (L.troba((i) => L.txt(i, 'arbre') === this.arbre && L.txt(i, 'nom') === nom) < 0) this.avisos.push(`El lloc «${nom}» no és a la pestanya Llocs.`);
+  }
+
+  private nouId(T: Taula, prefix: string): string {
+    let max = 0;
+    for (let i = 0; i < T.files.length; i++) {
+      if (T.txt(i, 'arbre') !== this.arbre) continue;
+      const m = T.txt(i, 'id').match(new RegExp(`^${prefix}(\\d+)$`));
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    return `${prefix}${max + 1}`;
+  }
+  private idNou(T: Taula, op: { id?: string; nou?: string }, prefix: string, que: string): string {
+    if (op.nou !== undefined && (typeof op.nou !== 'string' || !/^[A-Za-z0-9_]{1,20}$/.test(op.nou))) throw err('peticio', '«nou» ha de ser un nom curt (lletres, xifres, _).');
+    if (op.nou && this.refs[op.nou]) throw err('peticio', `«${op.nou}» ja s'ha fet servir en aquesta petició.`);
+    let id: string;
+    if (op.id !== undefined) {
+      if (typeof op.id !== 'string' || !ID_VALID.test(op.id)) throw err('validacio', 'L\'id només pot tenir lletres, xifres, «_» i «-» (màxim 40).');
+      if (this.fila(T, op.id) >= 0) throw err('validacio', `Ja hi ha ${que} amb l'id «${op.id}» (encara que estigui eliminada, els ids no es reaprofiten).`);
+      id = op.id;
+    } else id = this.nouId(T, prefix);
+    if (op.nou) this.refs[op.nou] = id;
+    this.ids[op.nou || id] = id;
+    return id;
+  }
+
+  // ── Operacions ──────────────────────────────────────────────────────────
+  aplica(op: Op) {
+    this.tipusOp = op.tipus;
+    const { P, U, F } = this;
+    switch (op.tipus) {
+      case 'editaPersona': {
+        const id = this.resol(op.id, 'l\'id de la persona');
+        const i = this.viva(P, id, 'persona');
+        for (const [k, v] of Object.entries(this.campsPersona(op.camps))) this.posa(P, i, 'persona', id, k, v);
+        this.afectats.add(id);
+        return;
+      }
+      case 'editaUnio': {
+        const id = this.resol(op.id, 'l\'id de la unió');
+        const i = this.viva(U, id, 'unio');
+        for (const [k, v] of Object.entries(this.campsUnio(op.camps))) this.posa(U, i, 'unio', id, k, v);
+        this.parella(i).forEach((p) => this.afectats.add(p));
+        return;
+      }
+      case 'creaPersona': {
+        const camps = this.campsPersona(op.camps ?? {});
+        const id = this.idNou(P, op, 'P', 'una persona');
+        const fila: Record<string, Cell> = { arbre: this.arbre, id, sexe: 'U', difunt: false, eliminada: false, ...camps };
+        for (const d of ['naix', 'mort']) {
+          const v = fila[`${d}_data`];
+          if (v) {
+            const [, any, ordre, precisio, qual] = dateCells(String(v));
+            Object.assign(fila, { [`${d}_any`]: any, [`${d}_ordre`]: ordre, [`${d}_precisio`]: precisio, [`${d}_qual`]: qual });
+          }
+        }
+        P.afegeix(fila);
+        this.log('persona', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ sexe: fila.sexe, ...camps }).filter(([, v]) => v !== null && v !== '' && v !== false))));
+        this.afectats.add(id);
+        return;
+      }
+      case 'creaUnio': {
+        const camps = this.campsUnio(op.camps);
+        const parella = (op.parella ?? []).map((p, k) => this.resol(p, `la parella ${k + 1}`));
+        if (!Array.isArray(op.parella ?? []) || parella.length > 2) throw err('validacio', 'Una unió té com a molt dues persones.');
+        if (parella.length === 2 && parella[0] === parella[1]) throw err('validacio', 'Una persona no pot formar parella amb ella mateixa.');
+        parella.forEach((p) => this.viva(P, p, 'persona'));
+        if (parella.length === 2) {
+          const ja = U.troba((u) => U.txt(u, 'arbre') === this.arbre && !U.bool(u, 'eliminada') && parella.every((p) => this.parella(u).includes(p)));
+          if (ja >= 0) this.avisos.push(`Ja hi ha una unió entre ${this.nom(parella[0])} i ${this.nom(parella[1])} (${U.txt(ja, 'id')}).`);
+        }
+        const id = this.idNou(U, op, 'U', 'una unió');
+        const fila: Record<string, Cell> = { arbre: this.arbre, id, parella1: parella[0] ?? null, parella2: parella[1] ?? null, tipus: 'desconegut', eliminada: false, ...camps };
+        if (fila.data) {
+          const [, any, ordre, precisio, qual] = dateCells(String(fila.data));
+          Object.assign(fila, { data_any: any, data_ordre: ordre, data_precisio: precisio, data_qual: qual });
+        }
+        U.afegeix(fila);
+        this.log('unio', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ parella1: fila.parella1, parella2: fila.parella2, tipus: fila.tipus, ...camps }).filter(([, v]) => v !== null && v !== ''))));
+        parella.forEach((p) => this.afectats.add(p));
+        return;
+      }
+      case 'afegeixFill': {
+        const unio = this.resol(op.unio, 'la unió');
+        const fill = this.resol(op.fill, 'el fill');
+        const u = this.viva(U, unio, 'unio');
+        this.viva(P, fill, 'persona');
+        const pares = this.parella(u);
+        if (pares.includes(fill)) throw err('validacio', `${this.nom(fill)} no pot ser fill i pare o mare de la mateixa unió.`);
+        const desc = this.descendents(fill);
+        for (const p of pares)
+          if (desc.has(p)) throw err('validacio', `${this.nom(fill)} no pot ser fill de ${this.nom(p)}: ${this.nom(p)} ja és descendent seu.`);
+        const ja = this.filaFill(unio, fill);
+        if (ja >= 0 && !F.bool(ja, 'eliminada')) throw err('validacio', `${this.nom(fill)} ja és fill d'aquesta unió.`);
+        const altres = F.troba((i) => F.txt(i, 'arbre') === this.arbre && F.txt(i, 'fill') === fill && !F.bool(i, 'eliminada') && F.txt(i, 'unio') !== unio && this.unioActiva(F.txt(i, 'unio')));
+        if (altres >= 0) this.avisos.push(`${this.nom(fill)} ja era fill d'una altra unió (${F.txt(altres, 'unio')}).`);
+        if (op.ordre !== undefined && (typeof op.ordre !== 'number' || !Number.isFinite(op.ordre))) throw err('validacio', 'L\'ordre ha de ser un número.');
+        if (ja >= 0) {
+          this.posa(F, ja, 'fill', `${unio}>${fill}`, 'eliminada', false);
+          if (op.ordre !== undefined) this.posa(F, ja, 'fill', `${unio}>${fill}`, 'ordre', op.ordre);
+        } else {
+          let max = 0;
+          for (let i = 0; i < F.files.length; i++) if (F.txt(i, 'arbre') === this.arbre && F.txt(i, 'unio') === unio) max = Math.max(max, Number(F.txt(i, 'ordre')) || 0);
+          const ordre = op.ordre ?? max + 1;
+          F.afegeix({ arbre: this.arbre, unio, ordre, fill, relacio: 'biològic', eliminada: false });
+          this.log('fill', `${unio}>${fill}`, CAMP_FILA, '', JSON.stringify({ ordre, relacio: 'biològic' }));
+        }
+        [fill, ...pares].forEach((p) => this.afectats.add(p));
+        return;
+      }
+      case 'treuFill': {
+        const unio = this.resol(op.unio, 'la unió');
+        const fill = this.resol(op.fill, 'el fill');
+        const i = this.filaFill(unio, fill);
+        if (i < 0 || F.bool(i, 'eliminada')) throw err('validacio', `${this.nom(fill)} no és fill de la unió «${unio}».`);
+        this.posa(F, i, 'fill', `${unio}>${fill}`, 'eliminada', true);
+        return;
+      }
+      case 'posaParella': {
+        const unio = this.resol(op.unio, 'la unió');
+        const p = this.resol(op.persona, 'la persona');
+        const u = this.viva(U, unio, 'unio');
+        this.viva(P, p, 'persona');
+        const ara = this.parella(u);
+        if (ara.includes(p)) throw err('validacio', `${this.nom(p)} ja és a la unió «${unio}».`);
+        if (ara.length >= 2) throw err('validacio', `La unió «${unio}» ja té dues persones.`);
+        const fills = this.fillsDe(unio);
+        if (fills.includes(p)) throw err('validacio', `${this.nom(p)} no pot ser pare o mare i fill de la mateixa unió.`);
+        for (const f of fills)
+          if (f === p || this.descendents(f).has(p)) throw err('validacio', `${this.nom(p)} no pot ser pare o mare de ${this.nom(f)}: ja n'és descendent.`);
+        const camp = U.txt(u, 'parella1') ? 'parella2' : 'parella1';
+        this.posa(U, u, 'unio', unio, camp, p);
+        [p, ...fills].forEach((x) => this.afectats.add(x));
+        return;
+      }
+      case 'treuParella': {
+        const unio = this.resol(op.unio, 'la unió');
+        const p = this.resol(op.persona, 'la persona');
+        const u = this.viva(U, unio, 'unio');
+        const camp = U.txt(u, 'parella1') === p ? 'parella1' : U.txt(u, 'parella2') === p ? 'parella2' : null;
+        if (!camp) throw err('validacio', `${this.nom(p)} no és a la unió «${unio}».`);
+        this.posa(U, u, 'unio', unio, camp, null);
+        return;
+      }
+      case 'elimina':
+      case 'recupera': {
+        if (op.entitat !== 'persona' && op.entitat !== 'unio') throw err('peticio', 'Només es poden eliminar persones o unions.');
+        const T = op.entitat === 'persona' ? P : U;
+        const id = this.resol(op.id, 'l\'id');
+        const i = this.fila(T, id);
+        const nom = op.entitat === 'persona' ? 'persona' : 'unió';
+        if (i < 0) throw err('validacio', `No hi ha cap ${nom} «${id}» a l'arbre.`);
+        const eliminada = T.bool(i, 'eliminada');
+        if (op.tipus === 'elimina' && eliminada) throw err('validacio', `La ${nom} «${id}» ja està eliminada.`);
+        if (op.tipus === 'recupera' && !eliminada) throw err('validacio', `La ${nom} «${id}» no està eliminada.`);
+        if (op.tipus === 'elimina' && op.entitat === 'persona') {
+          let parelles = 0;
+          for (let u = 0; u < U.files.length; u++) if (U.txt(u, 'arbre') === this.arbre && !U.bool(u, 'eliminada') && this.parella(u).includes(id)) parelles++;
+          const fill = F.troba((k) => F.txt(k, 'arbre') === this.arbre && F.txt(k, 'fill') === id && !F.bool(k, 'eliminada')) >= 0;
+          if (parelles || fill) this.avisos.push(`${this.nom(id)} desapareix de ${parelles} ${parelles === 1 ? 'unió' : 'unions'} com a parella${fill ? ' i de la llista de fills dels seus pares' : ''}.`);
+        }
+        this.posa(T, i, op.entitat, id, 'eliminada', op.tipus === 'elimina');
+        return;
+      }
+      case 'fixaPosicio': {
+        const id = this.resol(op.id, 'l\'id');
+        if (op.element !== 'persona' && op.element !== 'unio') throw err('peticio', 'L\'element ha de ser persona o unio.');
+        if (typeof op.disposicio !== 'string' || !ID_VALID.test(op.disposicio)) throw err('peticio', 'Falta la disposició.');
+        if (![op.x, op.y].every((v) => typeof v === 'number' && Number.isFinite(v))) throw err('validacio', 'Les coordenades han de ser números.');
+        this.viva(op.element === 'persona' ? P : U, id, op.element);
+        const S = this.E.taula('Posicions');
+        const k = `${op.disposicio}/${op.element}/${id}`;
+        const fixada = op.fixada ?? true;
+        const i = S.troba((r) => S.txt(r, 'arbre') === this.arbre && S.txt(r, 'disposicio') === op.disposicio && S.txt(r, 'element') === op.element && S.txt(r, 'id') === id);
+        if (i >= 0) {
+          this.posa(S, i, 'posicio', k, 'x', op.x);
+          this.posa(S, i, 'posicio', k, 'y', op.y);
+          this.posa(S, i, 'posicio', k, 'fixada', fixada);
+          if (S.bool(i, 'eliminada')) this.posa(S, i, 'posicio', k, 'eliminada', false);
+        } else {
+          S.afegeix({ arbre: this.arbre, disposicio: op.disposicio, element: op.element, id, x: op.x, y: op.y, fixada, eliminada: false });
+          this.log('posicio', k, CAMP_FILA, '', JSON.stringify({ x: op.x, y: op.y, fixada }));
+        }
+        return;
+      }
+      case 'desaDecisions': {
+        if (typeof op.valor !== 'string' || op.valor.length > MAX_DECISIONS) throw err('validacio', 'Les decisions han de ser un text JSON (màxim 45.000 caràcters).');
+        let d: { versio?: unknown; girades?: unknown; costats?: unknown };
+        try {
+          d = JSON.parse(op.valor);
+        } catch {
+          throw err('validacio', 'Les decisions no són un JSON vàlid.');
+        }
+        if (!d || typeof d.versio !== 'string' || !Array.isArray(d.girades) || !d.costats || typeof d.costats !== 'object')
+          throw err('validacio', 'Les decisions han de tenir versio, girades i costats.');
+        const C = this.E.taula('Config');
+        const k = `motor.${this.arbre}.decisions`;
+        const i = C.troba((r) => C.txt(r, 'clau') === k);
+        if (i >= 0) this.posa(C, i, 'config', k, 'valor', op.valor);
+        else {
+          C.afegeix({ clau: k, valor: op.valor, descripcio: 'Decisions de l\'optimitzador del mapa (les desa el visor)' });
+          this.log('config', k, CAMP_FILA, '', op.valor);
+        }
+        return;
+      }
+      case 'desfes':
+        throw err('peticio', 'Desfer ha d\'anar sol a la petició.');
+    }
+  }
+  private unioActiva(id: string): boolean {
+    const i = this.fila(this.U, id);
+    return i >= 0 && !this.U.bool(i, 'eliminada');
+  }
+
+  // ── Desfer ──────────────────────────────────────────────────────────────
+  desfes(quina: string) {
+    this.tipusOp = 'desfes';
+    if (typeof quina !== 'string' || !quina) throw err('peticio', 'Falta quina operació s\'ha de desfer.');
+    const K = this.E.taula('Canvis');
+    const tots = llegeixCanvis(K).filter((f) => f.c.arbre === this.arbre);
+    let op = quina;
+    if (quina === 'darrera') {
+      const meves = tots.filter((f) => f.c.usuari === this.acces.nom && f.c.estat === 'aplicada' && f.c.tipus !== 'desfes');
+      if (!meves.length) throw err('validacio', 'No tens cap operació per desfer.');
+      op = meves.reduce((a, b) => (b.c.rev > a.c.rev ? b : a)).c.op;
+    }
+    const files = tots.filter((f) => f.c.op === op);
+    if (!files.length) throw err('validacio', `No hi ha cap operació «${op}» en aquest arbre.`);
+    if (files.some((f) => f.c.estat === 'desfeta')) throw err('validacio', `L'operació ${op} ja s'ha desfet.`);
+    const rev = files[0].c.rev;
+    const posteriors = tots.filter((f) => f.c.rev > rev && f.c.estat === 'aplicada');
+    this.desfa = op;
+
+    for (const { c } of [...files].sort((a, b) => b.i - a.i)) {
+      const mateixa = posteriors.filter((f) => clau(f.c) === clau(c)).map((f) => f.c);
+      const conflicte = (detall: string, cs: Canvi[]): never => {
+        throw err('conflicte', `No es pot desfer ${op}: ${detall}${cs.length ? ` (${resumCanvis(cs)})` : ''}. Desfés primer els canvis posteriors o corregeix-ho a mà.`, { canvis: cs });
+      };
+      const { T, i } = this.filaDe(c);
+      if (i < 0) conflicte(`no es troba la fila de ${c.entitat} ${c.id_entitat}`, []);
+      if (c.camp === CAMP_FILA) {
+        // Desfer una creació: es marca com a eliminada (o es buida el valor de Config). Ningú no l'ha de tocar després.
+        const editada = mateixa.filter((x) => x.tipus !== 'desfes');
+        if (editada.length) conflicte(`${c.entitat} ${c.id_entitat} s'ha modificat després`, editada);
+        if (c.entitat === 'config') this.posa(T, i, c.entitat, c.id_entitat, 'valor', null);
+        else if (!T.bool(i, 'eliminada')) this.posa(T, i, c.entitat, c.id_entitat, 'eliminada', true);
+      } else {
+        const ara = str(T.files[i][T.col(c.camp)]);
+        if (ara !== c.valor_nou) conflicte(`${c.entitat} ${c.id_entitat} · ${c.camp} ja no val «${c.valor_nou}» sinó «${ara}»`, mateixa.filter((x) => x.camp === c.camp));
+        this.posa(T, i, c.entitat, c.id_entitat, c.camp, tipat(T.tab, c.camp, c.valor_antic));
+      }
+      for (const p of [c.id_entitat, ...c.id_entitat.split('>')]) if (c.entitat === 'persona' || c.entitat === 'fill') this.afectats.add(p);
+    }
+    for (const f of files) K.posa(f.i, 'estat', 'desfeta');
+  }
+
+  private filaDe(c: Canvi): { T: Taula; i: number } {
+    switch (c.entitat) {
+      case 'persona':
+        return { T: this.P, i: this.fila(this.P, c.id_entitat) };
+      case 'unio':
+        return { T: this.U, i: this.fila(this.U, c.id_entitat) };
+      case 'fill': {
+        const [u, f] = c.id_entitat.split('>');
+        return { T: this.F, i: this.filaFill(u, f) };
+      }
+      case 'posicio': {
+        const S = this.E.taula('Posicions');
+        const [d, el, id] = c.id_entitat.split('/');
+        return { T: S, i: S.troba((r) => S.txt(r, 'arbre') === this.arbre && S.txt(r, 'disposicio') === d && S.txt(r, 'element') === el && S.txt(r, 'id') === id) };
+      }
+      case 'config': {
+        const C = this.E.taula('Config');
+        return { T: C, i: C.troba((r) => C.txt(r, 'clau') === c.id_entitat) };
+      }
+    }
+    return { T: this.P, i: -1 };
+  }
+}
+
+// ── Avisos (no impedeixen desar) ──────────────────────────────────────────
+const MESOS: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const diesMes = (m: number, a?: number) => (m === 2 ? (a === undefined || (a % 4 === 0 && (a % 100 !== 0 || a % 400 === 0)) ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31);
+
+const MES = `(?:${Object.keys(MESOS).join('|')})`;
+const DATA = `(?:(?:\\d{1,2} )?${MES} \\d{3,4}|\\d{3,4}(?:/\\d{2})?|\\d{1,2} ${MES})`;
+const GEDCOM = new RegExp(`^(?:(?:(?:ABT|CAL|EST|BEF|AFT|FROM|TO|INT) )?${DATA}|BET ${DATA} AND ${DATA}|FROM ${DATA} TO ${DATA})$`, 'i');
+/** El text (ja en forma canònica) segueix la gramàtica de dates GEDCOM que fa servir l'arbre. */
+export const esGedcom = (d: string) => GEDCOM.test(d);
+
+/** Avisos sobre el text d'una data GEDCOM: dies que no existeixen, anys futurs, «BET» al revés, text que no s'entén. */
+export function avisosData(text: string, camp: string, ara = new Date()): string[] {
+  const out: string[] = [];
+  const d = canonDate(text);
+  const p = parseDate(d);
+  if (!esGedcom(d)) out.push(`${camp}: «${text}» no és una data GEDCOM (per exemple «9 Feb 1900», «ABT 1900», «BET 1880 AND 1890», «9 Feb»).`);
+  for (const m of d.matchAll(/(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{3,4}))?/g)) {
+    const mes = MESOS[m[2].toUpperCase()];
+    if (mes && Number(m[1]) > diesMes(mes, m[3] ? Number(m[3]) : undefined)) out.push(`${camp}: el dia ${m[1]} ${m[2]} no existeix${m[3] ? ` el ${m[3]}` : ''}.`);
+    if (mes && Number(m[1]) === 0) out.push(`${camp}: el dia 0 no existeix.`);
+  }
+  if (p.year !== undefined && p.year > ara.getFullYear()) out.push(`${camp}: l'any ${p.year} és al futur.`);
+  const bet = d.match(/BET\D*?(\d{3,4}).*?AND\D*?(\d{3,4})/i);
+  if (bet && Number(bet[1]) > Number(bet[2])) out.push(`${camp}: «entre ${bet[1]} i ${bet[2]}» té els anys al revés.`);
+  return out;
+}
+
+/** Coherència entre les dates d'unes persones i les dels seus pares i fills (només avisos). */
+export function avisosCoherencia(E: { taula(t: TabName): Taula }, arbre: string, ids: Set<string>, ara = new Date()): string[] {
+  if (!ids.size) return [];
+  const P = E.taula('Persones');
+  const U = E.taula('Unions');
+  const F = E.taula('Fills');
+  const pers = new Map<string, { nom: string; sexe: string; naix?: number; mort?: number }>();
+  for (let i = 0; i < P.files.length; i++) {
+    if (P.txt(i, 'arbre') !== arbre || P.bool(i, 'eliminada')) continue;
+    const id = P.txt(i, 'id');
+    const nom = [P.txt(i, 'noms'), P.txt(i, 'cognom1')].filter(Boolean).join(' ') || id;
+    pers.set(id, { nom: nom === id ? id : `${nom} (${id})`, sexe: P.txt(i, 'sexe'), naix: parseDate(P.txt(i, 'naix_data')).year, mort: parseDate(P.txt(i, 'mort_data')).year });
+  }
+  const out: string[] = [];
+  for (const id of ids) {
+    const p = pers.get(id);
+    if (!p) continue;
+    if (p.naix !== undefined && p.mort !== undefined) {
+      if (p.mort < p.naix) out.push(`${p.nom}: mor (${p.mort}) abans de néixer (${p.naix}).`);
+      else if (p.mort - p.naix > 110) out.push(`${p.nom}: hauria viscut ${p.mort - p.naix} anys.`);
+    }
+    if (p.naix !== undefined && p.mort === undefined && ara.getFullYear() - p.naix > 110 && !vbool(P.txt(P.troba((i) => P.txt(i, 'arbre') === arbre && P.txt(i, 'id') === id), 'difunt')))
+      out.push(`${p.nom}: va néixer el ${p.naix} i no consta com a difunt.`);
+  }
+  const unions = new Map<string, string[]>();
+  for (let u = 0; u < U.files.length; u++)
+    if (U.txt(u, 'arbre') === arbre && !U.bool(u, 'eliminada')) unions.set(U.txt(u, 'id'), [U.txt(u, 'parella1'), U.txt(u, 'parella2')].filter(Boolean));
+  const unionsDeFill = new Map<string, string[]>();
+  for (let i = 0; i < F.files.length; i++) {
+    if (F.txt(i, 'arbre') !== arbre || F.bool(i, 'eliminada')) continue;
+    const u = F.txt(i, 'unio');
+    const f = F.txt(i, 'fill');
+    const pares = unions.get(u);
+    if (!pares) continue;
+    unionsDeFill.set(f, [...(unionsDeFill.get(f) ?? []), u]);
+    for (const pid of pares) {
+      if (!ids.has(pid) && !ids.has(f)) continue;
+      const pa = pers.get(pid);
+      const fi = pers.get(f);
+      if (!pa || !fi || fi.naix === undefined) continue;
+      if (pa.naix !== undefined) {
+        const edat = fi.naix - pa.naix;
+        const max = pa.sexe === 'F' ? 55 : 80;
+        if (edat < 0) out.push(`${fi.nom} neix ${-edat} anys abans que ${pa.nom}, que en consta com a pare o mare.`);
+        else if (edat < 12) out.push(`${pa.nom} tenia ${edat} anys quan va néixer ${fi.nom}.`);
+        else if (edat > max) out.push(`${pa.nom} tenia ${edat} anys quan va néixer ${fi.nom}.`);
+      }
+      if (pa.mort !== undefined && fi.naix > pa.mort + (pa.sexe === 'F' ? 0 : 1)) out.push(`${fi.nom} neix (${fi.naix}) després de la mort de ${pa.nom} (${pa.mort}).`);
+    }
+  }
+  for (const id of ids) {
+    const us = unionsDeFill.get(id) ?? [];
+    if (us.length > 1) out.push(`${pers.get(id)?.nom ?? id} és fill de ${us.length} unions (${us.join(', ')}).`);
+  }
+  return out;
+}
