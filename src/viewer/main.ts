@@ -4,6 +4,7 @@
 import type { Layout } from '../model/types';
 import type { DadesFitxa, MapData, VPerson } from '../viz/mapData';
 import { muntaConfiguracio } from './configuracio';
+import { creaVentall } from './ventall';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
 import { amagats, blocsPlegables, linkKey, posicions, snapshot, traca } from '../viz/refold';
@@ -551,7 +552,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     cos.innerHTML =
       `<div class="fitxa" style="--c:${PALETTE[p.ll]};--t:${textOn(PALETTE[p.ll])}"><h2>${esc(p.n || '?')}</h2><p class="cog">${esc([p.c1, p.c2].filter(Boolean).join(' ') || 'Cognoms desconeguts')}</p>` +
       `<p>${esc(meta(p) || 'Sense dates ni lloc')}</p><p class="gn">${esc(genNom(p.g))}, llinatge ${esc(ll?.nom ?? '')}${p.col ? ', avantpassat directe' : ''}</p></div>` +
-      `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button>` +
+      `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button><button data-acc="ventall">Ventall</button>` +
       (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}">${plegats.has(bl.id) ? 'Desplega' : 'Plega'} el bloc ${esc(bl.nom)}</button>` : '') +
       `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
       (opts.detall ? '<div id="detall"></div>' : llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real)));
@@ -595,6 +596,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       $('#avis').textContent = `Toca una altra persona del mapa o cerca-la per veure el parentiu amb ${nomComplet(byId.get(focus)!)}.`;
     }
     if (acc === 'centra' && focus) encaixa([focus]);
+    if (acc === 'ventall' && focus) ventall.obre(focus);
     if (acc === 'plega') plega((t.closest('[data-acc]') as HTMLElement).dataset.bl!, true);
     if (acc === 'inverteix' && parentiu) mostraParentiu(parentiu.b, parentiu.a);
     if (acc === 'centra-cami' && parentiu) encaixa(parentiu.k.cami);
@@ -817,6 +819,17 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       cos.scrollTop = dalt;
     }
   }
+  // ---- Ventall d'ascendents (4.4) -------------------------------------------------------------
+  const ventall = creaVentall({
+    md: () => md,
+    pares: (id) => kin.pares(id),
+    measure,
+    fontCss: opts.fontCss,
+    obreAlMapa: (id) => {
+      selecciona(id);
+      encaixa([id]);
+    },
+  });
   muntaConfiguracio({ llinatges: () => md.llinatges.map((l) => l.nom), repinta });
   $('#expsvg').addEventListener('click', async () => descarrega(`arbre-${md.arbre}${ambFotos() ? '-amb-fotos' : ''}.svg`, (await poster(true)).svg, 'image/svg+xml'));
   $('#exppdf').addEventListener('click', async () => {

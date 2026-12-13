@@ -369,6 +369,18 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #estadistiques .persona { border:0; background:none; padding:4px 0; font-weight:700; color:var(--lila); text-decoration:underline; min-height:32px; }
 @media (max-width: 500px) { #estadistiques .cos { padding:10px; } #estadistiques .graella { grid-template-columns:1fr; } #estadistiques .tile b { font-size:26px; } }
 
+/* Ventall d'ascendents (4.4) */
+#ventall { position:fixed; inset:0; z-index:94; background:#fff; display:flex; flex-direction:column; }
+#ventall[hidden] { display:none; }
+#ventall .cap { display:flex; align-items:center; gap:10px; padding:8px 16px; border-bottom:1px solid var(--rule); flex-wrap:wrap; }
+#ventall .cap h2 { margin:0; font-size:19px; flex:1 1 240px; }
+#ventall .lienzo { flex:1; min-height:0; padding:8px; overflow:hidden; touch-action:none; }
+#ventall .lienzo svg { width:100%; height:100%; display:block; transform-origin:50% 50%; }
+#ventall .seg { cursor:pointer; }
+#ventall path.seg:hover { filter:brightness(.94); }
+#ventall .seg.sel { stroke:#111 !important; stroke-width:3 !important; }
+#ventall .peu-ventall { margin:0; padding:8px 16px 12px; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-height:62px; }
+
 #print { display:none; }
 @media print {
   html, body { height:auto; overflow:visible; }
