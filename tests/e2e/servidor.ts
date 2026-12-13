@@ -1,0 +1,51 @@
+// Servidor de proves de navegador (4.5), sense cap dada real: serveix dist/ i fa d'Apps Script amb el Codi.gs de
+// debò i Google simulat, sobre l'arbre inventat de tests/e2e/arbreProva.ts.
+//   ARBRE_API= npm run web && npx tsx tests/e2e/servidor.ts      → http://localhost:8766/?api=http://localhost:8766/api
+// Codis: «edi» (editor), «lec» (lector). RETARD=1500 simula l'Apps Script. /peticions compta les crides.
+import { createServer } from 'node:http';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import { carregaGas } from '../../src/node/gas';
+import type { Cell } from '../../src/sheet/schema';
+import { buildTabs } from '../../src/sheet/toSheet';
+import { arbreProva, LLOCS } from './arbreProva';
+
+const PORT = +(process.env.PORT ?? 8766);
+const RETARD = +(process.env.RETARD ?? 0);
+const DIST = resolve(import.meta.dirname, '../../dist');
+const t = arbreProva();
+const fulls = buildTabs({
+  arbres: [{ id: t.id, arrel: t.arrel, tree: t }],
+  layouts: [],
+  llocs: LLOCS.map((l) => ({ arbre: t.id, nom: l.nom, nomLocal: l.nom, ambit: l.ambit })),
+  correccions: [],
+  enllacos: [],
+}) as unknown as Record<string, Cell[][]>;
+const CODIS = { edi: { nom: 'Editor', arbres: [t.id], rol: 'editor' }, lec: { nom: 'Lector', arbres: [t.id], rol: 'lector' } };
+const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS), FULL_ID: 'proves', ENTORN: 'proves' });
+gas.preparaFull();
+let peticions = 0;
+const TIPUS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+const espera = () => new Promise((r) => setTimeout(r, RETARD));
+
+createServer(async (req, res) => {
+  const url = new URL(req.url!, `http://localhost:${PORT}`);
+  if (url.pathname === '/peticions') return res.end(String(peticions));
+  if (url.pathname === '/api') {
+    peticions++;
+    await espera();
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') {
+      let cos = '';
+      for await (const c of req) cos += c;
+      return res.end(gas.doPost({ postData: { contents: cos, type: 'text/plain' } }).getContent());
+    }
+    return res.end(gas.doGet({ parameter: Object.fromEntries(url.searchParams) }).getContent());
+  }
+  let f = join(DIST, decodeURIComponent(url.pathname));
+  if (existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
+  if (!f.startsWith(DIST) || !existsSync(f)) return ((res.statusCode = 404), res.end());
+  res.setHeader('Content-Type', TIPUS[extname(f)] ?? 'application/octet-stream');
+  res.end(readFileSync(f));
+}).listen(PORT, () => console.log(`http://localhost:${PORT}/?api=http://localhost:${PORT}/api  (codis: edi, lec)`));

@@ -20,7 +20,8 @@
     "full": "tsx scripts/full.ts",
     "web": "tsx scripts/web.ts",
     "decisions": "tsx scripts/decisions.ts",
-    "gas": "tsx scripts/gas.ts"
+    "gas": "tsx scripts/gas.ts",
+    "e2e:servidor": "tsx tests/e2e/servidor.ts"
   },
   "license": "UNLICENSED",
   "devDependencies": {

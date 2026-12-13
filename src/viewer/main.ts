@@ -5,6 +5,7 @@ import type { Layout } from '../model/types';
 import type { DadesFitxa, MapData, VPerson } from '../viz/mapData';
 import { muntaConfiguracio } from './configuracio';
 import { creaVentall } from './ventall';
+import { muntaMenuMobil } from './menuMobil';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
 import { amagats, blocsPlegables, linkKey, posicions, snapshot, traca } from '../viz/refold';
@@ -29,6 +30,8 @@ export interface OpcionsVisor {
   };
   /** Fotos (3.4): les miniatures en data URL per al pòster, per persona (només si se'n demanen). */
   fotosPoster?: () => Promise<Map<string, string>>;
+  /** 4.5: altres descàrregues del menú Exporta (còpia de les dades). */
+  exportacions?: { titol: string; desc: string; fes(): void | Promise<void> }[];
 }
 
 /** El que el visor deixa fer servir a la fitxa completa. */
@@ -792,6 +795,17 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     a.click();
     setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
   }
+  if (opts.exportacions?.length) {
+    const op = $('#exporta .opcions');
+    op.insertAdjacentHTML('beforeend', '<p class="capopc">Còpia de les dades</p>');
+    for (const x of opts.exportacions) {
+      const b = document.createElement('button');
+      b.innerHTML = `${esc(x.titol)}<small>${esc(x.desc)}</small>`;
+      b.addEventListener('click', () => void x.fes());
+      op.append(b);
+    }
+  }
+  muntaMenuMobil();
   document.querySelectorAll('details.menu .opcions button').forEach((b) => b.addEventListener('click', () => b.closest('details')!.removeAttribute('open')));
   // 4.1: els desplegables (Exporta…) es tanquen tocant fora o amb Esc.
   const menusOberts = () => document.querySelectorAll<HTMLDetailsElement>('details.menu[open]');

@@ -19,7 +19,9 @@ import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbre
 import { oblidaMinis } from './memoriaFotos';
 import { MotorMapa } from './motorMapa';
 import { Sessio, transportWeb } from './sessio';
-import { DISPOSICIO_VISOR } from '../sheet/schema';
+import { capcalera, DISPOSICIO_VISOR, TABS, type Cell, type Tabs } from '../sheet/schema';
+import { writeXlsx } from '../sheet/xlsxEscriu';
+import { exportGedcom } from '../export/gedcom';
 import { esc } from '../viz/theme';
 
 declare const __API__: string;
@@ -121,6 +123,16 @@ const clauDe = (codi: string, r: RespostaOk): Clau => ({
   rol: r.rol,
   arbres: r.arbresInfo ?? (r.arbres ?? [r.arbre]).map((id) => ({ id, nom: id === r.arbre ? r.nom : id })),
 });
+
+const avui = () => new Date().toISOString().slice(0, 10);
+function baixa(nom: string, dades: string | Uint8Array, tipus: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([dades as BlobPart], { type: tipus }));
+  a.download = nom;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
+}
 
 // ── Arbres oberts ─────────────────────────────────────────────────────────
 /** Un arbre obert en aquesta pestanya: la seva còpia, el mapa calculat i la fitxa. Tornar-hi no demana res. */
@@ -330,6 +342,27 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
         tanca: () => actiu!.fitxa.tanca(),
       },
       fotosPoster: () => actiu!.galeria.perPoster(),
+      // 4.5: còpia de les dades de l'arbre que es veu, feta al navegador amb la còpia de la pestanya.
+      exportacions: [
+        {
+          titol: 'GEDCOM',
+          desc: 'Per obrir l’arbre amb altres programes de genealogia',
+          fes: () => {
+            const a = actiu!;
+            baixa(`${a.id}-${avui()}.ged`, exportGedcom(a.sessio.tree, { fitxer: `${a.id}.ged` }), 'text/plain;charset=utf-8');
+          },
+        },
+        {
+          titol: 'Full de càlcul (Excel)',
+          desc: 'Totes les pestanyes d’aquest arbre, tal com són ara',
+          fes: () => {
+            const a = actiu!;
+            const fulls = a.sessio.instantania().fulls as Record<string, Cell[][]>;
+            const tabs = Object.fromEntries(TABS.map((t) => [t, fulls[t]?.length ? fulls[t] : [capcalera(t)]])) as Tabs;
+            baixa(`${a.id}-${avui()}.xlsx`, writeXlsx(tabs), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+          },
+        },
+      ],
       arrossega: {
         pot: () => !!actiu?.sessio.editor && !actiu.sessio.desant,
         fixa: async (id, x, y) => {

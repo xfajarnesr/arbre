@@ -381,6 +381,17 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #ventall .seg.sel { stroke:#111 !important; stroke-width:3 !important; }
 #ventall .peu-ventall { margin:0; padding:8px 16px 12px; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-height:62px; }
 
+/* Capçalera compacta (4.5): en pantalles estretes, menú «⋯» */
+details.menu.mes { display:none; }
+details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }
+@media (max-width: 760px) {
+  header { gap:6px 8px; }
+  header .cercador { order:5; flex:1 1 100%; max-width:none; }
+  header .eines > :not(#obreestad):not(details.mes) { display:none; }
+  details.menu.mes { display:block; }
+  details.menu.mes .opcions { width:min(300px, calc(100vw - 24px)); max-height:calc(100dvh - 80px); overflow:auto; }
+}
+
 #print { display:none; }
 @media print {
   html, body { height:auto; overflow:visible; }
@@ -402,7 +413,7 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
     </div>
     <div class="eines">
       <button class="boto" id="plegatots">Plega els blocs</button>
-      <details class="menu">
+      <details class="menu" id="exporta">
         <summary class="boto">Exporta</summary>
         <div class="opcions">
           <button id="expsvg">Pòster SVG<small>El mapa sencer, vectorial, amb les fonts a dins</small></button>
