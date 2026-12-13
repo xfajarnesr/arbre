@@ -175,7 +175,7 @@ Per a cada projecte (primer el de proves, després el bo):
 Què canvia per a qui fa servir el visor (només editors):
 
 - **Menú ⋯ → Llocs**: llista dels llocs amb quantes persones en fan servir cada un; filtres «Sense coordenades»,
-  «Per revisar» i «Possibles repetits»; un mapa petit (Leaflet amb el fons clar CARTO Positron, que es baixa
+  «Per revisar» i «Possibles repetits»; un mapa petit (Leaflet amb el fons d’OpenStreetMap en gris clar —CARTO Positron demana clau—, que es baixa
   només en obrir la pantalla, `mapa.js`).
 - Triar un lloc el posa al mapa amb un **pin que es pot arrossegar**; un lloc sense coordenades es posa **tocant
   el mapa**. «Correcte» desa el pin (i els canvis de nom, comarca o país) i el marca com a revisat. Canviar el

@@ -12,9 +12,13 @@ import type { Lloc, Sessio, UsosLloc } from './sessio';
 type L = typeof Lf;
 type Filtre = 'tots' | 'sense' | 'revisar' | 'repetits';
 
-/** Fons clar CARTO Positron (OpenStreetMap). */
-const TESSELLES = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-const ATRIBUCIO = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+/**
+ * Fons: tessel·les d'OpenStreetMap passades a gris clar amb CSS (.fonsclar), sense clau. (CARTO Positron, el previst,
+ * des del desembre del 2026 demana clau d'API.) La política d'ús d'OSM demana un Referer: només s'hi envia l'origen,
+ * mai l'adreça sencera (que porta ?api=).
+ */
+const TESSELLES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATRIBUCIO = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 const INICI: [number, number] = [41.7, 1.9];
 const PIN =
   '<svg viewBox="0 0 28 40" width="28" height="40" aria-hidden="true"><path d="M14 39C14 39 2 23 2 14a12 12 0 0 1 24 0c0 9-12 25-12 25z" fill="#5B2BB5" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="#fff"/></svg>';
@@ -237,7 +241,7 @@ export function creaLlocs(o: OpcionsLlocs) {
     }
     mapaEl.innerHTML = '';
     mapa = Lfl.map(mapaEl, { zoomControl: true, attributionControl: true }).setView(INICI, 7);
-    Lfl.tileLayer(TESSELLES, { subdomains: 'abcd', maxZoom: 19, attribution: ATRIBUCIO }).addTo(mapa);
+    Lfl.tileLayer(TESSELLES, { maxZoom: 19, attribution: ATRIBUCIO, className: 'fonsclar', referrerPolicy: 'strict-origin' }).addTo(mapa);
     capaPunts = Lfl.layerGroup().addTo(mapa);
     mapa.on('click', (e: Lf.LeafletMouseEvent) => {
       const l = lloc(sel);
