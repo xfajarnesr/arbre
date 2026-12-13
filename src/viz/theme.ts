@@ -123,7 +123,9 @@ const topRounded = (x: number, y: number, w: number, h: number, r: number) =>
 
 /** Fitxa completa (de prop): placa amb capçalera de color (nom), cognoms, anys i lloc. Centrada a (0,0). */
 /** Costat de la miniatura dins de la fitxa (3.4), a sota de la franja del nom, a la dreta. */
-export const FOTO_FITXA = 31;
+export const FOTO_FITXA = 24;
+/** 4.5c: la miniatura del mapa és en format de foto de carnet (3:4). */
+export const FOTO_FITXA_ALT = 32;
 
 /**
  * Fitxa de prop. Amb `foto` (adreça de la miniatura, 3.4), la foto va a la dreta de les dues línies de sota i el
@@ -134,7 +136,7 @@ export function cardNear(p: VPerson, w: number, h: number, m: Measure, foto?: st
   const rx = p.s === 'F' ? 10 : 0;
   const x = -w / 2, y = -h / 2, hh = 19;
   const fN = `700 12px ${FONT}`, fS = `400 11px ${FONT}`, fM = `300 10px ${FONT}`;
-  const F = FOTO_FITXA, fx = x + w - F - 4, fy = y + hh + 3;
+  const F = FOTO_FITXA, FA = FOTO_FITXA_ALT, fx = x + w - F - 4, fy = y + hh + 2;
   const ample = foto ? w - 14 - F - 4 : w - 14;
   // Edat a la dreta de la franja del nom (4.1): la creu és un traç (no depèn de cap font).
   const e = ESTIL.edat ? edat(p) : null;
@@ -155,8 +157,8 @@ export function cardNear(p: VPerson, w: number, h: number, m: Measure, foto?: st
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#fff"/>` +
     `<path d="${topRounded(x, y, w, hh, rx)}" fill="${c}"/>` +
     (foto
-      ? `<image class="foto" href="${esc(foto)}" x="${fx}" y="${fy}" width="${F}" height="${F}" preserveAspectRatio="xMidYMid slice"/>` +
-        `<rect x="${fx}" y="${fy}" width="${F}" height="${F}" rx="2" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="1"/>`
+      ? `<image class="foto" href="${esc(foto)}" x="${fx}" y="${fy}" width="${F}" height="${FA}" preserveAspectRatio="xMidYMin slice"/>` +
+        `<rect x="${fx}" y="${fy}" width="${F}" height="${FA}" rx="2" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="1"/>`
       : '') +
     `<rect class="ol" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${c}" stroke-width="1.6"/>` +
     txt(x + 7, y + 14, 12, 700, tc, fit(m, p.n || '?', fN, w - 14 - (wEdat ? wEdat + 6 : 0))) +

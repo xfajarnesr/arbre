@@ -66,6 +66,29 @@ with sync_playwright() as p:
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-ventall.png')
     pg.click('#ventall [data-tanca]')
 
+    # fotos (4.5c): carnet i cos sencer, ja retallades; canviar-la no en deixa més de dues
+    import tempfile
+    from PIL import Image, ImageDraw
+    def foto(w, h, color):
+        im = Image.new('RGB', (w, h), color); d = ImageDraw.Draw(im)
+        d.ellipse((w*0.35, h*0.15, w*0.65, h*0.45), fill=(240, 200, 170)); d.rectangle((w*0.3, h*0.45, w*0.7, h*0.95), fill=(60, 60, 140))
+        f = tempfile.NamedTemporaryFile(suffix='.jpg', delete=False); im.save(f.name, quality=85); return f.name
+    pg.fill('#cerca', 'Laia'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
+    if mobil and pg.is_visible('#panel .amplia'): pass
+    for slot, fitxer in [('carnet', foto(1600, 1200, (200, 220, 240))), ('cos', foto(900, 1600, (220, 240, 200))), ('carnet', foto(1000, 1000, (250, 230, 200)))]:
+        pg.locator(f'.galeria input[data-slot={slot}]').set_input_files(fitxer)
+        pg.wait_for_selector('#pujafoto [data-ok]', timeout=10000)
+        if slot == 'cos': pg.screenshot(path=f'{OUT}/e2e-{MODE}-enquadra.png')
+        pg.click('#pujafoto [data-ok]')
+        pg.wait_for_selector(f'.galeria figure.{slot}', timeout=15000)
+        pg.wait_for_timeout(800)
+    figs = pg.locator('.galeria figure.cela').count()
+    ok(figs == 2 and pg.locator('.galeria .tira').count() == 0, f'fotos: carnet + cos sencer ({figs}), sense més')
+    dims = pg.evaluate("[...document.querySelectorAll('.galeria figure.cela img')].map(i => i.naturalWidth + 'x' + i.naturalHeight)")
+    ok(len(dims) == 2 and all(int(d.split('x')[0]) < int(d.split('x')[1]) for d in dims), f'fotes retallades en vertical {dims}')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fotos.png')
+    pg.keyboard.press('Escape')
+
     # configuració
     pg.click('#menumes summary') if mobil else None
     if mobil: pg.locator('#menumes .opcions button', has_text='Configuració').click()

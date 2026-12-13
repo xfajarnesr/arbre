@@ -398,6 +398,23 @@ details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight
 header .eines > .nomes-menu { display:none !important; }
 @media (min-width: 761px) { details.menu.mes { display:block; } }
 
+/* Fotos (4.5c): carnet (3:4) i cos sencer (2:3), una al costat de l'altra */
+.galeria .fotos2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
+.galeria .cela { margin:0; min-width:0; }
+.galeria .cela .gran { aspect-ratio:3/4; }
+.galeria .cela.cos .gran { aspect-ratio:2/3; }
+.galeria .cela .gran img { width:100%; height:100%; max-height:none; object-fit:cover; }
+.galeria .cela .gran .buit { display:block; height:100%; }
+.galeria .cela.buida { display:grid; gap:6px; align-content:center; justify-items:center; text-align:center; aspect-ratio:3/4; border:2px dashed var(--rule); padding:8px; }
+.galeria .cela.buida.cos { aspect-ratio:2/3; }
+.galeria .cela.buida small { color:var(--soft); }
+.galeria .cela figcaption small { color:var(--soft); font-weight:700; }
+.galeria .cela .fotoaccions { display:flex; flex-wrap:wrap; gap:4px; }
+.galeria .cela .fotoaccions > * { min-height:36px !important; font-size:12px !important; padding:0 8px !important; }
+.galeria .tira span { position:relative; }
+.galeria .tira .treu { position:absolute; right:-6px; top:-6px; width:22px; height:22px; min-height:0; padding:0; border-radius:50%; border:1px solid var(--ink); background:#fff; font-size:14px; line-height:1; }
+#pujafoto .previa canvas { width:auto; height:auto; max-width:120px; }
+
 #print { display:none; }
 @media print {
   html, body { height:auto; overflow:visible; }

@@ -18,7 +18,10 @@ export interface FotoPreparada {
   nom: string;
 }
 
-/** Quadrat de la miniatura dins de la foto, en fraccions: x i y de l'amplada i l'alçada; costat, de la mida menor. */
+/**
+ * Requadre dins de la foto, en fraccions: x i y de l'amplada i l'alçada; c, la mida respecte del requadre més gran
+ * que hi cap amb aquesta proporció (`a` = amplada/alçada; 1 = quadrat, com fins a la 3.4; 3/4 = foto de carnet).
+ */
 export interface Retall {
   x: number;
   y: number;
@@ -31,21 +34,54 @@ export function retallDeText(s: string, w: number, h: number): Retall {
   return [x, y, c].every(Number.isFinite) && c > 0 ? { x, y, c } : retallPerDefecte(w, h);
 }
 
-/** Si no hi ha cara: un quadrat al terç de dalt, que és on acostumen a ser les cares dels retrats. */
-export function retallPerDefecte(w: number, h: number): Retall {
-  const m = Math.min(w, h);
-  const c = 0.7;
-  const px = (w - c * m) / 2 / w;
-  const py = h > w ? (0.08 * h) / h : (h - c * m) / 2 / h;
-  return { x: px, y: py, c };
+/** Mida en píxels del requadre (amplada i alçada) amb proporció `a`. */
+export function midaRetall(r: Retall, w: number, h: number, a = 1) {
+  const fw = Math.min(w, h * a) * r.c;
+  return { fw, fh: fw / a };
 }
 
-/** Manté el quadrat dins de la foto. */
-export function ajustaRetall(r: Retall, w: number, h: number): Retall {
-  const m = Math.min(w, h);
+/** Si no hi ha cara: un requadre al terç de dalt, que és on acostumen a ser les cares dels retrats. */
+export function retallPerDefecte(w: number, h: number, a = 1): Retall {
+  // cos sencer (més alt que 3:4): gairebé tota la foto, centrat
+  const cos = a < 0.7;
+  const c = a === 1 ? 0.7 : cos ? 0.96 : 0.6;
+  const { fw, fh } = midaRetall({ x: 0, y: 0, c }, w, h, a);
+  return { x: (w - fw) / 2 / w, y: !cos && h > w ? 0.06 : (h - fh) / 2 / h, c };
+}
+
+/** Manté el requadre dins de la foto. */
+export function ajustaRetall(r: Retall, w: number, h: number, a = 1): Retall {
   const c = Math.min(1, Math.max(0.08, r.c));
-  const cw = (c * m) / w, ch = (c * m) / h;
-  return { c, x: Math.min(1 - cw, Math.max(0, r.x)), y: Math.min(1 - ch, Math.max(0, r.y)) };
+  const { fw, fh } = midaRetall({ ...r, c }, w, h, a);
+  return { c, x: Math.min(1 - fw / w, Math.max(0, r.x)), y: Math.min(1 - fh / h, Math.max(0, r.y)) };
+}
+
+/** Passa un requadre quadrat (la cara detectada) a un de proporció `a`, amb la cara al terç de dalt. */
+export function retallDeCara(cara: Retall, w: number, h: number, a: number): Retall {
+  const m = Math.min(w, h);
+  const costat = cara.c * m;
+  const cx = cara.x * w + costat / 2, cy = cara.y * h + costat / 2;
+  const fw = Math.min(Math.min(w, h * a), costat * (a < 0.7 ? 1.6 : 1.1));
+  const fh = fw / a;
+  return ajustaRetall({ x: (cx - fw / 2) / w, y: (cy - fh * (a < 0.7 ? 0.18 : 0.42)) / h, c: fw / Math.min(w, h * a) }, w, h, a);
+}
+
+/** Retalla la foto al requadre (com a molt `maxAlt` px d'alçada) i la torna en JPEG. */
+export async function retallaFoto(img: HTMLCanvasElement | HTMLImageElement, r: Retall, a: number, maxAlt: number) {
+  const w = 'naturalWidth' in img ? img.naturalWidth : img.width, h = 'naturalHeight' in img ? img.naturalHeight : img.height;
+  const q = ajustaRetall(r, w, h, a);
+  const { fw, fh } = midaRetall(q, w, h, a);
+  const alt = Math.max(1, Math.round(Math.min(maxAlt, fh))), ample = Math.max(1, Math.round(alt * a));
+  const canvas = document.createElement('canvas');
+  canvas.width = ample;
+  canvas.height = alt;
+  const cx = canvas.getContext('2d')!;
+  cx.fillStyle = '#fff';
+  cx.fillRect(0, 0, ample, alt);
+  cx.imageSmoothingQuality = 'high';
+  cx.drawImage(img, q.x * w, q.y * h, fw, fh, 0, 0, ample, alt);
+  const blob = await toBlob(canvas, 0.86);
+  return { canvas, blob, base64: await llegeixBase64(blob), amplada: ample, alcada: alt };
 }
 
 const llegeixBase64 = (b: Blob) =>
@@ -102,16 +138,17 @@ export async function preparaFoto(f: File): Promise<FotoPreparada> {
   return { blob, base64: await llegeixBase64(blob), amplada: w, alcada: h, canvas, retall: cara ?? retallPerDefecte(w, h), cara: !!cara, nom: f.name.replace(/\.[^.]+$/, '') };
 }
 
-/** La miniatura (JPEG de 96 px) del quadrat triat. */
-export function miniatura(canvas: HTMLCanvasElement | HTMLImageElement, r: Retall): string {
+/** La miniatura (JPEG de 96 px d'amplada) del requadre triat; amb `a` = 3/4, de 96 × 128. */
+export function miniatura(canvas: HTMLCanvasElement | HTMLImageElement, r: Retall, a = 1): string {
   const w = 'naturalWidth' in canvas ? canvas.naturalWidth : canvas.width, h = 'naturalHeight' in canvas ? canvas.naturalHeight : canvas.height;
-  const a = ajustaRetall(r, w, h);
-  const m = Math.min(w, h) * a.c;
+  const q = ajustaRetall(r, w, h, a);
+  const { fw, fh } = midaRetall(q, w, h, a);
   const c = document.createElement('canvas');
-  c.width = c.height = MINI_COSTAT;
+  c.width = MINI_COSTAT;
+  c.height = Math.round(MINI_COSTAT / a);
   const cx = c.getContext('2d')!;
   cx.imageSmoothingQuality = 'high';
-  cx.drawImage(canvas, a.x * w, a.y * h, m, m, 0, 0, MINI_COSTAT, MINI_COSTAT);
+  cx.drawImage(canvas, q.x * w, q.y * h, fw, fh, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.82);
 }
 
