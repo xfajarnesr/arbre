@@ -432,6 +432,62 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #ventall .seg.sel { stroke:#111 !important; stroke-width:3 !important; }
 #ventall .peu-ventall { margin:0; padding:8px 16px 12px; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-height:62px; }
 
+/* Pantalla «Llocs» (4.6): llista, filtres, mapa petit (Leaflet, mapa.js) i fusió de repetits */
+#llocs { position:fixed; inset:0; z-index:84; background:#F7F6FB; display:flex; flex-direction:column; }
+#llocs[hidden] { display:none; }
+#llocs .cap { display:flex; align-items:center; gap:12px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--rule); }
+#llocs .cap h2 { margin:0; font-size:20px; flex:1; }
+#llocs .barra { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 16px; background:#fff; border-bottom:1px solid var(--rule); }
+#llocs .filtres { display:flex; flex-wrap:wrap; gap:6px; flex:1 1 auto; }
+#llocs .xip { min-height:40px; padding:0 12px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:14px; border-radius:20px; }
+#llocs .xip b { display:inline-block; min-width:1.4em; margin-left:4px; padding:0 6px; border-radius:10px; background:#EFEBF8; color:var(--lila); }
+#llocs .xip.actiu { background:var(--ink); color:#fff; } #llocs .xip.actiu b { background:#fff; }
+#llocs .cercall { flex:0 1 240px; height:40px; border:2px solid var(--ink); border-radius:20px; padding:0 14px; font-size:16px; }
+#llocs .cos { flex:1; min-height:0; display:grid; grid-template-columns:minmax(280px, 380px) 1fr; }
+#llocs .llista { overflow:auto; padding:10px 12px; border-right:1px solid var(--rule); background:#fff; }
+#llocs .llista ul { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
+#llocs .llista .nota, #llocs .detall .nota { font-size:14px; color:var(--soft); margin:4px 0 10px; }
+#llocs button.lloc { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; gap:0 8px; align-items:center; padding:8px 10px; min-height:48px; border:0; border-left:4px solid transparent; background:none; font-size:15px; }
+#llocs button.lloc:hover { background:#F4F1FC; } #llocs button.lloc.actiu { background:#EFEBF8; border-left-color:var(--lila); }
+#llocs button.lloc .nom { font-weight:700; } #llocs button.lloc small { grid-column:1; }
+#llocs button.lloc .marca { grid-column:2; grid-row:1 / span 2; }
+#llocs .marca { font-size:12px; font-weight:700; padding:2px 8px; border-radius:10px; white-space:nowrap; }
+#llocs .marca.sense { background:#FDF0EF; color:#7d140e; } #llocs .marca.revisar { background:#FFF1E6; color:#9A3412; } #llocs .marca.ok { color:#178F51; }
+#llocs .parella button.tria { width:100%; text-align:left; padding:10px; margin:0 0 6px; border:2px solid var(--rule); background:#fff; font-size:15px; line-height:1.5; }
+#llocs .parella.actiu button.tria { border-color:var(--lila); background:#F4F1FC; }
+#llocs .costat { min-height:0; display:grid; grid-template-rows:minmax(260px, 55%) auto; overflow:auto; }
+#llocs .mapa { position:relative; min-height:260px; background:#EEF0F2; z-index:0; }
+#llocs .mapa .carregant { margin:0; padding:20px; color:var(--soft); }
+#llocs .detall { padding:12px 16px 20px; background:#fff; border-top:1px solid var(--rule); }
+#llocs .detall h3 { margin:0 0 2px; font-size:18px; }
+#llocs .camps { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px 10px; }
+#llocs .camp { display:grid; gap:2px; font-size:13px; font-weight:700; color:var(--soft); }
+#llocs .camp input, #llocs .camp select { height:40px; border:2px solid var(--ink); padding:0 10px; font-size:16px; background:#fff; color:var(--ink); min-width:0; }
+#llocs .previ { margin:6px 0 0; font-size:14px; color:var(--lila); min-height:1em; }
+#llocs .accions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+#llocs .accions button, #llocs .fusiona button { min-height:44px; padding:0 14px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:14px; }
+#llocs .accions button.principal { background:var(--lila); border-color:var(--lila); color:#fff; }
+#llocs .accions button.sec { border-color:var(--rule); }
+#llocs .accions button:disabled, #llocs .fusiona button:disabled { opacity:.5; }
+#llocs .qui summary { cursor:pointer; font-weight:700; min-height:36px; }
+#llocs .qui .noms { display:flex; flex-wrap:wrap; gap:0 12px; }
+#llocs .persona { border:0; background:none; padding:4px 0; font-weight:700; color:var(--lila); text-decoration:underline; min-height:32px; font-size:14px; }
+#llocs .fusiona { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-top:12px; padding-top:12px; border-top:1px solid var(--rule); }
+#llocs .fusiona .camp { flex:1 1 220px; }
+#llocs ul.canvis { margin:0 0 8px; padding-left:20px; font-size:14px; max-height:220px; overflow:auto; }
+#llocs .pinlloc { background:none; border:0; } #llocs .pinlloc svg { filter:drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+#llocs .pinlloc.fix svg path { fill:#C2410C; }
+@media (max-width: 760px) {
+  #llocs .cap, #llocs .barra { padding:6px 10px; }
+  #llocs .cercall { flex:1 1 100%; }
+  #llocs .cos { display:flex; flex-direction:column; overflow:auto; }
+  #llocs .costat { display:block; overflow:visible; order:-1; flex:none; }
+  #llocs .mapa { height:240px; min-height:0; }
+  #llocs .llista { overflow:visible; border-right:0; border-top:1px solid var(--rule); flex:none; }
+  #llocs .camps { grid-template-columns:1fr 1fr; }
+  #llocs .camps .camp:first-child { grid-column:1 / -1; }
+}
+
 /* Capçalera compacta (4.5): en pantalles estretes, menú «⋯» */
 details.menu.mes { display:none; }
 details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }

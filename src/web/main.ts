@@ -15,6 +15,7 @@ import { arbreDeFulls, clauDecisions, decisionsPerDesar, type RespostaOk, type R
 import { Clauer, type Clau } from './clauer';
 import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
 import { creaFotos, type FotosUi } from './fotos';
+import { creaLlocs } from './llocs';
 import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbres';
 import { oblidaMinis } from './memoriaFotos';
 import { MotorMapa } from './motorMapa';
@@ -273,6 +274,7 @@ function refresca(o: Obert) {
   o.galeria.refresca();
   o.mapa.potCanviar();
   eliminades.refresca();
+  llocsUi.refresca();
 }
 
 /** Ordres de la fitxa per moure's entre arbres (3.5). */
@@ -392,6 +394,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
     visor.llest.then(() => {
       selector.munta();
       eliminades.boto();
+      llocsUi.boto();
       despres(o, persona, esborrany);
     });
     return;
@@ -411,6 +414,8 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
 function despres(o: Obert, persona?: string, esborrany?: Esborrany) {
   eliminades.mostra(o.sessio.editor);
   eliminades.refresca();
+  llocsUi.mostra(o.sessio.editor);
+  llocsUi.refresca();
   selector.pinta();
   if (o.entorn === 'proves') marcaProves(o.codiVersio);
   // Les miniatures, després del mapa: no l'alenteixen.
@@ -965,6 +970,8 @@ const visorActual = () => visor!;
 const indicador = creaIndicador();
 const avisos = creaAvisos(() => actiu?.sessio);
 const eliminades = creaEliminades(() => actiu?.sessio, avisos.posa, (id) => visor?.obre(id));
+// 4.6: pantalla «Llocs» (editors, des del menú ⋯).
+const llocsUi = creaLlocs({ sessio: () => actiu?.sessio, titol: () => actiu?.titol ?? '', avis: avisos.posa, obre: (id) => visor?.obre(id), amagaAvis: () => avisos.amaga() });
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();

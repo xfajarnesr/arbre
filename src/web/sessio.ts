@@ -40,6 +40,19 @@ export interface Lloc {
   ambit: string;
   /** 4.2: país (per als llocs de fora). */
   pais?: string;
+  /** 4.6: coordenades (per al mapa de la 4.7) i si són automàtiques i encara s'han de revisar. */
+  lat?: number;
+  lon?: number;
+  perRevisar?: boolean;
+}
+
+/** 4.6: qui fa servir un lloc (files actives d'aquest arbre). */
+export interface UsosLloc {
+  /** Persones diferents (naixement, defunció o parella d'una unió feta o desfeta allà). */
+  persones: Set<string>;
+  naixements: number;
+  defuncions: number;
+  unions: number;
 }
 
 export type Resultat =
@@ -87,7 +100,12 @@ export class Sessio {
     const a = f.arbres.find((a) => a.id === this.arbre)!;
     this.tree = a.tree;
     this.arrel = a.arrel;
-    this.llocs = f.llocs.filter((l) => l.arbre === this.arbre && l.nom).map((l) => ({ nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit, ...(l.pais ? { pais: l.pais } : {}) }));
+    this.llocs = f.llocs
+      .filter((l) => l.arbre === this.arbre && l.nom)
+      .map((l) => ({
+        nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit, ...(l.pais ? { pais: l.pais } : {}),
+        ...(l.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}), ...(l.perRevisar ? { perRevisar: true } : {}),
+      }));
   }
 
   /** Títol d'una font, si la referència és un id de la pestanya Fonts. */
@@ -314,6 +332,37 @@ export class Sessio {
     const m = new Map<string, number>();
     for (const f of this.files('Fills')) if (f('arbre') === this.arbre && f('unio') === unio && !Sessio.si(f('eliminada')) && f('ordre') !== '') m.set(f('fill'), Number(f('ordre')));
     return m;
+  }
+
+  /** 4.6: per a cada lloc, qui el fa servir (només les fitxes actives d'aquest arbre). */
+  usosLlocs(): Map<string, UsosLloc> {
+    const m = new Map<string, UsosLloc>();
+    const u = (nom: string) => {
+      let x = m.get(nom);
+      if (!x) m.set(nom, (x = { persones: new Set(), naixements: 0, defuncions: 0, unions: 0 }));
+      return x;
+    };
+    for (const f of this.files('Persones')) {
+      if (f('arbre') !== this.arbre || Sessio.si(f('eliminada'))) continue;
+      if (f('naix_lloc')) (u(f('naix_lloc')).naixements++, u(f('naix_lloc')).persones.add(f('id')));
+      if (f('mort_lloc')) (u(f('mort_lloc')).defuncions++, u(f('mort_lloc')).persones.add(f('id')));
+    }
+    for (const f of this.files('Unions')) {
+      if (f('arbre') !== this.arbre || Sessio.si(f('eliminada'))) continue;
+      for (const c of ['lloc', 'div_lloc']) {
+        if (!f(c)) continue;
+        const x = u(f(c));
+        x.unions++;
+        for (const p of [f('parella1'), f('parella2')]) if (p) x.persones.add(p);
+      }
+    }
+    return m;
+  }
+
+  /** 4.6: els canvis que faria una petició, sense desar res (per ensenyar-los abans de fusionar dos llocs). */
+  previsio(ops: Op[]): { error?: string; canvis: Canvi[] } {
+    const r = aplicaLocal(this.copia(), this.peticio(ops), this.acces);
+    return r.ok ? { canvis: r.canvis } : { error: r.missatge, canvis: [] };
   }
 
   /** Persones eliminades (marca reversible): per recuperar-les. */

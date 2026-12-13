@@ -12,6 +12,10 @@ export interface LlocInfo {
   ambit?: string;
   pais?: string;
   nota?: string;
+  /** 4.6: coordenades i si encara s'han de revisar. */
+  lat?: number;
+  lon?: number;
+  perRevisar?: boolean;
 }
 export interface EntradaArbre {
   id: string;
@@ -85,10 +89,10 @@ export function buildTabs(input: FullInput): Tabs {
     const vists = new Set<string>();
     for (const l of propis) {
       vists.add(l.nom);
-      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), buit(l.pais), null, null, buit(l.nota), false]);
+      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), buit(l.pais), l.lat ?? null, l.lon ?? null, buit(l.nota), false, !!l.perRevisar]);
     }
     for (const nom of [...usats].sort((a, b) => a.localeCompare(b, 'ca'))) {
-      if (!vists.has(nom)) tabs.Llocs.push([id, nom, null, null, null, null, null, null, false]);
+      if (!vists.has(nom)) tabs.Llocs.push([id, nom, null, null, null, null, null, null, false, false]);
     }
   }
 

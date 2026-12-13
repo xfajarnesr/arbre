@@ -1,7 +1,7 @@
 /**
- * Arbre genealògic — Apps Script (sessions 3.1–3.4: lectura, escriptura segura i fotos).
+ * Arbre genealògic — Apps Script (sessions 3.1–4.6: lectura, escriptura segura, fotos i coordenades dels llocs).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 9147553a. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: 0c397681. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -51,6 +51,7 @@ var Arbre = (() => {
     consultaRevisio: () => consultaRevisio,
     copiaDiaria: () => copiaDiaria,
     copiaManual: () => copiaManual,
+    desfesUbicacio: () => desfesUbicacio,
     doGet: () => doGet,
     doPost: () => doPost,
     escriu: () => escriu,
@@ -61,7 +62,8 @@ var Arbre = (() => {
     provaEscriptura: () => provaEscriptura,
     provaFotos: () => provaFotos,
     provaLector: () => provaLector,
-    revisaFotos: () => revisaFotos
+    revisaFotos: () => revisaFotos,
+    ubicaLlocs: () => ubicaLlocs
   });
 
   // src/import/common.ts
@@ -154,7 +156,8 @@ var Arbre = (() => {
       op(t("div_lloc", 240))
     ],
     Fills: [t("arbre"), t("unio", 80), n("ordre", 60), t("fill", 80), t("relacio", 90), eliminada],
-    Llocs: [t("arbre"), t("nom", 260), t("nom_local", 200), t("comarca_o_provincia", 180), t("pais", 100), n("lat"), n("lon"), t("notes", 260), eliminada],
+    // 4.6: «per_revisar» = coordenades posades automàticament (ubicaLlocs) que encara no ha mirat ningú.
+    Llocs: [t("arbre"), t("nom", 260), t("nom_local", 200), t("comarca_o_provincia", 180), t("pais", 100), n("lat"), n("lon"), t("notes", 260), eliminada, op(b("per_revisar", 90))],
     Fonts: [t("arbre"), t("id", 80), t("tipus", 100), t("titol", 260), t("cita_o_url", 300), t("notes", 260)],
     Posicions: [t("arbre"), t("disposicio", 90), t("element", 80), t("id", 80), n("x"), n("y"), b("fixada"), eliminada],
     Canvis: [
@@ -272,6 +275,8 @@ var Arbre = (() => {
   // src/edit/protocol.ts
   var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar", "professio", "mort_causa"];
   var CAMPS_UNIO = ["tipus", "subtipus", "data", "lloc", "notes", "fonts", "divorci", "div_data", "div_lloc"];
+  var CAMPS_LLOC = ["nom_local", "comarca_o_provincia", "pais", "lat", "lon", "per_revisar", "notes"];
+  var REFERENCIES_LLOC = { Persones: ["naix_lloc", "mort_lloc"], Unions: ["lloc", "div_lloc"] };
   var CAMPS_FOTO = ["peu", "data", "principal", "miniatura", "mini_v", "retall"];
   var MAX_FOTO_B64 = 6e6;
   var MAX_MINI = 4e4;
@@ -372,7 +377,7 @@ var Arbre = (() => {
   var MAX_TEXT = 5e3;
   var MAX_DECISIONS = 45e3;
   var TIPUS_UNIO = ["matrimoni", "parella", "desconegut"];
-  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "pujaFoto", "editaFoto", "comparteix", "desfes"];
+  var OPS = ["editaPersona", "editaUnio", "creaPersona", "creaUnio", "afegeixFill", "treuFill", "posaParella", "treuParella", "elimina", "recupera", "fixaPosicio", "desaDecisions", "creaLloc", "editaLloc", "fusionaLlocs", "pujaFoto", "editaFoto", "comparteix", "desfes"];
   var err = (codi, m, extra) => new ErrorEdicio(codi, m, extra);
   var vbool = (s) => /^(true|1|sí|si|yes)$/i.test(s.trim());
   var Estat = class {
@@ -970,6 +975,10 @@ var Arbre = (() => {
           else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
           return;
         }
+        case "editaLloc":
+          return this.editaLloc(op2.nom, op2.camps);
+        case "fusionaLlocs":
+          return this.fusionaLlocs(op2.queda, op2.elimina);
         case "pujaFoto": {
           const persona = this.resol(op2.persona, "la persona de la foto");
           this.viva(P, persona, "persona");
@@ -1168,6 +1177,85 @@ var Arbre = (() => {
       }
       return out;
     }
+    // ── Llocs (4.6) ─────────────────────────────────────────────────────────
+    get L() {
+      const L = this.E.taula("Llocs");
+      L.col("eliminada");
+      return L;
+    }
+    llocViu(nom, que = "el lloc") {
+      if (typeof nom !== "string" || !nom.trim()) throw err("peticio", `Falta ${que}.`);
+      const i = this.filaLloc(nom);
+      if (i < 0) throw err("validacio", `No hi ha cap lloc «${nom}» a l'arbre.`);
+      if (this.L.bool(i, "eliminada")) throw err("validacio", `El lloc «${nom}» està eliminat.`);
+      return i;
+    }
+    coordenada(v, que) {
+      if (v === null || v === void 0 || v === "") return null;
+      const x = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(",", ".")) : NaN;
+      const max = que === "lat" ? 90 : 180;
+      if (!Number.isFinite(x) || Math.abs(x) > max) throw err("validacio", `La ${que === "lat" ? "latitud" : "longitud"} ha de ser un número entre −${max} i ${max}.`);
+      return Math.round(x * 1e6) / 1e6;
+    }
+    /** Canvia les referències a un lloc (totes les files de l'arbre, també les eliminades: si es recuperen, han de quadrar). */
+    canviaReferencies(abans, despres) {
+      for (const [T, cols, ent] of [[this.P, REFERENCIES_LLOC.Persones, "persona"], [this.U, REFERENCIES_LLOC.Unions, "unio"]])
+        for (let i = 0; i < T.files.length; i++) {
+          if (T.txt(i, "arbre") !== this.arbre) continue;
+          for (const c of cols) if (T.te(c) && T.txt(i, c) === abans) this.posa(T, i, ent, T.txt(i, "id"), c, despres);
+        }
+    }
+    editaLloc(nom, camps) {
+      var _a, _b, _c;
+      const L = this.L;
+      const i = this.llocViu(nom);
+      if (!camps || typeof camps !== "object") throw err("peticio", "Falten els camps del lloc.");
+      const nous = {};
+      for (const [k, v] of Object.entries(camps)) {
+        if (!CAMPS_LLOC.includes(k)) throw err("peticio", `Llocs no té el camp editable «${k}».`);
+        if (k === "lat" || k === "lon") nous[k] = this.coordenada(v, k);
+        else if (k === "per_revisar") {
+          if (typeof v !== "boolean") throw err("validacio", "«per_revisar» ha de ser cert o fals.");
+          nous[k] = v;
+        } else nous[k] = this.text(v === null ? null : String(v), k === "nom_local" ? "nom del lloc" : k === "pais" ? "país" : k === "notes" ? "notes" : "comarca o província");
+      }
+      if ("lat" in nous !== "lon" in nous) throw err("validacio", "La latitud i la longitud van juntes.");
+      if ("lat" in nous && nous.lat === null !== (nous.lon === null)) throw err("validacio", "Cal la latitud i la longitud (o cap de les dues).");
+      if ("per_revisar" in nous) L.col("per_revisar");
+      const local = "nom_local" in nous ? String((_a = nous.nom_local) != null ? _a : "") : L.txt(i, "nom_local") || nom;
+      const ambit = "comarca_o_provincia" in nous ? String((_b = nous.comarca_o_provincia) != null ? _b : "") : L.txt(i, "comarca_o_provincia");
+      const pais = "pais" in nous ? String((_c = nous.pais) != null ? _c : "") : L.txt(i, "pais");
+      if (["nom_local", "comarca_o_provincia", "pais"].some((k) => k in nous)) {
+        if (!local) throw err("validacio", "Un lloc necessita com a mínim el nom.");
+        if (/[\n;(),]/.test(local) || /[\n;(),]/.test(ambit) || /[\n;(),]/.test(pais))
+          throw err("validacio", "El nom d'un lloc no pot tenir salts de línia, «;», comes ni parèntesis (la comarca i el país van als seus camps).");
+      }
+      let id = nom;
+      const nouNom = ["nom_local", "comarca_o_provincia", "pais"].some((k) => k in nous) ? nomLloc(local, ambit, pais) : nom;
+      if (nouNom !== nom) {
+        const j = this.filaLloc(nouNom);
+        if (j >= 0)
+          throw err("validacio", L.bool(j, "eliminada") ? `Ja hi ha un lloc eliminat que es diu «${nouNom}»: tria un altre nom.` : `Ja hi ha un lloc «${nouNom}»: si són el mateix, fusiona'ls.`);
+        id = nouNom;
+        this.posa(L, i, "lloc", id, "nom", nouNom);
+        this.canviaReferencies(nom, nouNom);
+      }
+      for (const [k, v] of Object.entries(nous)) this.posa(L, i, "lloc", id, k, v);
+    }
+    fusionaLlocs(queda, elimina) {
+      const L = this.L;
+      const iq = this.llocViu(queda, "el lloc que queda");
+      const ie = this.llocViu(elimina, "el lloc que s'elimina");
+      if (iq === ie) throw err("validacio", "Per fusionar calen dos llocs diferents.");
+      this.canviaReferencies(elimina, queda);
+      const te = (k) => L.txt(k, "lat") !== "" && L.txt(k, "lon") !== "";
+      if (!te(iq) && te(ie)) {
+        this.posa(L, iq, "lloc", queda, "lat", L.files[ie][L.col("lat")]);
+        this.posa(L, iq, "lloc", queda, "lon", L.files[ie][L.col("lon")]);
+        if (L.te("per_revisar") && L.bool(ie, "per_revisar")) this.posa(L, iq, "lloc", queda, "per_revisar", true);
+      }
+      this.posa(L, ie, "lloc", elimina, "eliminada", true);
+    }
     filaLloc(nom) {
       const L = this.E.taula("Llocs");
       return L.troba((i) => L.txt(i, "arbre") === this.arbre && L.txt(i, "nom") === nom);
@@ -1341,6 +1429,13 @@ var Arbre = (() => {
       if (us.length > 1) out.push(`${(_d = (_c = pers.get(id)) == null ? void 0 : _c.nom) != null ? _d : id} és fill de ${us.length} unions (${us.join(", ")}).`);
     }
     return out;
+  }
+
+  // src/edit/llocs.ts
+  function consultesLloc(local, ambit = "", pais = "") {
+    const p = pais.trim();
+    const qs = [[local, ambit, p], [local, p]].map((xs) => xs.map((x) => x.trim()).filter(Boolean).join(", "));
+    return [...new Set(qs.filter(Boolean))];
   }
 
   // src/gas/main.ts
@@ -1570,7 +1665,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "9147553a",
+      codiVersio: "0c397681",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1734,7 +1829,7 @@ var Arbre = (() => {
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"9147553a"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"0c397681"}`);
   }
   function provaEscriptura() {
     var _a, _b;
@@ -1805,6 +1900,101 @@ var Arbre = (() => {
     }
     console.log(`Carpeta «${c.getName()}»: ${n2} fitxers, ${arreglats ? `${arreglats} tornats a privats` : "tots privats"}.`);
   }
+  var UBICA_PER_PETICIO = 40;
+  var UBICA_USUARI = "ubicaLlocs";
+  function ubicaLlocs() {
+    var _a, _b;
+    const full = obreFull();
+    const m = magatzemFull(full);
+    const v = m.llegeix("Llocs");
+    const cap = ((_a = v[0]) != null ? _a : []).map((c) => String(c != null ? c : "").trim());
+    if (!cap.includes("per_revisar")) throw new Error("A Llocs li falta la columna «per_revisar»: executa primer preparaFull.");
+    const col = (r, c) => {
+      var _a2;
+      return String((_a2 = r[cap.indexOf(c)]) != null ? _a2 : "").trim();
+    };
+    const pendents = /* @__PURE__ */ new Map();
+    for (const r of v.slice(1)) {
+      const arbre = col(r, "arbre");
+      const nom = col(r, "nom");
+      if (!arbre || !nom || !viu(r[cap.indexOf("eliminada")]) || col(r, "lat") !== "" && col(r, "lon") !== "") continue;
+      pendents.set(arbre, [...(_b = pendents.get(arbre)) != null ? _b : [], { nom, local: col(r, "nom_local") || nom, ambit: col(r, "comarca_o_provincia"), pais: col(r, "pais") }]);
+    }
+    const geo = Maps.newGeocoder().setRegion("es").setLanguage("ca");
+    const memoria = /* @__PURE__ */ new Map();
+    const cerca = (q) => {
+      var _a2, _b2;
+      if (memoria.has(q)) return memoria.get(q);
+      let r = null;
+      try {
+        const res = geo.geocode(q);
+        const x = res && res.status === "OK" && res.results && res.results[0];
+        if (x) r = { lat: x.geometry.location.lat, lon: x.geometry.location.lng, adreca: String((_a2 = x.formatted_address) != null ? _a2 : "") };
+      } catch (e) {
+        console.log(`Geocodificador: error amb «${q}»: ${(_b2 = e == null ? void 0 : e.message) != null ? _b2 : e}`);
+      }
+      memoria.set(q, r);
+      Utilities.sleep(120);
+      return r;
+    };
+    const fet = [];
+    const ops = [];
+    for (const [arbre, llocs] of pendents) {
+      const trobats = [];
+      const sense = [];
+      for (const l of llocs) {
+        const r = consultesLloc(l.local, l.ambit, l.pais).reduce((a, q) => a != null ? a : cerca(q), null);
+        if (!r) {
+          sense.push(l.nom);
+          continue;
+        }
+        trobats.push({ tipus: "editaLloc", nom: l.nom, camps: { lat: r.lat, lon: r.lon, per_revisar: true } });
+        console.log(`${arbre} · ${l.nom} → ${r.lat.toFixed(5)}, ${r.lon.toFixed(5)} (${r.adreca})`);
+      }
+      for (let k = 0; k < trobats.length; k += UBICA_PER_PETICIO) {
+        const lot = trobats.slice(k, k + UBICA_PER_PETICIO);
+        const lock = LockService.getScriptLock();
+        lock.waitLock(3e4);
+        try {
+          const rev = revisioDe(m, arbre, 0).revisio;
+          const acces = { nom: UBICA_USUARI, arbres: [arbre], rol: "editor" };
+          const r = respon(m, { codi: "", arbre, revisio: rev, ops: lot, motiu: "ubicaLlocs: coordenades automàtiques (Google), per revisar" }, acces);
+          SpreadsheetApp.flush();
+          if (!r.ok) throw new Error(`${arbre}: no s'han pogut desar les coordenades: ${r.missatge}`);
+          if (r.op) ops.push(`${arbre}:${r.op}`);
+          fet.push(`${arbre}: ${lot.length} llocs ubicats (operació ${r.op})`);
+        } finally {
+          lock.releaseLock();
+        }
+      }
+      if (sense.length) fet.push(`${arbre}: ${sense.length} sense resultat (posa'ls a mà des del visor): ${sense.join(" · ")}`);
+    }
+    if (ops.length) PropertiesService.getScriptProperties().setProperty("UBICA_OPS", JSON.stringify(ops));
+    console.log(fet.length ? fet.join("\n") : "Tots els llocs ja tenien coordenades: no he canviat res.");
+    return fet;
+  }
+  function desfesUbicacio() {
+    const raw = prop("UBICA_OPS");
+    if (!raw) throw new Error("No hi ha cap execució d'ubicaLlocs per desfer.");
+    const ops = JSON.parse(raw).reverse();
+    const m = magatzemFull(obreFull());
+    const fet = [];
+    for (const x of ops) {
+      const [arbre, op2] = x.split(":");
+      const lock = LockService.getScriptLock();
+      lock.waitLock(3e4);
+      try {
+        const r = respon(m, { codi: "", arbre, ops: [{ tipus: "desfes", op: op2 }] }, { nom: UBICA_USUARI, arbres: [arbre], rol: "editor" });
+        SpreadsheetApp.flush();
+        fet.push(`${arbre} ${op2}: ${r.ok ? "desfeta" : `no s'ha pogut desfer (${r.missatge})`}`);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+    PropertiesService.getScriptProperties().deleteProperty("UBICA_OPS");
+    console.log(fet.join("\n"));
+    return fet;
+  }
   return __toCommonJS(main_exports);
 })();
 
@@ -1818,3 +2008,5 @@ function provaLector(e) { return Arbre.provaLector(e); }
 function provaEscriptura(e) { return Arbre.provaEscriptura(e); }
 function provaFotos(e) { return Arbre.provaFotos(e); }
 function revisaFotos(e) { return Arbre.revisaFotos(e); }
+function ubicaLlocs(e) { return Arbre.ubicaLlocs(e); }
+function desfesUbicacio(e) { return Arbre.desfesUbicacio(e); }

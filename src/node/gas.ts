@@ -22,6 +22,10 @@ export interface GasSimulat {
   provaEscriptura: Funcio;
   provaFotos: Funcio;
   revisaFotos: Funcio;
+  ubicaLlocs: Funcio;
+  desfesUbicacio: Funcio;
+  /** 4.6: consultes que ha rebut el geocodificador simulat (Maps.newGeocoder). */
+  geocodificades: string[];
   /** Crides a Utilities.sleep (ms). */
   esperes: number[];
   logs: string[];
@@ -40,7 +44,15 @@ export interface GasSimulat {
 
 export const CODI_GS_PATH = resolve(import.meta.dirname, '../../apps-script/Codi.gs');
 
-export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<string, string>, opcions: { codi?: string; nomFull?: string } = {}): GasSimulat {
+/** Resposta del geocodificador simulat per a una consulta: coordenades o res. */
+export type Geocodificador = (consulta: string) => { lat: number; lon: number } | null;
+
+export function carregaGas(
+  fulls: Record<string, Cell[][]>,
+  propietats: Record<string, string>,
+  opcions: { codi?: string; nomFull?: string; geocodifica?: Geocodificador } = {},
+): GasSimulat {
+  const geocodificades: string[] = [];
   const codi = opcions.codi ?? readFileSync(CODI_GS_PATH, 'utf8');
   const cache = new Map<string, string>();
   const esperes: number[] = [];
@@ -141,7 +153,11 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
   const ctx = createContext({
     SpreadsheetApp: { getActiveSpreadsheet: () => full, openById: () => full, flush: () => undefined },
     PropertiesService: {
-      getScriptProperties: () => ({ getProperty: (k: string) => propietats[k] ?? null, setProperty: (k: string, v: string) => void (propietats[k] = v) }),
+      getScriptProperties: () => ({
+        getProperty: (k: string) => propietats[k] ?? null,
+        setProperty: (k: string, v: string) => void (propietats[k] = v),
+        deleteProperty: (k: string) => void delete propietats[k],
+      }),
     },
     CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, put: (k: string, v: string) => void cache.set(k, v) }) },
     ContentService: {
@@ -194,6 +210,20 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
         return b;
       },
     },
+    Maps: {
+      newGeocoder: () => {
+        const g = {
+          setRegion: () => g,
+          setLanguage: () => g,
+          geocode: (q: string) => {
+            geocodificades.push(q);
+            const r = opcions.geocodifica?.(q);
+            return r ? { status: 'OK', results: [{ formatted_address: q, geometry: { location: { lat: r.lat, lng: r.lon } } }] } : { status: 'ZERO_RESULTS', results: [] };
+          },
+        };
+        return g;
+      },
+    },
     console: { log: (...a: unknown[]) => logs.push(a.join(' ')), error: (...a: unknown[]) => logs.push(a.join(' ')) },
   });
   runInContext(codi, ctx, { filename: 'Codi.gs' });
@@ -211,6 +241,9 @@ export function carregaGas(fulls: Record<string, Cell[][]>, propietats: Record<s
     provaEscriptura: g.provaEscriptura,
     provaFotos: g.provaFotos,
     revisaFotos: g.revisaFotos,
+    ubicaLlocs: g.ubicaLlocs,
+    desfesUbicacio: g.desfesUbicacio,
+    geocodificades,
     esperes,
     logs,
     propietats,

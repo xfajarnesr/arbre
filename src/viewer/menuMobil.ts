@@ -30,6 +30,8 @@ export function muntaMenuMobil() {
     if (estret) posa(document.getElementById('obreconfig'), 'Configuració', 'Colors i edat, en aquest aparell');
     const el = document.getElementById('boteliminades');
     posa(el, el?.textContent?.trim() || 'Eliminades', 'Persones eliminades: les pots recuperar');
+    // 4.6: pantalla dels llocs (coordenades i repetits), només per als editors.
+    posa(document.getElementById('botllocs'), 'Llocs', 'Coordenades, pins per revisar i llocs repetits');
     const exp = document.querySelector<HTMLElement>('#exporta .opcions');
     if (exp && estret) {
       h.push('<p class="capopc">Exporta</p>');

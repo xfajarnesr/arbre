@@ -67,7 +67,8 @@ export const COLUMNS: Record<TabName, Col[]> = {
     op(b('divorci')), op(t('div_data', 120)), op(t('div_lloc', 240)),
   ],
   Fills: [t('arbre'), t('unio', 80), n('ordre', 60), t('fill', 80), t('relacio', 90), eliminada],
-  Llocs: [t('arbre'), t('nom', 260), t('nom_local', 200), t('comarca_o_provincia', 180), t('pais', 100), n('lat'), n('lon'), t('notes', 260), eliminada],
+  // 4.6: «per_revisar» = coordenades posades automàticament (ubicaLlocs) que encara no ha mirat ningú.
+  Llocs: [t('arbre'), t('nom', 260), t('nom_local', 200), t('comarca_o_provincia', 180), t('pais', 100), n('lat'), n('lon'), t('notes', 260), eliminada, op(b('per_revisar', 90))],
   Fonts: [t('arbre'), t('id', 80), t('tipus', 100), t('titol', 260), t('cita_o_url', 300), t('notes', 260)],
   Posicions: [t('arbre'), t('disposicio', 90), t('element', 80), t('id', 80), n('x'), n('y'), b('fixada'), eliminada],
   Canvis: [

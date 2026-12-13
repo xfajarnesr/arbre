@@ -27,9 +27,24 @@ for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions',
     const k = fulls[tab][0].indexOf(c);
     for (const r of fulls[tab]) r.splice(k, 1);
   }
+// 4.6: Llocs d'abans (sense «per_revisar») i un lloc repetit amb una altra grafia, que fan servir dues persones.
+{
+  const k = fulls.Llocs[0].indexOf('per_revisar');
+  for (const r of fulls.Llocs) r.splice(k, 1);
+  fulls.Llocs.push([t.id, 'Caldas de Montbuy', 'Caldas de Montbuy', null, null, null, null, null, false]);
+  const n = fulls.Persones[0].indexOf('naix_lloc');
+  fulls.Persones.filter((r) => r[n] === 'Caldes de Montbui').slice(0, 2).forEach((r) => (r[n] = 'Caldas de Montbuy'));
+}
+/** Geocodificador inventat: Vic no es troba (es posa a mà); «Caldas» cau a 100 m de Caldes. */
+const GEO: Record<string, { lat: number; lon: number }> = {
+  'Caldes de Montbui, Vallès Oriental': { lat: 41.6326, lon: 2.1673 },
+  'Sabadell, Vallès Occidental': { lat: 41.5486, lon: 2.1074 },
+  'Caldas de Montbuy': { lat: 41.6334, lon: 2.1665 },
+};
 const CODIS = { edi: { nom: 'Editor', arbres: [t.id], rol: 'editor' }, lec: { nom: 'Lector', arbres: [t.id], rol: 'lector' } };
-const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS), FULL_ID: 'proves', ENTORN: 'proves' });
+const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS), FULL_ID: 'proves', ENTORN: 'proves' }, { geocodifica: (q) => GEO[q] ?? null });
 console.log((gas.preparaFull() as string[]).join('\n'));
+console.log((gas.ubicaLlocs() as string[]).join('\n'));
 let peticions = 0;
 const TIPUS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 const espera = () => new Promise((r) => setTimeout(r, RETARD));

@@ -17,7 +17,8 @@
 // GET  ?codi=…&foto=F1                        → { ok, id, mime, dades }                 (JPEG en base64, sota demanda)
 // POST operació pujaFoto amb el JPEG reduït en base64 → fitxer a la carpeta privada; mai cap enllaç públic.
 import { historialDe, respon, revisioDe, type Serveis } from '../edit/motor';
-import { normalitzaAcces, type Acces, type Peticio, type RespostaEscriptura } from '../edit/protocol';
+import { consultesLloc } from '../edit/llocs';
+import { normalitzaAcces, type Acces, type Op, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
 import { COLUMNS, DISPOSICIO_VISOR, TABS, TABS_OPCIONALS, type Cell, type Kind, type TabName } from '../sheet/schema';
 import { filesForanes, foranes, llegeixMembres, idForani } from '../sheet/compartides';
@@ -32,6 +33,7 @@ declare const Utilities: any;
 declare const LockService: any;
 declare const DriveApp: any;
 declare const ScriptApp: any;
+declare const Maps: any;
 
 export const VERSIO_API = 2;
 /** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
@@ -565,4 +567,107 @@ export function revisaFotos() {
     }
   }
   console.log(`Carpeta «${c.getName()}»: ${n} fitxers, ${arreglats ? `${arreglats} tornats a privats` : 'tots privats'}.`);
+}
+
+// ── Coordenades dels llocs (4.6) ──────────────────────────────────────────
+/** Operacions per petició (el motor n'accepta 50) i nom amb què queden a Canvis. */
+const UBICA_PER_PETICIO = 40;
+const UBICA_USUARI = 'ubicaLlocs';
+
+/**
+ * Posa coordenades als llocs que no en tenen, amb el geocodificador de Google (Maps, sense clau). Per a cada lloc
+ * actiu sense lat/lon: «nom local, comarca o província, país» (i, si no es troba, sense la comarca), regió ES.
+ * Escriu lat, lon i «per_revisar» = TRUE amb l'operació editaLloc del motor: queda a Canvis com qualsevol canvi i
+ * es pot desfer (desfesUbicacio, o una per una des del visor). No toca cap lloc que ja tingui coordenades.
+ * S'executa a mà des de l'editor (com preparaFull), després de preparaFull.
+ */
+export function ubicaLlocs(): string[] {
+  const full = obreFull();
+  const m = magatzemFull(full);
+  const v = m.llegeix('Llocs');
+  const cap = (v[0] ?? []).map((c) => String(c ?? '').trim());
+  if (!cap.includes('per_revisar')) throw new Error('A Llocs li falta la columna «per_revisar»: executa primer preparaFull.');
+  const col = (r: Cell[], c: string) => String(r[cap.indexOf(c)] ?? '').trim();
+  const pendents = new Map<string, { nom: string; local: string; ambit: string; pais: string }[]>();
+  for (const r of v.slice(1)) {
+    const arbre = col(r, 'arbre');
+    const nom = col(r, 'nom');
+    if (!arbre || !nom || !viu(r[cap.indexOf('eliminada')]) || (col(r, 'lat') !== '' && col(r, 'lon') !== '')) continue;
+    pendents.set(arbre, [...(pendents.get(arbre) ?? []), { nom, local: col(r, 'nom_local') || nom, ambit: col(r, 'comarca_o_provincia'), pais: col(r, 'pais') }]);
+  }
+  const geo = Maps.newGeocoder().setRegion('es').setLanguage('ca');
+  const memoria = new Map<string, { lat: number; lon: number; adreca: string } | null>();
+  const cerca = (q: string) => {
+    if (memoria.has(q)) return memoria.get(q)!;
+    let r: { lat: number; lon: number; adreca: string } | null = null;
+    try {
+      const res = geo.geocode(q);
+      const x = res && res.status === 'OK' && res.results && res.results[0];
+      if (x) r = { lat: x.geometry.location.lat, lon: x.geometry.location.lng, adreca: String(x.formatted_address ?? '') };
+    } catch (e) {
+      console.log(`Geocodificador: error amb «${q}»: ${(e as Error)?.message ?? e}`);
+    }
+    memoria.set(q, r);
+    Utilities.sleep(120);
+    return r;
+  };
+  const fet: string[] = [];
+  const ops: string[] = [];
+  for (const [arbre, llocs] of pendents) {
+    const trobats: Op[] = [];
+    const sense: string[] = [];
+    for (const l of llocs) {
+      const r = consultesLloc(l.local, l.ambit, l.pais).reduce<ReturnType<typeof cerca>>((a, q) => a ?? cerca(q), null);
+      if (!r) {
+        sense.push(l.nom);
+        continue;
+      }
+      trobats.push({ tipus: 'editaLloc', nom: l.nom, camps: { lat: r.lat, lon: r.lon, per_revisar: true } });
+      console.log(`${arbre} · ${l.nom} → ${r.lat.toFixed(5)}, ${r.lon.toFixed(5)} (${r.adreca})`);
+    }
+    for (let k = 0; k < trobats.length; k += UBICA_PER_PETICIO) {
+      const lot = trobats.slice(k, k + UBICA_PER_PETICIO);
+      const lock = LockService.getScriptLock();
+      lock.waitLock(30000);
+      try {
+        const rev = revisioDe(m, arbre, 0).revisio;
+        const acces: Acces = { nom: UBICA_USUARI, arbres: [arbre], rol: 'editor' };
+        const r = respon(m, { codi: '', arbre, revisio: rev, ops: lot, motiu: 'ubicaLlocs: coordenades automàtiques (Google), per revisar' }, acces);
+        SpreadsheetApp.flush();
+        if (!r.ok) throw new Error(`${arbre}: no s'han pogut desar les coordenades: ${r.missatge}`);
+        if (r.op) ops.push(`${arbre}:${r.op}`);
+        fet.push(`${arbre}: ${lot.length} llocs ubicats (operació ${r.op})`);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+    if (sense.length) fet.push(`${arbre}: ${sense.length} sense resultat (posa'ls a mà des del visor): ${sense.join(' · ')}`);
+  }
+  if (ops.length) PropertiesService.getScriptProperties().setProperty('UBICA_OPS', JSON.stringify(ops));
+  console.log(fet.length ? fet.join('\n') : 'Tots els llocs ja tenien coordenades: no he canviat res.');
+  return fet;
+}
+
+/** Desfà l'última execució d'ubicaLlocs (les operacions desades a la propietat UBICA_OPS), de la més nova a la més vella. */
+export function desfesUbicacio(): string[] {
+  const raw = prop('UBICA_OPS');
+  if (!raw) throw new Error('No hi ha cap execució d\'ubicaLlocs per desfer.');
+  const ops = (JSON.parse(raw) as string[]).reverse();
+  const m = magatzemFull(obreFull());
+  const fet: string[] = [];
+  for (const x of ops) {
+    const [arbre, op] = x.split(':');
+    const lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      const r = respon(m, { codi: '', arbre, ops: [{ tipus: 'desfes', op }] }, { nom: UBICA_USUARI, arbres: [arbre], rol: 'editor' });
+      SpreadsheetApp.flush();
+      fet.push(`${arbre} ${op}: ${r.ok ? 'desfeta' : `no s'ha pogut desfer (${r.missatge})`}`);
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  PropertiesService.getScriptProperties().deleteProperty('UBICA_OPS');
+  console.log(fet.join('\n'));
+  return fet;
 }

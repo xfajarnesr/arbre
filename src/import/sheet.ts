@@ -13,7 +13,7 @@ export interface FullData {
   layouts: { disposicio: string; layout: Layout }[];
   /** Posicions fixades a mà (columna «fixada»), per arbre i disposició. */
   fixades: { arbre: string; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number }[];
-  llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; pais: string; nota: string }[];
+  llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; pais: string; nota: string; lat?: number; lon?: number; perRevisar?: boolean }[];
   fonts: { arbre: string; id: string; titol: string }[];
   canvis: { arbre: string; c: Correccio }[];
   /** Enllaços entre arbres, amb els identificadors d'arbre del full. */
@@ -229,7 +229,12 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
     arbres,
     layouts: [...grups.entries()].map(([disposicio, layout]) => ({ disposicio, layout })),
     fixades,
-    llocs: T.Llocs.map((l) => ({ arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, pais: l.pais, nota: l.notes })),
+    llocs: T.Llocs.map((l) => {
+      // 4.6: coordenades (només si hi són totes dues i són números) i la marca «per revisar».
+      const lat = num(l.lat), lon = num(l.lon);
+      const coords = lat !== undefined && lon !== undefined && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : {};
+      return { arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, pais: l.pais, nota: l.notes, ...coords, ...(bool(l.per_revisar ?? '') ? { perRevisar: true } : {}) };
+    }),
     fonts: T.Fonts.map((f) => ({ arbre: f.arbre, id: f.id, titol: f.titol })),
     canvis,
     enllacos,

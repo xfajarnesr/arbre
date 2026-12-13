@@ -151,3 +151,35 @@ Què canvia per a qui fa servir el visor:
 - **Divorci** a cada unió (sí/no, data i lloc): «Divorciats el 1975» a la fitxa, línia grisa a ratlles amb «//» al mapa, «exparella» al parentiu i `DIV` al GEDCOM.
 - **Llocs nous**: n'hi ha prou amb el nom; la comarca o província i el país (per als de fora) són opcionals. Es desen com «Lió (França)» o «Tolosa (Alta Garona, França)».
 - **Fotos:** el servidor tampoc no deixa tenir més de **2 fotos actives** per persona (la de carnet i una de cos sencer). «Canvia-la» continua funcionant; les persones que ja en tinguin més es poden editar i treure, però no se n'hi poden afegir.
+
+## Coordenades dels llocs (4.6)
+
+**Permís:** potser un de nou. `ubicaLlocs` fa servir el geocodificador de Google (`Maps.newGeocoder()`, servei
+integrat de l'Apps Script, sense clau ni cost per a uns centenars de llocs). Si en executar-la Google demana
+autorització, l'accepta el Xavi; si diu que falta un abast al manifest, cal afegir-lo a `appsscript.json`.
+
+Per a cada projecte (primer el de proves, després el bo):
+
+1. **Només al bo:** executa `copiaManual`.
+2. Enganxa el `Codi.gs` nou i desa (Ctrl+S).
+3. Executa `preparaFull`: afegeix al final de **Llocs** la columna «per_revisar». No toca cap dada.
+4. *Implementa → Gestiona les implementacions → llapis → Versió nova → Implementa* (mateixa URL).
+5. Executa `provaLector`.
+6. Executa `ubicaLlocs`: posa latitud i longitud als llocs que no en tenen («nom local, comarca o província, país»;
+   si no el troba, sense la comarca) i els marca «per_revisar». No toca els que ja en tenen. El registre diu quants
+   n'ha ubicat, l'operació de Canvis (usuari «ubicaLlocs») i quins no ha trobat. Tornar-la a executar només
+   prova els que encara no en tenen.
+7. Si el resultat no agrada: `desfesUbicacio` desfà l'última execució (les operacions queden a la propietat
+   `UBICA_OPS`). Cada lloc també es pot corregir des del visor.
+
+Què canvia per a qui fa servir el visor (només editors):
+
+- **Menú ⋯ → Llocs**: llista dels llocs amb quantes persones en fan servir cada un; filtres «Sense coordenades»,
+  «Per revisar» i «Possibles repetits»; un mapa petit (Leaflet amb el fons clar CARTO Positron, que es baixa
+  només en obrir la pantalla, `mapa.js`).
+- Triar un lloc el posa al mapa amb un **pin que es pot arrossegar**; un lloc sense coordenades es posa **tocant
+  el mapa**. «Correcte» desa el pin (i els canvis de nom, comarca o país) i el marca com a revisat. Canviar el
+  nom canvia totes les fitxes que el fan servir.
+- **Possibles repetits**: parelles amb el nom semblant o els pins a menys de 2 km. «Queda X» ensenya primer què
+  canviarà (naixements, defuncions, unions i divorcis que passen d'un a l'altre) i «Fusiona» ho fa; l'altre lloc
+  queda eliminat. «No són el mateix» la treu de la llista (en aquell aparell). Tot es pot desfer des de l'avís.

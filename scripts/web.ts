@@ -14,10 +14,14 @@ rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
 const comu = { bundle: true, write: false, format: 'iife', target: 'es2020', minify: true, legalComments: 'none' } as const;
-const [app, worker] = await Promise.all([
+const [app, worker, leaflet] = await Promise.all([
   build({ ...comu, entryPoints: [resolve(APP, 'src/web/main.ts')], define: { __API__: JSON.stringify(API) } }),
   build({ ...comu, entryPoints: [resolve(APP, 'src/web/worker.ts')] }),
+  // 4.6: Leaflet en un fitxer a part (mapa.js), amb el seu CSS; el visor el baixa només en obrir «Llocs».
+  build({ ...comu, entryPoints: [resolve(APP, 'src/web/mapaLeaflet.ts')], legalComments: 'inline' }),
 ]);
+const cssLeaflet = readFileSync(resolve(APP, 'node_modules/leaflet/dist/leaflet.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+const mapaJs = `${leaflet.outputFiles[0].text};(function(){var s=document.createElement('style');s.id='leafletcss';s.textContent=${JSON.stringify(cssLeaflet)};document.head.prepend(s);})();`;
 const fonts = fontFaces(THEME_FACES);
 const llegeix = (f: string) => readFileSync(resolve(APP, f), 'utf8');
 let html = llegeix('page/visor.html');
@@ -36,6 +40,7 @@ canvia('<meta charset="utf-8">', '<meta charset="utf-8">\n<link rel="icon" href=
 writeFileSync(resolve(DIST, 'index.html'), html);
 writeFileSync(resolve(DIST, 'app.js'), app.outputFiles[0].text);
 writeFileSync(resolve(DIST, 'worker.js'), worker.outputFiles[0].text);
+writeFileSync(resolve(DIST, 'mapa.js'), mapaJs);
 writeFileSync(resolve(DIST, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
 // 4.1: logo i aplicació instal·lable (manifest + service worker).
 cpSync(resolve(APP, 'page/icones'), resolve(DIST, 'icones'), { recursive: true });
@@ -65,7 +70,7 @@ writeFileSync(
   ),
 );
 const kb = (s: string) => `${(s.length / 1024).toFixed(0)} kB`;
-console.log(`dist/: index.html ${kb(html)}, app.js ${kb(app.outputFiles[0].text)}, worker.js ${kb(worker.outputFiles[0].text)}; API ${API ? 'configurada' : 'sense configurar'}`);
+console.log(`dist/: index.html ${kb(html)}, app.js ${kb(app.outputFiles[0].text)}, worker.js ${kb(worker.outputFiles[0].text)}, mapa.js ${kb(mapaJs)}; API ${API ? 'configurada' : 'sense configurar'}`);
 
 // Comprovació: cap nom ni cognom de les dades locals a la compilació (només si hi ha dades).
 const fitxers = ['data/definitiu-net.json', 'data/torres.json'].map((f) => resolve(APP, f)).filter(existsSync);

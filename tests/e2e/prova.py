@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta i fotos. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos i (4.6) la pantalla «Llocs». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -84,7 +84,12 @@ with sync_playwright() as p:
     else: pg.keyboard.press('Control+Enter')
     pg.wait_for_selector('#editor', state='hidden', timeout=10000)
     pg.wait_for_selector('#panelcos [data-d=obre]', timeout=15000)
-    pg.click('#panelcos [data-d=obre]'); pg.wait_for_timeout(600)
+    # el mapa es recol·loca amb la persona nova (al worker): si encara no hi és, «Obre-la» no fa res; es torna a provar
+    for _ in range(6):
+        if pg.locator('#panelcos [data-d=obre]').count(): pg.click('#panelcos [data-d=obre]')
+        try:
+            pg.wait_for_function("document.querySelector('#panelcos').innerText.includes('Mestre')", timeout=2000); break
+        except Exception: pass
     t2 = pg.inner_text('#panelcos')
     ok('Lió (França)' in t2 and 'Mestre' in t2, 'persona nova amb el lloc nou i la professió')
     # estadístiques: professions
@@ -160,6 +165,58 @@ with sync_playwright() as p:
     else: pg.click('#obreconfig')
     pg.click('[data-joc=daltonisme]'); pg.click('#configuracio [data-tanca] >> nth=0')
     ok('#D55E00' in (pg.evaluate("localStorage.getItem('arbre.preferencies')") or '').upper(), 'colors desats')
+
+    # ── 4.6: pantalla «Llocs» (menú ⋯) ────────────────────────────────────────
+    def filtre(f):
+        pg.click(f'#llocs [data-f={f}]'); pg.wait_for_timeout(250)
+    def compte(f):
+        return int(pg.inner_text(f'#llocs [data-f={f}] b'))
+    def desa_llocs(boto='[data-correcte]'):
+        pg.click(f'#llocs {boto}')
+        pg.wait_for_selector('#llocs .detall .estat.fet', timeout=15000)
+    pg.click('#menumes summary'); pg.wait_for_timeout(200)
+    ok(pg.locator('#menumes .opcions button', has_text='Llocs').count() == 1, 'menú ⋯ amb «Llocs»')
+    pg.locator('#menumes .opcions button', has_text='Llocs').click()
+    pg.wait_for_selector('#llocs .leaflet-container', timeout=15000)
+    ok(pg.evaluate("!!window.ArbreLeaflet") and pg.evaluate("[...document.scripts].some(s => s.src.endsWith('mapa.js'))"), 'Leaflet (mapa.js) carregat en obrir la pantalla')
+    ok(compte('sense') == 2 and compte('revisar') == 3 and compte('repetits') == 1, f'filtres: sense {compte("sense")}, per revisar {compte("revisar")}, repetits {compte("repetits")}')
+    ok('persones' in pg.inner_text('#llocs .llista'), 'llista amb el nombre de persones de cada lloc')
+    ok(pg.locator('#llocs .leaflet-interactive').count() >= 3, 'mapa amb els punts dels llocs')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-llocs.png')
+    # un lloc per revisar: moure el pin (ordinador) i «Correcte»
+    filtre('revisar')
+    pg.locator('#llocs button.lloc', has_text='Sabadell').click(); pg.wait_for_timeout(400)
+    ok(pg.locator('#llocs .pinlloc').count() == 1, 'el lloc triat té el pin')
+    lat0 = pg.input_value('#llocs [data-c=lat]')
+    if not mobil:
+        bb = pg.locator('#llocs .pinlloc').bounding_box()
+        x, y = bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] - 6
+        pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 30, y + 40, steps=8); pg.mouse.move(x + 60, y + 80, steps=8); pg.mouse.up(); pg.wait_for_timeout(300)
+        ok(pg.input_value('#llocs [data-c=lat]') != lat0, f'arrossegar el pin canvia les coordenades ({lat0} → {pg.input_value("#llocs [data-c=lat]")})')
+    desa_llocs()
+    ok(compte('revisar') == 2, 'Correcte: el lloc queda revisat')
+    # un lloc sense coordenades: tocar el mapa hi posa el pin
+    filtre('sense')
+    pg.locator('#llocs button.lloc', has_text='Vic').click(); pg.wait_for_timeout(300)
+    ok('toca el mapa' in pg.inner_text('#llocs .detall'), 'lloc sense coordenades: demana tocar el mapa')
+    pg.locator('#llocs .leaflet-container').click(position={'x': 120, 'y': 90}); pg.wait_for_timeout(300)
+    ok(pg.locator('#llocs .pinlloc').count() == 1 and pg.input_value('#llocs [data-c=lat]') != '', 'tocar el mapa posa el pin')
+    desa_llocs()
+    ok(compte('sense') == 1, 'Vic ja té coordenades (queda Lió, creat abans des del visor)')
+    # repetits: Caldas de Montbuy → Caldes de Montbui, veient abans què canviarà
+    filtre('repetits')
+    pg.locator('#llocs button.tria').first.click(); pg.wait_for_timeout(300)
+    pg.locator('#llocs .detall button', has_text='Queda «Caldes de Montbui»').click(); pg.wait_for_timeout(300)
+    prev = pg.inner_text('#llocs .detall')
+    ok('Naixement de' in prev and 'Caldas de Montbuy' in prev and 'Canviarà (2)' in prev, 'fusió: ensenya abans què canviarà')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fusio.png')
+    desa_llocs('[data-fusiona]')
+    ok(compte('repetits') == 0 and pg.locator('#llocs button.lloc', has_text='Caldas').count() == 0, 'fusionats: un sol lloc')
+    # es pot desfer des de l'avís
+    pg.click('#avisos [data-op]'); pg.wait_for_timeout(1500)
+    ok(compte('repetits') == 1, 'desfer la fusió torna els dos llocs')
+    pg.click('#llocs [data-tanca]')
+    ok(not pg.is_visible('#llocs'), 'la pantalla es tanca')
     b.close()
 
 print(f'\n{len(fets)} correctes, {len(errors)} errors')

@@ -8,6 +8,16 @@ export type CampPersona = (typeof CAMPS_PERSONA)[number];
 export type CampUnio = (typeof CAMPS_UNIO)[number];
 export type CampsPersona = Partial<Record<CampPersona, string | boolean>>;
 export type CampsUnio = Partial<Record<CampUnio, string | boolean>>;
+/**
+ * 4.6: camps editables d'un lloc. Canviar el nom local, la comarca o província o el país canvia el nom del lloc
+ * (`nomLloc`) i, amb ell, totes les fitxes que el fan servir. «lat» i «lon» van juntes (números o buides);
+ * «per_revisar» és la marca de les coordenades automàtiques que encara no ha mirat ningú.
+ */
+export const CAMPS_LLOC = ['nom_local', 'comarca_o_provincia', 'pais', 'lat', 'lon', 'per_revisar', 'notes'] as const;
+export type CampLloc = (typeof CAMPS_LLOC)[number];
+export type CampsLloc = Partial<Record<CampLloc, string | number | boolean | null>>;
+/** 4.6: columnes que guarden el nom d'un lloc (les referències que canvien en reanomenar o fusionar). */
+export const REFERENCIES_LLOC = { Persones: ['naix_lloc', 'mort_lloc'], Unions: ['lloc', 'div_lloc'] } as const;
 /** Camps editables d'una foto (3.4). Canviar `miniatura` (un altre retall) demana també `mini_v` i `retall`. */
 export const CAMPS_FOTO = ['peu', 'data', 'principal', 'miniatura', 'mini_v', 'retall'] as const;
 export type CampFoto = (typeof CAMPS_FOTO)[number];
@@ -42,6 +52,13 @@ export type Op =
    * El nom que es desa a les dades és el de `nomLloc`. Si ja hi és, no fa res.
    */
   | { tipus: 'creaLloc'; nom_local: string; ambit?: string; pais?: string }
+  /** 4.6: canvia un lloc (pel seu nom actual). Si canvia el nom, canvien també totes les fitxes que el fan servir. */
+  | { tipus: 'editaLloc'; nom: string; camps: CampsLloc }
+  /**
+   * 4.6: dos llocs que són el mateix (grafies diferents): totes les referències a `elimina` (naixement, defunció,
+   * unió, divorci) passen a `queda`, i `elimina` es marca com a eliminat. Si `queda` no té coordenades, pren les de l'altre.
+   */
+  | { tipus: 'fusionaLlocs'; queda: string; elimina: string }
   /**
    * Foto nova d'una persona (3.4). `imatge`: el JPEG ja reduït, en base64 (sense «data:»). L'Apps Script el desa a la
    * carpeta privada de Drive i a la pestanya Fotos només hi queden l'id del fitxer, la miniatura i les dades.

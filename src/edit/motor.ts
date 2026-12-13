@@ -13,7 +13,10 @@ import {
   MAX_FOTOS,
   MAX_MINI,
   CAMPS_UNIO,
+  CAMPS_LLOC,
+  REFERENCIES_LLOC,
   nomLloc,
+  type CampsLloc,
   type Acces,
   type Canvi,
   type CampsFoto,
@@ -35,7 +38,7 @@ const MAX_OPS = 50;
 const MAX_TEXT = 5000;
 const MAX_DECISIONS = 45000;
 const TIPUS_UNIO = ['matrimoni', 'parella', 'desconegut'];
-const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'pujaFoto', 'editaFoto', 'comparteix', 'desfes'];
+const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'editaLloc', 'fusionaLlocs', 'pujaFoto', 'editaFoto', 'comparteix', 'desfes'];
 
 /**
  * Serveis de fora del full que alguna operació necessita. A l'Apps Script, desar la imatge d'una foto a Drive
@@ -682,6 +685,10 @@ class Ctx {
         else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
         return;
       }
+      case 'editaLloc':
+        return this.editaLloc(op.nom, op.camps);
+      case 'fusionaLlocs':
+        return this.fusionaLlocs(op.queda, op.elimina);
       case 'pujaFoto': {
         const persona = this.resol(op.persona, 'la persona de la foto');
         this.viva(P, persona, 'persona');
@@ -872,6 +879,87 @@ class Ctx {
       }
     }
     return out;
+  }
+  // ── Llocs (4.6) ─────────────────────────────────────────────────────────
+  private get L(): Taula {
+    const L = this.E.taula('Llocs');
+    L.col('eliminada');
+    return L;
+  }
+  private llocViu(nom: unknown, que = 'el lloc'): number {
+    if (typeof nom !== 'string' || !nom.trim()) throw err('peticio', `Falta ${que}.`);
+    const i = this.filaLloc(nom);
+    if (i < 0) throw err('validacio', `No hi ha cap lloc «${nom}» a l'arbre.`);
+    if (this.L.bool(i, 'eliminada')) throw err('validacio', `El lloc «${nom}» està eliminat.`);
+    return i;
+  }
+  private coordenada(v: unknown, que: 'lat' | 'lon'): number | null {
+    if (v === null || v === undefined || v === '') return null;
+    const x = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(',', '.')) : NaN;
+    const max = que === 'lat' ? 90 : 180;
+    if (!Number.isFinite(x) || Math.abs(x) > max) throw err('validacio', `La ${que === 'lat' ? 'latitud' : 'longitud'} ha de ser un número entre −${max} i ${max}.`);
+    return Math.round(x * 1e6) / 1e6;
+  }
+  /** Canvia les referències a un lloc (totes les files de l'arbre, també les eliminades: si es recuperen, han de quadrar). */
+  private canviaReferencies(abans: string, despres: string) {
+    for (const [T, cols, ent] of [[this.P, REFERENCIES_LLOC.Persones, 'persona'], [this.U, REFERENCIES_LLOC.Unions, 'unio']] as [Taula, readonly string[], Entitat][])
+      for (let i = 0; i < T.files.length; i++) {
+        if (T.txt(i, 'arbre') !== this.arbre) continue;
+        for (const c of cols) if (T.te(c) && T.txt(i, c) === abans) this.posa(T, i, ent, T.txt(i, 'id'), c, despres);
+      }
+  }
+  private editaLloc(nom: string, camps: CampsLloc | undefined) {
+    const L = this.L;
+    const i = this.llocViu(nom);
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps del lloc.');
+    const nous: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_LLOC as readonly string[]).includes(k)) throw err('peticio', `Llocs no té el camp editable «${k}».`);
+      if (k === 'lat' || k === 'lon') nous[k] = this.coordenada(v, k);
+      else if (k === 'per_revisar') {
+        if (typeof v !== 'boolean') throw err('validacio', '«per_revisar» ha de ser cert o fals.');
+        nous[k] = v;
+      } else nous[k] = this.text(v === null ? null : String(v), k === 'nom_local' ? 'nom del lloc' : k === 'pais' ? 'país' : k === 'notes' ? 'notes' : 'comarca o província');
+    }
+    if (('lat' in nous) !== ('lon' in nous)) throw err('validacio', 'La latitud i la longitud van juntes.');
+    if ('lat' in nous && (nous.lat === null) !== (nous.lon === null)) throw err('validacio', 'Cal la latitud i la longitud (o cap de les dues).');
+    if ('per_revisar' in nous) L.col('per_revisar');
+    // El nom nou, si canvia la forma local, la comarca o el país.
+    const local = 'nom_local' in nous ? String(nous.nom_local ?? '') : L.txt(i, 'nom_local') || nom;
+    const ambit = 'comarca_o_provincia' in nous ? String(nous.comarca_o_provincia ?? '') : L.txt(i, 'comarca_o_provincia');
+    const pais = 'pais' in nous ? String(nous.pais ?? '') : L.txt(i, 'pais');
+    if (['nom_local', 'comarca_o_provincia', 'pais'].some((k) => k in nous)) {
+      if (!local) throw err('validacio', 'Un lloc necessita com a mínim el nom.');
+      if (/[\n;(),]/.test(local) || /[\n;(),]/.test(ambit) || /[\n;(),]/.test(pais))
+        throw err('validacio', 'El nom d\'un lloc no pot tenir salts de línia, «;», comes ni parèntesis (la comarca i el país van als seus camps).');
+    }
+    let id = nom;
+    const nouNom = ['nom_local', 'comarca_o_provincia', 'pais'].some((k) => k in nous) ? nomLloc(local, ambit, pais) : nom;
+    if (nouNom !== nom) {
+      const j = this.filaLloc(nouNom);
+      if (j >= 0)
+        throw err('validacio', L.bool(j, 'eliminada') ? `Ja hi ha un lloc eliminat que es diu «${nouNom}»: tria un altre nom.` : `Ja hi ha un lloc «${nouNom}»: si són el mateix, fusiona'ls.`);
+      // El canvi de nom es registra amb el nom nou: desfer-lo (que va al revés) troba la fila pel nom que té llavors.
+      id = nouNom;
+      this.posa(L, i, 'lloc', id, 'nom', nouNom);
+      this.canviaReferencies(nom, nouNom);
+    }
+    for (const [k, v] of Object.entries(nous)) this.posa(L, i, 'lloc', id, k, v);
+  }
+  private fusionaLlocs(queda: string, elimina: string) {
+    const L = this.L;
+    const iq = this.llocViu(queda, 'el lloc que queda');
+    const ie = this.llocViu(elimina, 'el lloc que s\'elimina');
+    if (iq === ie) throw err('validacio', 'Per fusionar calen dos llocs diferents.');
+    this.canviaReferencies(elimina, queda);
+    // Si el que queda no té coordenades i l'altre sí, s'hi queden.
+    const te = (k: number) => L.txt(k, 'lat') !== '' && L.txt(k, 'lon') !== '';
+    if (!te(iq) && te(ie)) {
+      this.posa(L, iq, 'lloc', queda, 'lat', L.files[ie][L.col('lat')]);
+      this.posa(L, iq, 'lloc', queda, 'lon', L.files[ie][L.col('lon')]);
+      if (L.te('per_revisar') && L.bool(ie, 'per_revisar')) this.posa(L, iq, 'lloc', queda, 'per_revisar', true);
+    }
+    this.posa(L, ie, 'lloc', elimina, 'eliminada', true);
   }
   private filaLloc(nom: string): number {
     const L = this.E.taula('Llocs');
