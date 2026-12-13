@@ -13,6 +13,12 @@ export const INK_SOFT = '#4a4a4a';
 export const PALETTE = ['#E09B12', '#F0C443', '#D7263D', '#F07A8A', '#1B6AC9', '#5FA2EE', '#178F51', '#6FC48A'];
 export const BAND_YOUNG = '#FBFAFE';
 export const BAND_OLD = '#CEC5E2';
+/**
+ * Colors que es poden canviar a la configuració de cada aparell (4.1): els del llinatge es canvien dins de
+ * PALETTE (el mateix vector) i els de les bandes, aquí. `edat` = edat a la franja del nom de les fitxes de prop.
+ */
+export const PALETTE_ORIGINAL = [...PALETTE];
+export const ESTIL = { bandaJove: BAND_YOUNG, bandaVella: BAND_OLD, edat: true };
 export const BAND_INK = '#2E2744';
 /** Rampa del mode focus (distància 0, 1, 2, 3…). */
 export const FOCUS = ['#111111', '#5B2BB5', '#8E6AD8', '#B9A6EA', '#D6CCF2'];
@@ -41,7 +47,7 @@ export function textOn(c: string) {
 export function bandColor(md: MapData, g: number) {
   const gs = md.bands.map((b) => b.g);
   const lo = Math.min(...gs), hi = Math.max(...gs);
-  return mix(BAND_YOUNG, BAND_OLD, hi === lo ? 0 : (hi - g) / (hi - lo));
+  return mix(ESTIL.bandaJove, ESTIL.bandaVella, hi === lo ? 0 : (hi - g) / (hi - lo));
 }
 
 export const sur = (p: VPerson) => [p.c1, p.c2].filter(Boolean).join(' ') || '—';
@@ -50,6 +56,41 @@ export function anysPersona(p: VPerson) {
   if (p.a) return p.b ? `${p.a}–${p.b}` : p.d ? `${p.a}–†` : `${p.a}`;
   return p.b ? `†${p.b}` : p.d ? '†' : '';
 }
+/** Per sobre d'aquesta edat, una persona sense data de defunció es dona per morta (4.1). */
+export const EDAT_MAXIMA = 100;
+const ANY_KEY = (d: Date) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+/** Anys complerts entre dues claus AAAAMMDD (si no se sap el mes d'una de les dues, només per l'any). */
+function anysEntre(k1: number, k2: number) {
+  let n = Math.floor(k2 / 10000) - Math.floor(k1 / 10000);
+  const md1 = k1 % 10000, md2 = k2 % 10000;
+  if (md1 >= 100 && md2 >= 100 && md2 < md1) n--;
+  return n;
+}
+/**
+ * Edat per a la franja del nom (4.1). Viva: l'edat d'avui. Morta: l'edat de la mort (`mort`). Si és morta i no
+ * se'n sap l'edat, només la creu. Sense data de defunció i amb més de EDAT_MAXIMA anys, es dona per morta.
+ * `aprox` = alguna de les dues dates és aproximada («cap a», «abans de»…).
+ */
+export function edat(p: VPerson, avui = new Date()): { mort: boolean; anys?: number; aprox?: boolean } | null {
+  const k1 = p.ka ?? (p.a ? p.a * 10000 : undefined);
+  const aprox = p.ap ? true : undefined;
+  if (p.b || p.d) {
+    if (!k1 || !p.b) return { mort: true };
+    const n = anysEntre(k1, p.kb ?? p.b * 10000);
+    return n >= 0 && n <= 120 ? { mort: true, anys: n, aprox } : { mort: true };
+  }
+  if (!k1) return null;
+  const n = anysEntre(k1, ANY_KEY(avui));
+  if (n > EDAT_MAXIMA) return { mort: true };
+  return n >= 0 ? { mort: false, anys: n, aprox } : null;
+}
+export function textEdat(p: VPerson, avui = new Date()) {
+  const e = edat(p, avui);
+  if (!e) return '';
+  const n = e.anys === undefined ? '' : `${e.aprox ? 'c.' : ''}${e.anys}`;
+  return e.mort ? (n ? `† ${n}` : '†') : n;
+}
+
 export const meta = (p: VPerson) => [anysPersona(p), p.l].filter(Boolean).join(', ');
 
 export function fit(m: Measure, s: string, font: string, max: number) {
@@ -95,6 +136,21 @@ export function cardNear(p: VPerson, w: number, h: number, m: Measure, foto?: st
   const fN = `700 12px ${FONT}`, fS = `400 11px ${FONT}`, fM = `300 10px ${FONT}`;
   const F = FOTO_FITXA, fx = x + w - F - 4, fy = y + hh + 3;
   const ample = foto ? w - 14 - F - 4 : w - 14;
+  // Edat a la dreta de la franja del nom (4.1): la creu és un traç (no depèn de cap font).
+  const e = ESTIL.edat ? edat(p) : null;
+  const tE = e?.anys !== undefined ? `${e.aprox ? 'c.' : ''}${e.anys}` : '';
+  const fE = `400 11px ${FONT}`;
+  const wNum = tE ? m(tE, fE) : 0;
+  const wCreu = e?.mort ? 7 : 0;
+  const wEdat = e ? wNum + wCreu + (tE && wCreu ? 2 : 0) : 0;
+  const tc = textOn(c);
+  const xe = x + w - 7;
+  const edatSvg = !e
+    ? ''
+    : (tE ? txt(xe, y + 14, 11, 400, tc, tE, 'end') : '') +
+      (e.mort
+        ? `<path d="M${xe - wNum - (tE ? 2 : 0) - 3.5},${y + 4.5}v10M${xe - wNum - (tE ? 2 : 0) - 6.5},${y + 7.5}h6" stroke="${tc}" stroke-width="1.4" fill="none"/>`
+        : '');
   return (
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#fff"/>` +
     `<path d="${topRounded(x, y, w, hh, rx)}" fill="${c}"/>` +
@@ -103,7 +159,8 @@ export function cardNear(p: VPerson, w: number, h: number, m: Measure, foto?: st
         `<rect x="${fx}" y="${fy}" width="${F}" height="${F}" rx="2" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="1"/>`
       : '') +
     `<rect class="ol" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${c}" stroke-width="1.6"/>` +
-    txt(x + 7, y + 14, 12, 700, textOn(c), fit(m, p.n || '?', fN, w - 14)) +
+    txt(x + 7, y + 14, 12, 700, tc, fit(m, p.n || '?', fN, w - 14 - (wEdat ? wEdat + 6 : 0))) +
+    edatSvg +
     txt(x + 7, y + 33, 11, 400, INK, fit(m, sur(p), fS, ample)) +
     txt(x + 7, y + 48, 10, 300, INK_SOFT, fit(m, meta(p), fM, ample))
   );

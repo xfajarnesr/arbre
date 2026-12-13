@@ -2,13 +2,14 @@
 // zoom semàntic de 3 nivells, mode focus, cercador, minimapa, plegar blocs, parentiu i exportació.
 // Sessió 0.6: en plegar blocs, el mapa es recompacta al navegador (src/viz/refold.ts).
 import type { Layout } from '../model/types';
-import type { MapData, VPerson } from '../viz/mapData';
+import type { DadesFitxa, MapData, VPerson } from '../viz/mapData';
+import { muntaConfiguracio } from './configuracio';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
 import { amagats, blocsPlegables, linkKey, posicions, snapshot, traca } from '../viz/refold';
 import {
   anysBanda, anysPersona, bandColor, cardMid, cardNear, esc, genNom, linkColor, meta, nomComplet,
-  PALETTE, roundPath, runs, textOn, type Measure,
+  ESTIL, PALETTE, roundPath, runs, textEdat, textOn, type Measure,
 } from '../viz/theme';
 
 export interface OpcionsVisor {
@@ -53,7 +54,7 @@ export interface Visor {
   obre(id: string): void;
   seleccionada(): string | null;
   /** Les dades d'algunes persones han canviat (sense canvis de parentiu): es refan les fitxes, no la disposició. */
-  actualitza(canvis: Map<string, Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'>>): void;
+  actualitza(canvis: Map<string, DadesFitxa>): void;
   /**
    * Mapa nou (3.3: s'ha afegit o eliminat algú, o s'ha fixat una fitxa). Les fitxes van de la posició antiga a la
    * nova amb una animació, i la vista es mou perquè `ancora` quedi al mateix lloc de la pantalla.
@@ -124,7 +125,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   let fotos = new Map<string, string>();
   const fotoDe = (p: VPerson) => fotos.get(p.pr ?? p.id);
   function dinsFitxa(p: VPerson) {
-    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.fx, p.ll, fotoDe(p)]);
+    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.fx, p.ll, ESTIL.edat && textEdat(p), fotoDe(p)]);
     let h = fitxesFetes.get(k);
     if (h === undefined) fitxesFetes.set(k, (h = dinsFitxaNova(p)));
     return h;
@@ -790,6 +791,33 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
   }
   document.querySelectorAll('details.menu .opcions button').forEach((b) => b.addEventListener('click', () => b.closest('details')!.removeAttribute('open')));
+  // 4.1: els desplegables (Exporta…) es tanquen tocant fora o amb Esc.
+  const menusOberts = () => document.querySelectorAll<HTMLDetailsElement>('details.menu[open]');
+  document.addEventListener('pointerdown', (e) => menusOberts().forEach((d) => !d.contains(e.target as Node) && (d.open = false)), true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    menusOberts().forEach((d) => {
+      d.open = false;
+      d.querySelector('summary')?.focus();
+    });
+  });
+
+  // ---- Configuració de l'aparell (4.1): colors i edat ----------------------------------------
+  function repinta() {
+    fitxesFetes.clear();
+    construeix();
+    actualitzaPlegats();
+    aplica();
+    minimap();
+    aplicaFocus();
+    llegenda();
+    if (focus && panel.classList.contains('obert') && !panel.classList.contains('editant')) {
+      const dalt = cos.scrollTop;
+      selecciona(focus);
+      cos.scrollTop = dalt;
+    }
+  }
+  muntaConfiguracio({ llinatges: () => md.llinatges.map((l) => l.nom), repinta });
   $('#expsvg').addEventListener('click', async () => descarrega(`arbre-${md.arbre}${ambFotos() ? '-amb-fotos' : ''}.svg`, (await poster(true)).svg, 'image/svg+xml'));
   $('#exppdf').addEventListener('click', async () => {
     // PDF en fulls A3 apaïsats: una portada amb el mapa sencer i després el mapa per trossos, per enganxar.
@@ -822,6 +850,9 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       delete p.b;
       delete p.d;
       delete p.l;
+      delete p.ka;
+      delete p.kb;
+      delete p.ap;
       Object.assign(p, d);
       const g = pEl(p.id);
       if (g) g.innerHTML = dinsFitxa(p);

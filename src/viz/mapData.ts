@@ -17,6 +17,10 @@ export interface VPerson {
   a?: number;
   b?: number;
   d?: 1;
+  /** 4.1: claus AAAAMMDD de naixement i defunció (mes i dia a 0 si no se saben) i «alguna data és aproximada». */
+  ka?: number;
+  kb?: number;
+  ap?: 1;
   /** Lloc (naixement o, si no n'hi ha, defunció). */
   l?: string;
   g: number;
@@ -108,11 +112,19 @@ export interface MapData {
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** El que una fitxa del mapa ensenya d'una persona (el visor ho refà quan s'edita, sense recalcular el mapa). */
-export function dadesFitxa(p: Person): Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'> {
-  const v: Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l'> = { n: p.noms, c1: p.cognom1, c2: p.cognom2, s: p.sexe };
-  if (p.naixement.year) v.a = p.naixement.year;
-  if (p.defuncio.year) v.b = p.defuncio.year;
-  else if (p.defuncio.isDead) v.d = 1;
+export type DadesFitxa = Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l' | 'ka' | 'kb' | 'ap'>;
+const APROX = /^\s*(ABT|EST|CAL|BEF|AFT|BET|FROM|TO|INT)\b/i;
+export function dadesFitxa(p: Person): DadesFitxa {
+  const v: DadesFitxa = { n: p.noms, c1: p.cognom1, c2: p.cognom2, s: p.sexe };
+  if (p.naixement.year) {
+    v.a = p.naixement.year;
+    if (p.naixement.sortKey && Math.floor(p.naixement.sortKey / 10000) === v.a) v.ka = p.naixement.sortKey;
+  }
+  if (p.defuncio.year) {
+    v.b = p.defuncio.year;
+    if (p.defuncio.sortKey && Math.floor(p.defuncio.sortKey / 10000) === v.b) v.kb = p.defuncio.sortKey;
+  } else if (p.defuncio.isDead) v.d = 1;
+  if ((v.a && APROX.test(p.naixement.date ?? '')) || (v.b && APROX.test(p.defuncio.date ?? ''))) v.ap = 1;
   const l = p.naixement.place || p.defuncio.place;
   if (l) v.l = l;
   return v;

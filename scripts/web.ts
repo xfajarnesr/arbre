@@ -1,7 +1,7 @@
 // npm run web → dist/: el visor publicat a GitHub Pages (index.html, app.js, worker.js), sense cap dada.
 // L'adreça de l'Apps Script arriba per la variable d'entorn ARBRE_API (a GitHub, una variable del repositori).
 // Si hi ha dades locals (data/), comprova que cap nom de persona no ha acabat a la compilació.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { fontFaces } from '../src/node/fonts';
@@ -28,14 +28,42 @@ const canvia = (a: string | RegExp, b: string) => {
 };
 canvia('/*FONTS*/', llegeix('page/porta.css'));
 canvia('<style>', `<style id="fonts">${fonts}</style>\n<style>`);
-canvia('<body>', '<body class="entrada">\n' + llegeix('page/porta.html'));
+canvia('<body>', '<body class="entrada">\n' + llegeix('page/porta.html').replace('<h1>', '<img class="logo" src="icones/logo.svg" alt="" width="64" height="64">\n    <h1>'));
+canvia('<header>', '<header>\n    <img class="logo" src="icones/logo.svg" alt="" width="32" height="32">');
 canvia('<details class="menu">', '<button class="boto" id="surt" title="Oblida el codi en aquest aparell">Surt</button>\n      <details class="menu">');
 canvia(/<script>window\.__MAP__[\s\S]*?<\/script>\s*<script>\/\*APP\*\/<\/script>/, '<script>window.__FONTCSS__ = document.getElementById("fonts").textContent;</script>\n<script src="app.js"></script>');
-canvia('<meta charset="utf-8">', '<meta charset="utf-8">\n<link rel="icon" href="data:,">\n<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">');
+canvia('<meta charset="utf-8">', '<meta charset="utf-8">\n<link rel="icon" href="icones/logo.svg" type="image/svg+xml">\n<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">\n<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#2E2744">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Arbre">\n<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">');
 writeFileSync(resolve(DIST, 'index.html'), html);
 writeFileSync(resolve(DIST, 'app.js'), app.outputFiles[0].text);
 writeFileSync(resolve(DIST, 'worker.js'), worker.outputFiles[0].text);
 writeFileSync(resolve(DIST, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
+// 4.1: logo i aplicació instal·lable (manifest + service worker).
+cpSync(resolve(APP, 'page/icones'), resolve(DIST, 'icones'), { recursive: true });
+writeFileSync(resolve(DIST, 'sw.js'), llegeix('page/sw.js'));
+writeFileSync(
+  resolve(DIST, 'manifest.webmanifest'),
+  JSON.stringify(
+    {
+      name: 'Arbre genealògic',
+      short_name: 'Arbre',
+      description: 'Els arbres genealògics de la família',
+      lang: 'ca',
+      start_url: './',
+      scope: './',
+      display: 'standalone',
+      background_color: '#ffffff',
+      theme_color: '#2E2744',
+      icons: [
+        { src: 'icones/icona-192.png', sizes: '192x192', type: 'image/png' },
+        { src: 'icones/icona-512.png', sizes: '512x512', type: 'image/png' },
+        { src: 'icones/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: 'icones/logo.svg', sizes: 'any', type: 'image/svg+xml' },
+      ],
+    },
+    null,
+    2,
+  ),
+);
 const kb = (s: string) => `${(s.length / 1024).toFixed(0)} kB`;
 console.log(`dist/: index.html ${kb(html)}, app.js ${kb(app.outputFiles[0].text)}, worker.js ${kb(worker.outputFiles[0].text)}; API ${API ? 'configurada' : 'sense configurar'}`);
 

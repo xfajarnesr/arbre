@@ -14,3 +14,5 @@ body.entrada #app { visibility:hidden; }
 #estat.error { color:#B3261E; font-weight:700; }
 #entrada.ocupat #estat::before { content:''; display:inline-block; width:12px; height:12px; margin-right:8px; border:2px solid var(--lila); border-right-color:transparent; border-radius:50%; animation:gira .8s linear infinite; vertical-align:-1px; }
 @keyframes gira { to { transform:rotate(1turn); } }
+
+#entrada .logo { width:64px; height:64px; margin-bottom:2px; }

@@ -47,6 +47,8 @@ const magatzem = (m: () => Storage) => ({
   },
 });
 const guarda = magatzem(() => localStorage);
+// 4.1: aplicació instal·lable. El service worker només guarda la pàgina (mai les dades de l'arbre).
+if ('serviceWorker' in navigator && isSecureContext && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 const guardaPestanya = magatzem(() => sessionStorage);
 
 const params = new URLSearchParams(location.search);
