@@ -235,5 +235,8 @@ describe('4.6: llocs repetits i consultes', () => {
       { a: 'Vich', b: VIC, semblants: false, km: 0.1 },
     ]);
     expect(duplicatsProbables(llocs, new Set([clauParella(CALDES2, CALDES)]))).toHaveLength(1);
+    // noms semblants però lluny (amb tots dos pins): no
+    expect(duplicatsProbables([{ nom: 'El Tormillo (Osca)', nomLocal: 'El Tormillo', lat: 41.87, lon: -0.03 }, { nom: 'Portillo (Valladolid)', nomLocal: 'Portillo', lat: 41.48, lon: -4.59 }])).toEqual([]);
+    expect(duplicatsProbables([{ nom: 'El Tormillo (Osca)', nomLocal: 'El Tormillo', lat: 41.87, lon: -0.03 }, { nom: 'Portillo (Valladolid)', nomLocal: 'Portillo' }])).toHaveLength(1);
   });
 });

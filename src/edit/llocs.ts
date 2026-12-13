@@ -69,6 +69,8 @@ export interface Duplicat {
 }
 /** Distància màxima perquè dos pins es proposin com a possible mateix lloc. */
 export const KM_DUPLICAT = 2;
+/** Amb tots dos pins, dos noms semblants a més d'aquesta distància són llocs diferents (El Tormillo i Portillo). */
+export const KM_NOMS_SEMBLANTS = 30;
 
 /** Parelles de llocs que podrien ser el mateix: noms semblants o pins a menys de 2 km. Els més probables primer. */
 export function duplicatsProbables(llocs: LlocComparable[], descartats: Set<string> = new Set()): Duplicat[] {
@@ -78,8 +80,8 @@ export function duplicatsProbables(llocs: LlocComparable[], descartats: Set<stri
       const a = llocs[i];
       const b = llocs[j];
       if (descartats.has(clauParella(a.nom, b.nom))) continue;
-      const semblants = nomsSemblants(a.nomLocal || a.nom, b.nomLocal || b.nom);
       const km = a.lat !== undefined && a.lon !== undefined && b.lat !== undefined && b.lon !== undefined ? distanciaKm(a as Required<LlocComparable>, b as Required<LlocComparable>) : undefined;
+      const semblants = nomsSemblants(a.nomLocal || a.nom, b.nomLocal || b.nom) && (km === undefined || km < KM_NOMS_SEMBLANTS);
       if (semblants || (km !== undefined && km < KM_DUPLICAT)) out.push({ a: a.nom, b: b.nom, semblants, ...(km !== undefined ? { km: Math.round(km * 10) / 10 } : {}) });
     }
   return out.sort((x, y) => Number(y.semblants) - Number(x.semblants) || (x.km ?? 99) - (y.km ?? 99) || x.a.localeCompare(y.a, 'ca'));
