@@ -30,7 +30,7 @@ canvia('/*FONTS*/', llegeix('page/porta.css'));
 canvia('<style>', `<style id="fonts">${fonts}</style>\n<style>`);
 canvia('<body>', '<body class="entrada">\n' + llegeix('page/porta.html').replace('<h1>', '<img class="logo" src="icones/logo.svg" alt="" width="64" height="64">\n    <h1>'));
 canvia('<header>', '<header>\n    <img class="logo" src="icones/logo.svg" alt="" width="32" height="32">');
-canvia('<details class="menu" id="exporta">', '<button class="boto" id="surt" title="Oblida el codi en aquest aparell">Surt</button>\n      <details class="menu" id="exporta">');
+canvia('<details class="menu" id="exporta">', '<button class="boto nomes-menu" id="surt" title="Oblida el codi en aquest aparell">Surt</button>\n      <details class="menu" id="exporta">');
 canvia(/<script>window\.__MAP__[\s\S]*?<\/script>\s*<script>\/\*APP\*\/<\/script>/, '<script>window.__FONTCSS__ = document.getElementById("fonts").textContent;</script>\n<script src="app.js"></script>');
 canvia('<meta charset="utf-8">', '<meta charset="utf-8">\n<link rel="icon" href="icones/logo.svg" type="image/svg+xml">\n<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">\n<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#2E2744">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Arbre">\n<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">');
 writeFileSync(resolve(DIST, 'index.html'), html);

@@ -38,6 +38,15 @@ with sync_playwright() as p:
             pg.locator(('#menumes' if mobil else '#exporta') + ' .opcions button', has_text=text).first.click()
         dades = open(dl.value.path(), 'rb').read()
         ok(comprova(dades), f'descàrrega {text} ({len(dades)} bytes, {dl.value.suggested_filename})')
+    # capçalera neta: Eliminades i Surt només al menú ⋯; «Compacta» explicat
+    ok(not pg.is_visible('#surt') and not pg.is_visible('#boteliminades'), 'Surt i Eliminades fora de la capçalera')
+    if not mobil:
+        ok('cosins' in (pg.get_attribute('#plegatots', 'title') or ''), 'Compacta explicat en passar-hi per sobre')
+        pg.click('#plegatots'); pg.wait_for_timeout(600)
+        ok(pg.inner_text('#plegatots').strip() == 'Mostra-ho tot', 'Compacta → Mostra-ho tot')
+        pg.click('#plegatots'); pg.wait_for_timeout(600)
+        pg.click('#menumes summary'); pg.wait_for_timeout(200); ok(pg.locator('#menumes .opcions button', has_text='Surt').count() == 1 and pg.locator('#menumes .opcions button', has_text='Eliminades').count() == 1, 'menú ⋯ amb Eliminades i Surt')
+        pg.screenshot(path=f'{OUT}/e2e-{MODE}-menu.png'); pg.keyboard.press('Escape')
     if mobil:
         pg.click('#menumes summary'); ok(pg.locator('#menumes .opcions button', has_text='Surt').count() == 1, 'menú ⋯ amb Surt')
         pg.screenshot(path=f'{OUT}/e2e-{MODE}-menu.png')

@@ -907,7 +907,7 @@ function creaEliminades(sessioDe: () => Sessio | undefined, avis: (t: string, op
       const ref = document.getElementById('plegatots');
       if (!ref || boto) return;
       boto = document.createElement('button');
-      boto.className = 'boto';
+      boto.className = 'boto nomes-menu';
       boto.id = 'boteliminades';
       boto.addEventListener('click', () => {
         el.hidden = !el.hidden;

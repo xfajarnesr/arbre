@@ -556,7 +556,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       `<div class="fitxa" style="--c:${PALETTE[p.ll]};--t:${textOn(PALETTE[p.ll])}"><h2>${esc(p.n || '?')}</h2><p class="cog">${esc([p.c1, p.c2].filter(Boolean).join(' ') || 'Cognoms desconeguts')}</p>` +
       `<p>${esc(meta(p) || 'Sense dates ni lloc')}</p><p class="gn">${esc(genNom(p.g))}, llinatge ${esc(ll?.nom ?? '')}${p.col ? ', avantpassat directe' : ''}</p></div>` +
       `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button><button data-acc="ventall">Ventall</button>` +
-      (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}">${plegats.has(bl.id) ? 'Desplega' : 'Plega'} el bloc ${esc(bl.nom)}</button>` : '') +
+      (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}" title="${plegats.has(bl.id) ? 'Torna a mostrar' : 'Amaga'} els descendents d’aquesta branca (queda un «+N»)">${plegats.has(bl.id) ? 'Mostra' : 'Amaga'} la branca ${esc(bl.nom)}</button>` : '') +
       `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
       (opts.detall ? '<div id="detall"></div>' : llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real)));
     opts.detall?.pinta($('#detall'), real, { chip, llista, pares: (i) => kin.pares(i), germans: (i) => kin.germans(i), fills: (i) => kin.fills(i), amplia });
@@ -624,7 +624,13 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       const ara = amagades.has(l.p) || unionsAmagades.has(l.u);
       if (ara !== (abans.has(l.p) || abansU.has(l.u))) lEl(i)?.classList.toggle('hid', ara);
     });
-    $('#plegatots').textContent = plegats.size ? 'Desplega els blocs' : 'Plega els blocs';
+    // 4.5b: «Compacta» / «Mostra-ho tot», amb l'explicació en passar-hi per sobre
+    const pb = $('#plegatots');
+    pb.setAttribute('aria-pressed', String(!!plegats.size));
+    pb.querySelector('span')!.textContent = plegats.size ? 'Mostra-ho tot' : 'Compacta';
+    pb.title = plegats.size
+      ? 'Torna a mostrar els cosins, nebots i la resta de descendents dels germans dels avantpassats.'
+      : 'Fa el mapa més petit: amaga els descendents dels germans dels avantpassats (cosins, nebots…) i deixa un «+N» per obrir cada branca.';
   }
 
   // Recompactació: es calcula amb el mapa sencer com a base i els blocs plegats amagats. Les fitxes

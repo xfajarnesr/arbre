@@ -1,5 +1,6 @@
-// Capçalera compacta en pantalles estretes (4.5): els botons de la dreta (Plega, Configuració, Exporta, Surt…)
-// s'amaguen i surten dins d'un menú «⋯». Cada opció del menú fa clic al botó original, que segueix al seu lloc.
+// Menú «⋯» de la capçalera (4.5). A l'ordinador hi van el que molesta a la capçalera (Eliminades, Surt); en
+// pantalles estretes, també la resta de botons (Compacta, Configuració, Exporta…). Cada opció del menú fa clic al
+// botó original, que segueix al seu lloc (amagat).
 import { esc } from '../viz/theme';
 
 const ICONA = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="19" cy="12" r="2.2" fill="currentColor"/></svg>';
@@ -18,16 +19,19 @@ export function muntaMenuMobil() {
   function pinta() {
     destins = [];
     const h: string[] = [];
+    const estret = matchMedia('(max-width: 760px)').matches;
     const posa = (el: HTMLElement | null, titol: string, desc = '') => {
-      if (!el || (el as HTMLButtonElement).disabled) return;
+      if (!el || el.hidden || (el as HTMLButtonElement).disabled) return;
       destins.push(el);
       h.push(`<button data-i="${destins.length - 1}">${esc(titol)}${desc ? `<small>${esc(desc)}</small>` : ''}</button>`);
     };
     const pl = document.getElementById('plegatots');
-    posa(pl, pl?.textContent?.trim() ?? 'Plega els blocs');
-    posa(document.getElementById('obreconfig'), 'Configuració', 'Colors i edat, en aquest aparell');
+    if (estret) posa(pl, pl?.textContent?.trim() || 'Compacta', pl?.title ?? '');
+    if (estret) posa(document.getElementById('obreconfig'), 'Configuració', 'Colors i edat, en aquest aparell');
+    const el = document.getElementById('boteliminades');
+    posa(el, el?.textContent?.trim() || 'Eliminades', 'Persones eliminades: les pots recuperar');
     const exp = document.querySelector<HTMLElement>('#exporta .opcions');
-    if (exp) {
+    if (exp && estret) {
       h.push('<p class="capopc">Exporta</p>');
       for (const el of exp.children) {
         if (el.tagName === 'BUTTON') posa(el as HTMLElement, el.firstChild?.textContent?.trim() ?? '', el.querySelector('small')?.textContent ?? '');
@@ -40,7 +44,7 @@ export function muntaMenuMobil() {
     }
     const surt = document.getElementById('surt');
     if (surt) (h.push('<p class="capopc">Aparell</p>'), posa(surt, 'Surt', 'Oblida els codis d’aquest aparell'));
-    op.innerHTML = h.join('');
+    op.innerHTML = h.join('') || '<p class="capopc">Res més</p>';
   }
   det.addEventListener('toggle', () => det.open && pinta());
   op.addEventListener('change', (e) => {

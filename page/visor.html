@@ -392,6 +392,12 @@ details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight
   details.menu.mes .opcions { width:min(300px, calc(100vw - 24px)); max-height:calc(100dvh - 80px); overflow:auto; }
 }
 
+/* 4.5b: botó «Compacta» amb icona; Eliminades i Surt només dins del menú ⋯ */
+.boto.amb-icona { display:inline-flex; align-items:center; gap:6px; }
+#plegatots .obre { display:none; } #plegatots[aria-pressed=true] .obre { display:inline; } #plegatots[aria-pressed=true] .tanca { display:none; }
+header .eines > .nomes-menu { display:none !important; }
+@media (min-width: 761px) { details.menu.mes { display:block; } }
+
 #print { display:none; }
 @media print {
   html, body { height:auto; overflow:visible; }
@@ -412,7 +418,7 @@ details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight
       <ul id="resultats" role="listbox" hidden></ul>
     </div>
     <div class="eines">
-      <button class="boto" id="plegatots">Plega els blocs</button>
+      <button class="boto amb-icona" id="plegatots" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="tanca" d="M4 4l6 6M10 5v5H5M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5M20 20l-6-6M14 19v-5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path class="obre" d="M10 10L4 4M4 9V4h5M14 10l6-6M20 9V4h-5M10 14l-6 6M4 15v5h5M14 14l6 6M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Compacta</span></button>
       <details class="menu" id="exporta">
         <summary class="boto">Exporta</summary>
         <div class="opcions">
