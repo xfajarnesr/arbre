@@ -23,9 +23,10 @@ export function arbreProva(id = 'prova', nom = 'Prova'): TreeFile {
     else if (mort) L.push('1 DEAT', `2 DATE ${mort}`);
     return x;
   };
-  const fam = (h: string, w: string, fills: string[], data?: string) => {
+  const fam = (h: string, w: string, fills: string[], data?: string, divorci?: string) => {
     L.push(`0 @F${++f}@ FAM`, `1 HUSB ${h}`, `1 WIFE ${w}`, ...fills.map((c) => `1 CHIL ${c}`));
     if (data) L.push('1 MARR', `2 DATE ${data}`);
+    if (divorci) L.push('1 DIV', `2 DATE ${divorci}`, `2 PLAC ${LLOCS[0].nom}`);
   };
   const extra = (fill: string, c1: string, c2: string, any: number, prof: number) => {
     if (prof === 0) return;
@@ -43,7 +44,11 @@ export function arbreProva(id = 'prova', nom = 'Prova'): TreeFile {
   fam(bes[6], bes[7], [avis[3]]);
   const pare = ind('Jordi', cog[0], 'M', '11 NOV 1950'), mare = ind('Montse', cog[4], 'F', '30 DEC 1953', undefined, 1);
   fam(avis[0], avis[1], [pare, ind('Carme', cog[0], 'F', '1948', true)], '1946');
-  fam(avis[2], avis[3], [mare, ind('Enric', cog[4], 'M', '1956', '2020', 2)], '1949');
+  const enric = ind('Enric', cog[4], 'M', '1956', '2020', 2);
+  fam(avis[2], avis[3], [mare, enric], '1949');
+  // 4.2: l'Enric es va divorciar de la Glòria (amb un fill) i es va tornar a casar amb la Pilar.
+  fam(enric, ind('Glòria', cog[10], 'F', '1958'), [ind('Marc', cog[4], 'M', '1980')], '1978', '1985');
+  fam(enric, ind('Pilar', cog[7], 'F', '1960'), [], '1990');
   const arrel = ind('Xavier', cog[0], 'M', '15 APR 1985');
   const parella = ind('Laia', cog[10], 'F', '2 SEP 1987', undefined, 2);
   fam(pare, mare, [arrel, ind('Núria', cog[0], 'F', '1988')], '1983');

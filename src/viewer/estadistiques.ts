@@ -76,6 +76,12 @@ export function pintaEstadistiques(s: Estadistiques, nom: (id: string) => string
     targeta('Llocs de naixement', llista(s.llocsNaixement)) +
     targeta('Llocs de defunció', llista(s.llocsDefuncio)) +
     targeta('Comarques i províncies', llista(s.ambits), 'Persones nascudes o mortes en cada una.') +
+    targeta(
+      'Professions més freqüents',
+      s.professions.length ? llista(s.professions) : '<p class="buit">Encara no hi ha cap professió a les fitxes.</p>',
+      s.ambProfessio ? `${num(s.ambProfessio)} ${s.ambProfessio === 1 ? 'persona amb' : 'persones amb'} alguna professió.` : 'S’omplen a «Edita les dades», a «Vida».',
+    ) +
+    (s.causes.length ? targeta('Causes de la mort', llista(s.causes), `${num(s.ambCausa)} persones amb la causa coneguda.`) : '') +
     targeta('Esperança de vida', perSegle(s.vida, ['homes', 'dones']), 'Edat de la mort, segons el segle de naixement.') +
     targeta('Edat en casar-se', perSegle(s.casament, ['homes', 'dones'], 50), 'Segons la data de la unió i el segle de naixement.') +
     targeta('Edat en tenir el primer fill', perSegle(s.primerFill, ['pares', 'mares'], 50), 'Segons el segle de naixement del pare o la mare.') +

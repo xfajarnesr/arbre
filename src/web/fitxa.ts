@@ -1,13 +1,13 @@
 // La fitxa completa d'una persona dins del panell del visor, i el formulari d'edició (3.2).
 import { gedcomACa, parseDataCa, precisioCa } from '../edit/datesCa';
-import { nomLloc, type CampsPersona, type OperacioHistorial } from '../edit/protocol';
+import type { CampsPersona, OperacioHistorial } from '../edit/protocol';
 import { indexTree } from '../analysis/graph';
 import { DISPOSICIO_VISOR } from '../sheet/schema';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
 import type { Tree } from '../model/types';
-import { cercaLlocs, llocExacte, operacions, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
+import { cercaLlocs, llocExacte, nomLlocNou, operacions, parteixLloc, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
 import type { FotosUi } from './fotos';
 import type { Resultat, Sessio } from './sessio';
 
@@ -50,7 +50,8 @@ export interface AccionsArbres {
 }
 
 const buit = (): Valors => ({
-  noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [],
+  noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', mort_causa: '', professio: '',
+  notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [],
 });
 
 /** Edició a mitges, per no perdre-la si cal recarregar. */
@@ -61,6 +62,8 @@ export interface Esborrany {
   nous: LlocNou[];
   /** Si és per afegir un parent de `persona` (3.3). */
   afegeix?: Afegeix;
+  /** 4.2: s'edita només aquesta unió de `persona` («Edita la unió»). */
+  unio?: string;
 }
 
 interface Edicio extends Esborrany {
@@ -83,11 +86,18 @@ interface Estat {
 }
 
 const TIPUS: Record<string, string> = { matrimoni: 'Matrimoni', parella: 'Parella', desconegut: 'Unió' };
+/** «Divorciats el 1975», «Divorciats el 3 de maig de 1975 · Vic», «Divorciats». */
+export function textDivorci(d: { date?: string; place?: string }): string {
+  const data = d.date ? gedcomACa(d.date) : '';
+  const quan = !data ? '' : /^\d{3,4}$/.test(data) ? ` el ${data}` : /^(cap a|abans|després|entre)/.test(data) ? ` ${data}` : ` el ${data}`;
+  return `Divorciats${quan}${d.place ? ` · ${d.place}` : ''}`;
+}
 const CAMPS: Record<string, string> = {
   noms: 'Noms', cognom1: 'Primer cognom', cognom2: 'Segon cognom', sexe: 'Sexe', naix_data: 'Data de naixement', naix_lloc: 'Lloc de naixement',
   mort_data: 'Data de defunció', mort_lloc: 'Lloc de defunció', difunt: 'Difunt', notes: 'Notes', fonts: 'Fonts', revisar: 'Per revisar',
   tipus: 'Tipus', subtipus: 'Subtipus', data: 'Data', lloc: 'Lloc', eliminada: 'Eliminada', parella1: 'Parella', parella2: 'Parella', ordre: 'Ordre',
   peu: 'Peu de foto', principal: 'Principal',
+  professio: 'Professió', mort_causa: 'Causa de la mort', divorci: 'Divorci', div_data: 'Data del divorci', div_lloc: 'Lloc del divorci',
 };
 
 export interface Fitxa extends Detall {
@@ -111,7 +121,6 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   const brut = () => !!edicio && (JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
   /** Arbres d'altres codis carregats per al mode «És a un altre arbre». */
   const altres = new Map<string, Tree | { error: string } | 'carregant'>();
-  const panell = () => document.getElementById('panel')!;
 
   // ── Lectura ─────────────────────────────────────────────────────────────
   const dataLloc = (data?: string, lloc?: string) => [data ? gedcomACa(data) : '', lloc ?? ''].filter(Boolean).map(esc).join('<br>');
@@ -129,7 +138,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       .map((u) => {
         const altra = u.parella.find((x) => x !== persona);
         const d = [TIPUS[u.tipus], u.data?.date ? gedcomACa(u.data.date) : '', u.data?.place ?? ''].filter(Boolean).map(esc).join(' · ');
-        return `<div class="unio">${altra ? eines.chip(altra) : '<p class="nota">Parella desconeguda</p>'}<p>${d}</p>${u.notes ? `<p class="notes">${esc(u.notes)}</p>` : ''}</div>`;
+        const edita = sessio.editor ? `<button class="editaunio" data-d="editaunio" data-u="${esc(u.id)}"${sessio.desant ? ' disabled' : ''}>Edita la unió</button>` : '';
+        return `<div class="unio${u.divorci ? ' divorciada' : ''}">${altra ? eines.chip(altra) : '<p class="nota">Parella desconeguda</p>'}<p>${d}</p>${u.divorci ? `<p class="div">${esc(textDivorci(u.divorci))}</p>` : ''}${u.notes ? `<p class="notes">${esc(u.notes)}</p>` : ''}${edita}</div>`;
       })
       .join('');
     const s = estat?.persona === persona ? estat : null;
@@ -145,7 +155,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
       `<dl><dt>Nom complet</dt><dd>${esc([p.noms || '?', p.cognom1 || '?', p.cognom2].filter(Boolean).join(' '))}<br><small>${sexe}</small></dd>` +
       `<dt>Naixement</dt><dd>${naix || '<small>No se sap</small>'}</dd>` +
-      `<dt>Defunció</dt><dd>${mort || `<small>${p.defuncio.isDead ? 'Difunt, sense data ni lloc' : 'No consta'}</small>`}</dd></dl>` +
+      `<dt>Defunció</dt><dd>${mort || `<small>${p.defuncio.isDead ? 'Difunt, sense data ni lloc' : 'No consta'}</small>`}</dd>` +
+      (p.defuncio.causa ? `<dt>Causa de la mort</dt><dd>${esc(p.defuncio.causa)}</dd>` : '') +
+      (p.professions?.length ? `<dt>Professió</dt><dd>${p.professions.map(esc).join('<br>')}</dd>` : '') +
+      `</dl>` +
       bloc('Parelles', parelles) +
       eines.llista('Pares', eines.pares(persona)) +
       eines.llista('Germans', eines.germans(persona)) +
@@ -200,7 +213,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     if (c.camp === '(fila)') return esc(`${qui}${c.entitat === 'persona' ? 'persona creada' : c.entitat === 'unio' ? 'unió creada' : 'fill afegit'}`);
     const llegible = (x: string) =>
       c.camp.endsWith('data') ? gedcomACa(x)
-      : c.camp === 'difunt' || c.camp === 'eliminada' ? (/^true$/i.test(x) ? 'sí' : 'no')
+      : c.camp === 'difunt' || c.camp === 'eliminada' || c.camp === 'divorci' ? (/^true$/i.test(x) ? 'sí' : 'no')
       : c.camp === 'sexe' ? ({ M: 'home', F: 'dona' }[x] ?? 'desconegut')
       : c.camp.startsWith('parella') ? nomDe(x)
       : x.length > 80 ? `${x.slice(0, 80)}…` : x;
@@ -356,24 +369,18 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const titol = { pare: `Afegeix el pare de ${de}`, mare: `Afegeix la mare de ${de}`, parella: `Afegeix una parella a ${de}`, fill: `Afegeix un fill o una filla a ${de}`, germa: `Afegeix un germà o una germana a ${de}` }[a.rel];
     const radio = (val: string, txt: string) => `<label><input type="radio" name="mode" data-a="mode" value="${val}"${a.mode === val ? ' checked' : ''}> ${txt}</label>`;
     const arbresAltres = accions.arbres?.altres() ?? [];
-    let h = `<form class="edita afegeix" novalidate><h2>${esc(titol)}</h2><div class="modes" role="radiogroup">${radio('nova', 'Persona nova')}${radio('existent', 'Ja és a l’arbre')}${arbresAltres.length ? radio('altre', 'És a un altre arbre') : ''}</div>`;
+    let h = capForm(titol, 'edita afegeix') + `<div class="cosf"><div class="dalt"><div class="modes" role="radiogroup">${radio('nova', 'Persona nova')}${radio('existent', 'Ja és a l’arbre')}${arbresAltres.length ? radio('altre', 'És a un altre arbre') : ''}</div>`;
     if (a.rel === 'fill')
       h += `<label class="camp"><span>Amb qui</span><select data-a="unio">${unionsPerFill(sessio.tree, e.persona).map((u) => `<option value="${esc(u.id ?? '')}"${(u.id ?? null) === (a.unio ?? null) ? ' selected' : ''}>${esc(u.text)}</option>`).join('')}</select></label>`;
     if (a.rel === 'parella') h += tria('tipusUnio', 'Tipus d’unió', a.tipusUnio, [['matrimoni', 'Matrimoni'], ['parella', 'Parella'], ['desconegut', 'No se sap']]).replace('data-k=', 'data-a=');
+    h += '</div>';
     if (a.mode === 'altre') h += formulariAltre(a, arbresAltres);
     else if (a.mode === 'existent') {
       h += a.existent
         ? `<p class="triada">Persona triada: <b>${esc(nomDe(a.existent))}</b> <small>${esc(anys(a.existent))}</small> <button type="button" data-d="treu">Canvia</button></p>`
         : `<label class="camp"><span>Cerca a l’arbre</span><input data-a="cerca" value="${esc(a.cerca)}" autocomplete="off" placeholder="Nom, cognoms o any"></label><div class="trobats">${htmlTrobats(a.cerca)}</div><p class="interp error" data-i="existent"></p>`;
-    } else {
-      h +=
-        camp('noms', 'Noms', v.noms) + `<p class="interp error" data-i="noms"></p>` + camp('cognom1', 'Primer cognom', v.cognom1) + camp('cognom2', 'Segon cognom', v.cognom2) +
-        tria('sexe', 'Sexe', v.sexe, [['M', 'Home'], ['F', 'Dona'], ['U', 'Desconegut']]) +
-        `<fieldset><legend>Naixement</legend>${campData('naix_data', 'Data', v.naix_data)}${campLloc('naix_lloc', 'Lloc', v.naix_lloc)}</fieldset>` +
-        `<fieldset><legend>Defunció</legend>${marca('difunt', 'És difunt', v.difunt)}${campData('mort_data', 'Data', v.mort_data)}${campLloc('mort_lloc', 'Lloc', v.mort_lloc)}</fieldset>` +
-        area('notes', 'Notes', v.notes, 3);
-    }
-    return h + `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal">Afegeix</button><button type="button" data-d="cancela">Cancel·la</button></div></div></form>`;
+    } else h += grupsPersona(v);
+    return h + '</div>' + peuForm('Afegeix');
   }
 
   /** Mode «És a un altre arbre» (3.5): tria l'arbre i cerca-hi la persona. */
@@ -430,27 +437,42 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     `<label class="camp"><span>${etiqueta}</span><select data-k="${k}">${ops.map(([v, t]) => `<option value="${v}"${v === valor ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const marca = (k: string, etiqueta: string, v: boolean) => `<label class="marca"><input type="checkbox" data-k="${k}"${v ? ' checked' : ''}> ${etiqueta}</label>`;
 
+  // 4.2: la finestra d'edició gran. Capçalera amb el títol i ×, cos amb els grups de camps i peu amb els botons.
+  const capForm = (titol: string, classe = 'edita') =>
+    `<form class="${classe}" novalidate><div class="capf"><h2 id="editor-titol">${esc(titol)}</h2><button type="button" class="tancaf" data-d="tancaf" aria-label="Tanca" title="Tanca (Esc)">×</button></div>`;
+  const peuForm = (boto: string) =>
+    `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal" title="Ctrl+Retorn">${boto}</button><button type="button" data-d="cancela">Cancel·la</button><small class="dreceres">Ctrl+Retorn desa · Esc tanca</small></div></div></form>`;
+  const grup = (titol: string, html: string, classe = '') => `<fieldset class="grup ${classe}"><legend>${titol}</legend>${html}</fieldset>`;
+  /** Els camps d'una persona, agrupats: Nom i sexe · Naixement · Defunció · Vida · Notes i fonts. */
+  const grupsPersona = (v: Valors) =>
+    `<div class="grups persona">` +
+    grup('Nom i sexe', camp('noms', 'Noms', v.noms) + `<p class="interp error" data-i="noms"></p>` + `<div class="parell">${camp('cognom1', 'Primer cognom', v.cognom1)}${camp('cognom2', 'Segon cognom', v.cognom2)}</div>` +
+      tria('sexe', 'Sexe', v.sexe, [['M', 'Home'], ['F', 'Dona'], ['U', 'Desconegut']]), 'g-nom') +
+    grup('Naixement', campData('naix_data', 'Data', v.naix_data) + campLloc('naix_lloc', 'Lloc', v.naix_lloc), 'g-naix') +
+    grup('Defunció', marca('difunt', 'És difunt', v.difunt) + campData('mort_data', 'Data', v.mort_data) + campLloc('mort_lloc', 'Lloc', v.mort_lloc) +
+      camp('mort_causa', 'Causa de la mort', v.mort_causa, 'placeholder="p. ex. pulmonia, accident"'), 'g-mort') +
+    grup('Vida', camp('professio', 'Professió', v.professio, 'placeholder="p. ex. pagès; teixidor"') + `<p class="interp">Si en va tenir diverses, separa-les amb «;».</p>`, 'g-vida') +
+    grup('Notes i fonts', `<div class="parell">${area('notes', 'Notes', v.notes, 3)}${area('fonts', 'Fonts (una per línia)', v.fonts, 3)}</div>` +
+      `<div class="revisio">${marca('marcaRevisar', 'Marcada «per revisar»', v.marcaRevisar)}${area('revisar', 'Motius (un per línia)', v.revisar, 1)}</div>`, 'ample g-notes') +
+    `</div>`;
+
   function formulari(): string {
     if (edicio!.afegeix) return formulariAfegeix();
     const v = edicio!.ara;
-    return (
-      `<form class="edita" novalidate><h2>Edita ${esc(nomDe(persona))}</h2>` +
-      camp('noms', 'Noms', v.noms) + camp('cognom1', 'Primer cognom', v.cognom1) + camp('cognom2', 'Segon cognom', v.cognom2) +
-      tria('sexe', 'Sexe', v.sexe, [['M', 'Home'], ['F', 'Dona'], ['U', 'Desconegut']]) +
-      `<fieldset><legend>Naixement</legend>${campData('naix_data', 'Data', v.naix_data)}${campLloc('naix_lloc', 'Lloc', v.naix_lloc)}</fieldset>` +
-      `<fieldset><legend>Defunció</legend>${marca('difunt', 'És difunt', v.difunt)}${campData('mort_data', 'Data', v.mort_data)}${campLloc('mort_lloc', 'Lloc', v.mort_lloc)}</fieldset>` +
-      v.unions
-        .map((u) => {
-          const altra = sessio.tree.unions[u.id]?.parella.find((x) => x !== persona);
-          return `<fieldset><legend>Unió amb ${esc(altra ? nomDe(altra) : 'parella desconeguda')}</legend>` +
-            tria(`${u.id}.tipus`, 'Tipus', u.tipus, [['matrimoni', 'Matrimoni'], ['parella', 'Parella'], ['desconegut', 'No se sap']]) +
-            campData(`${u.id}.data`, 'Data', u.data) + campLloc(`${u.id}.lloc`, 'Lloc', u.lloc) + area(`${u.id}.notes`, 'Notes de la unió', u.notes, 2) + `</fieldset>`;
-        })
-        .join('') +
-      area('notes', 'Notes', v.notes, 5) + area('fonts', 'Fonts (una per línia)', v.fonts, 2) +
-      `<fieldset><legend>Revisió</legend>${marca('marcaRevisar', 'Marcada «per revisar»', v.marcaRevisar)}${area('revisar', 'Motius (un per línia)', v.revisar, 2)}</fieldset>` +
-      `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal">Desa</button><button type="button" data-d="cancela">Cancel·la</button></div></div></form>`
-    );
+    if (edicio!.unio) {
+      const u = v.unions.find((x) => x.id === edicio!.unio);
+      if (!u) return capForm('Unió') + '<div class="cosf"><p class="nota">Aquesta unió ja no hi és.</p></div>' + peuForm('Desa');
+      const altra = sessio.tree.unions[u.id]?.parella.find((x) => x !== persona);
+      return (
+        capForm(`Unió de ${nomDe(persona)} i ${altra ? nomDe(altra) : 'parella desconeguda'}`, 'edita unioform') +
+        `<div class="cosf"><div class="grups">` +
+        grup('Unió', tria(`${u.id}.tipus`, 'Tipus', u.tipus, [['matrimoni', 'Matrimoni'], ['parella', 'Parella'], ['desconegut', 'No se sap']]) + campData(`${u.id}.data`, 'Data', u.data) + campLloc(`${u.id}.lloc`, 'Lloc', u.lloc)) +
+        grup('Divorci', marca(`${u.id}.divorci`, 'Es van divorciar', u.divorci) + campData(`${u.id}.div_data`, 'Data del divorci', u.div_data) + campLloc(`${u.id}.div_lloc`, 'Lloc del divorci', u.div_lloc)) +
+        grup('Notes', area(`${u.id}.notes`, 'Notes de la unió', u.notes, 4), 'ample') +
+        `</div></div>` + peuForm('Desa')
+      );
+    }
+    return capForm(`Edita ${nomDe(persona)}`) + `<div class="cosf">${grupsPersona(v)}</div>` + peuForm('Desa');
   }
 
   // Lectura i escriptura d'un camp dels valors del formulari (els de les unions: «U3.data»).
@@ -467,12 +489,15 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     if (o) o[c] = x;
   }
 
-  const q = <T extends HTMLElement>(s: string) => el!.querySelector(s) as T | null;
-  const llocsTots = () => [...sessio.llocs, ...edicio!.nous.map((n) => ({ nom: nomLloc(n.nomLocal, n.ambit), nomLocal: n.nomLocal, ambit: n.ambit }))];
+  /** Mentre s'edita, el formulari és a la finestra gran; si no, la fitxa és al panell. */
+  const arrel = (): HTMLElement | null => (edicio ? caixa() : el);
+  const q = <T extends HTMLElement>(s: string) => arrel()?.querySelector(s) as T | null;
+  const llocsTots = () => [...sessio.llocs, ...edicio!.nous.map((n) => ({ nom: nomLlocNou(n), nomLocal: n.nomLocal, ambit: n.ambit, pais: n.pais }))];
 
   let assaigT = 0;
   /** Interpretacions sota cada camp, errors, avisos i estat del botó «Desa». */
   function revisa() {
+    const el = arrel();
     if (!edicio || !el) return;
     const prep = prepara(edicio);
     for (const k of ['noms', 'existent']) {
@@ -490,7 +515,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     });
     el.querySelectorAll<HTMLInputElement>('input[data-lloc]').forEach((inp) => {
       const k = inp.dataset.k!, i = q(`[data-i="${k}"]`)!;
-      const nou = edicio!.nous.some((n) => nomLloc(n.nomLocal, n.ambit) === inp.value.trim());
+      const nou = edicio!.nous.some((n) => nomLlocNou(n) === inp.value.trim());
       i.classList.toggle('error', !!prep.errors[k]);
       i.textContent = prep.errors[k] ?? (nou ? 'Lloc nou: es crearà en desar.' : '');
     });
@@ -501,7 +526,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const missatges = (extra: string) => {
       resum.innerHTML =
         (edicio!.error ? `<p class="estat error">${esc(edicio!.error)}</p>` : '') +
-        (edicio!.avisaSortida && brut() ? '<p class="estat error">Tens canvis sense desar: prem «Desa» o «Cancel·la».</p>' : '') +
+        (edicio!.avisaSortida && brut() ? '<p class="estat error">Tens canvis sense desar: prem «Desa», o torna a prémer Esc o «Cancel·la» per sortir sense desar-los.</p>' : '') +
         (nErr ? `<p class="estat error">${prep.errors.noms && nErr === 1 ? esc(prep.errors.noms) : prep.errors.existent ? esc(prep.errors.existent) : `Hi ha ${nErr === 1 ? 'un camp' : `${nErr} camps`} per corregir.`}</p>` : !prep.ops.length ? '<p class="nota">No has canviat res.</p>' : '') +
         extra;
     };
@@ -537,15 +562,25 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   function formLlocNou(k: string) {
     const o = q(`[data-o="${k}"]`)!;
     const text = q<HTMLInputElement>(`input[data-k="${k}"]`)!.value.trim();
-    const m = text.match(/^(.*?)\s*\((.*?)\)?$/);
-    const ambits = [...new Set(sessio.llocs.map((l) => l.ambit).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ca'));
+    const ordena = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'ca'));
+    const ambits = ordena(sessio.llocs.map((l) => l.ambit));
+    const paisos = ordena(['Espanya', 'França', 'Andorra', 'Itàlia', 'Portugal', 'Alemanya', 'Argentina', 'Cuba', 'Mèxic', ...sessio.llocs.map((l) => l.pais)]);
+    const m = parteixLloc(text, paisos);
     o.innerHTML =
-      `<div class="nouform"><label class="camp"><span>Nom del lloc (forma local)</span><input data-nl="nom" value="${esc(m ? m[1] : text)}" autocomplete="off"></label>` +
-      `<label class="camp"><span>Comarca (Catalunya) o província</span><input data-nl="ambit" value="${esc(m ? m[2] : '')}" list="ambits" autocomplete="off"></label>` +
-      `<datalist id="ambits">${ambits.map((a) => `<option value="${esc(a)}">`).join('')}</datalist><p class="interp error" data-nl="error"></p>` +
+      `<div class="nouform"><label class="camp"><span>Nom del lloc (forma local)</span><input data-nl="nom" value="${esc(m.nomLocal)}" autocomplete="off"></label>` +
+      `<label class="camp"><span>Comarca o província <small>(opcional)</small></span><input data-nl="ambit" value="${esc(m.ambit)}" list="ambits" autocomplete="off"></label>` +
+      `<label class="camp"><span>País <small>(opcional, per als de fora)</small></span><input data-nl="pais" value="${esc(m.pais ?? '')}" list="paisos" autocomplete="off"></label>` +
+      `<datalist id="ambits">${ambits.map((a) => `<option value="${esc(a)}">`).join('')}</datalist><datalist id="paisos">${paisos.map((a) => `<option value="${esc(a)}">`).join('')}</datalist>` +
+      `<p class="interp" data-nl="previ"></p><p class="interp error" data-nl="error"></p>` +
       `<div class="accions"><button type="button" data-d="afegeixlloc" data-k="${k}" class="principal">Afegeix</button><button type="button" data-d="cancelalloc" data-k="${k}">Cancel·la</button></div></div>`;
     o.hidden = false;
-    o.querySelector<HTMLInputElement>(m && m[2] ? '[data-nl=nom]' : m || text ? '[data-nl=ambit]' : '[data-nl=nom]')!.focus();
+    previLloc(o);
+    o.querySelector<HTMLInputElement>('[data-nl=nom]')!.focus();
+  }
+  /** Com quedarà el nom del lloc nou. */
+  function previLloc(o: HTMLElement) {
+    const v = (x: string) => o.querySelector<HTMLInputElement>(`[data-nl=${x}]`)!.value.trim();
+    o.querySelector('[data-nl=previ]')!.textContent = v('nom') ? `Es desarà com a «${nomLlocNou({ nomLocal: v('nom'), ambit: v('ambit'), pais: v('pais') })}».` : '';
   }
   function posaLloc(k: string, nom: string) {
     const inp = q<HTMLInputElement>(`input[data-k="${k}"]`)!;
@@ -560,44 +595,111 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const o = q(`[data-o="${k}"]`)!;
     const nomLocal = o.querySelector<HTMLInputElement>('[data-nl=nom]')!.value.trim();
     const ambit = o.querySelector<HTMLInputElement>('[data-nl=ambit]')!.value.trim();
-    if (!nomLocal || !ambit) {
-      o.querySelector('[data-nl=error]')!.textContent = 'Calen el nom i la comarca o província.';
+    const pais = o.querySelector<HTMLInputElement>('[data-nl=pais]')!.value.trim();
+    const error = !nomLocal ? 'Cal com a mínim el nom del lloc.' : /[;(),]/.test(nomLocal) || /[;(),]/.test(ambit + pais) ? 'Sense «;», comes ni parèntesis: la comarca o província i el país van als seus camps.' : '';
+    if (error) {
+      o.querySelector('[data-nl=error]')!.textContent = error;
       return;
     }
-    const nom = nomLloc(nomLocal, ambit);
+    const n: LlocNou = { nomLocal, ambit, ...(pais ? { pais } : {}) };
+    const nom = nomLlocNou(n);
     const ja = llocExacte(llocsTots(), nom);
-    if (!ja) edicio!.nous.push({ nomLocal, ambit });
+    if (!ja) edicio!.nous.push(n);
     posaLloc(k, ja?.nom ?? nom);
   }
 
   // ── Accions ─────────────────────────────────────────────────────────────
+  // ── Finestra d'edició gran (4.2) ────────────────────────────────────────
+  // Una capa a tota la pantalla amb una caixa centrada (pantalla sencera al mòbil). Hi van «Edita les dades»,
+  // totes les persones noves d'«Afegeix» i «Edita la unió». La fitxa del panell queda a sota, sense canvis.
+  let capa: HTMLDivElement | null = null;
+  let focusAbans: Element | null = null;
+  function caixa(): HTMLDivElement {
+    if (capa) return capa.firstElementChild as HTMLDivElement;
+    capa = document.createElement('div');
+    capa.id = 'editor';
+    capa.hidden = true;
+    capa.innerHTML = '<div class="caixa" role="dialog" aria-modal="true" aria-labelledby="editor-titol"></div>';
+    document.body.append(capa);
+    const c = capa.firstElementChild as HTMLDivElement;
+    enllaca(c);
+    // Tocar fora de la caixa és com prémer Esc.
+    capa.addEventListener('pointerdown', (ev) => ev.target === capa && (ev.preventDefault(), surt()));
+    // Esc i Ctrl+Retorn, encara que el focus no sigui dins de la caixa (captura: abans que el visor tanqui el panell).
+    document.addEventListener(
+      'keydown',
+      (ev) => {
+        if (!edicio || capa!.hidden) return;
+        if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          // El valor del camp on s'escriu potser encara no ha arribat (IME): es llegeix abans de desar.
+          (document.activeElement as HTMLElement | null)?.dispatchEvent(new Event('input', { bubbles: true }));
+          return desa();
+        }
+        if (ev.key !== 'Escape') return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Primer es tanca el desplegable de llocs o el formulari d'un lloc nou, si n'hi ha un d'obert.
+        const obert = [...c.querySelectorAll<HTMLElement>('.lloc .opcions')].find((o) => !o.hidden);
+        if (obert) {
+          if (obert.querySelector('.nouform')) (obert.innerHTML = ''), (obert.hidden = true), c.querySelector<HTMLInputElement>(`input[data-k="${obert.dataset.o}"]`)?.focus();
+          else tancaOpcions(obert.dataset.o!);
+          return;
+        }
+        surt();
+      },
+      true,
+    );
+    return c;
+  }
+  /** Esc, × o tocar fora: si hi ha canvis, primer avisa; la segona vegada surt sense desar. */
+  function surt() {
+    if (!edicio) return;
+    if (brut() && !edicio.avisaSortida) {
+      edicio.avisaSortida = true;
+      revisa();
+      q('.resum')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    plegaEdicio();
+    pinta();
+  }
   function pinta() {
+    if (edicio) {
+      const c = caixa();
+      const obrint = capa!.hidden;
+      c.innerHTML = formulari();
+      capa!.hidden = false;
+      document.body.classList.add('ambeditor');
+      revisa();
+      if (obrint) {
+        focusAbans = document.activeElement;
+        c.querySelector<HTMLElement>('.cosf')?.scrollTo({ top: 0 });
+        c.querySelector<HTMLElement>('input[data-k]:not([type=checkbox]), select[data-k], input[data-a]')?.focus({ preventScroll: true });
+      }
+    } else if (capa && !capa.hidden) {
+      capa.hidden = true;
+      capa.firstElementChild!.innerHTML = '';
+      document.body.classList.remove('ambeditor');
+      if (focusAbans instanceof HTMLElement && focusAbans.isConnected) focusAbans.focus({ preventScroll: true });
+    }
     if (!el?.isConnected) return;
-    panell().classList.toggle('editant', !!edicio);
-    el.innerHTML = edicio ? formulari() : lectura();
-    if (edicio) revisa();
+    el.innerHTML = lectura();
   }
   function comencaEdicio(e?: Edicio) {
     const v = valorsDe(sessio.tree, persona);
     edicio = e ?? { persona, inicial: v, ara: structuredClone(v), nous: [] };
     estat = null;
-    // En una pantalla amb el panell a sota, el formulari s'obre a pantalla sencera.
-    if (matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1400px)').matches) {
-      eines.amplia(true);
-      ampliada = true;
-    }
     pinta();
-    el!.closest('#panelcos')!.scrollTop = 0;
   }
-  /** El formulari s'ha obert a pantalla sencera: en acabar, el panell torna a deixar veure el mapa. */
-  let ampliada = false;
+  function comencaUnio(u: string) {
+    const v = valorsDe(sessio.tree, persona);
+    if (!v.unions.some((x) => x.id === u)) return;
+    comencaEdicio({ persona, inicial: v, ara: structuredClone(v), nous: [], unio: u });
+  }
   function plegaEdicio() {
     edicio = null;
-    panell().classList.remove('editant');
-    if (ampliada) {
-      ampliada = false;
-      eines?.amplia(false);
-    }
   }
 
   async function desa() {
@@ -613,7 +715,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     plegaEdicio();
     const p = sessio.desa(prep.ops); // el canvi es veu a l'instant
     pinta();
-    el!.closest('#panelcos')!.scrollTop = 0;
+    el?.closest('#panelcos')?.scrollTo({ top: 0 });
     const r = await p;
     if (r.ok) {
       const nou = a ? (a.mode === 'existent' ? a.existent : r.ids?.p) : undefined;
@@ -682,6 +784,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (!b) return;
       const d = b.dataset.d, k = b.dataset.k!;
       if (d === 'edita') comencaEdicio();
+      if (d === 'editaunio') comencaUnio(b.dataset.u!);
+      if (d === 'tancaf') surt();
       if (d === 'afegeix') comencaAfegir(b.dataset.rel as Relacio);
       if (d === 'elimina') ((eliminant = { persona, amb: true }), (estat = null), pinta(), el?.closest('#panelcos')?.scrollTo({ top: 0 }));
       if (d === 'cancelaelimina') ((eliminant = null), pinta());
@@ -739,6 +843,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         if (i.dataset.a === 'mode') q<HTMLInputElement>(a.mode !== 'nova' ? 'input[data-a=cerca]' : 'input[data-k=noms]')?.focus();
         return;
       }
+      if (i.dataset?.nl) return previLloc(i.closest<HTMLElement>('.nouform')!);
       if (!edicio || !i.dataset.k) return;
       // Els camps de text ja avisen amb «input». El «change» que fan en perdre el focus repintaria les opcions
       // just entre prémer i deixar anar un botó, i el clic es perdria.
@@ -749,6 +854,18 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if ((i.dataset.k === 'mort_data' || i.dataset.k === 'mort_lloc') && i.value.trim() && !edicio.ara.difunt) {
         edicio.ara.difunt = true;
         q<HTMLInputElement>('input[data-k=difunt]')!.checked = true;
+      }
+      // I la causa de la mort, també.
+      if (i.dataset.k === 'mort_causa' && i.value.trim() && !edicio.ara.difunt) {
+        edicio.ara.difunt = true;
+        q<HTMLInputElement>('input[data-k=difunt]')!.checked = true;
+      }
+      // Una data o un lloc de divorci marquen «Es van divorciar».
+      const div = i.dataset.k.match(/^(.+)\.div_(data|lloc)$/);
+      if (div && i.value.trim() && !llegeixCamp(edicio.ara, `${div[1]}.divorci`)) {
+        posaCamp(edicio.ara, `${div[1]}.divorci`, true);
+        const m = q<HTMLInputElement>(`input[data-k="${div[1]}.divorci"]`);
+        if (m) m.checked = true;
       }
       if (i.dataset.k === 'revisar' && i.value.trim() && !edicio.ara.marcaRevisar) {
         edicio.ara.marcaRevisar = true;
@@ -792,7 +909,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         ev.preventDefault();
         const primer = q(`[data-o="${i.dataset.k}"]`)!.querySelector<HTMLButtonElement>('button');
         if (primer && !primer.parentElement!.hidden) primer.click();
-      } else if (i.hasAttribute('data-lloc') && ev.key === 'Escape') tancaOpcions(i.dataset.k!);
+      }
     });
   }
 
@@ -833,7 +950,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     refresca() {
       if (!edicio) pinta();
     },
-    esborrany: () => (brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous, ...(edicio!.afegeix ? { afegeix: edicio!.afegeix } : {}) } : undefined),
+    esborrany: () =>
+      brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous, ...(edicio!.afegeix ? { afegeix: edicio!.afegeix } : {}), ...(edicio!.unio ? { unio: edicio!.unio } : {}) } : undefined,
     recupera(b) {
       if (b.persona !== persona || !sessio.editor) return;
       if (b.afegeix) return comencaEdicio({ ...b });
@@ -848,7 +966,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         const x = llegeixCamp(b.ara, k);
         if (x !== llegeixCamp(b.inicial, k)) posaCamp(ara, k, x);
       }
-      comencaEdicio({ persona, inicial: v, ara, nous: b.nous });
+      comencaEdicio({ persona, inicial: v, ara, nous: b.nous, ...(b.unio ? { unio: b.unio } : {}) });
     },
   };
 }

@@ -131,3 +131,23 @@ Què canvia per a qui fa servir el visor:
 - Per **afegir a un arbre una persona que ja és a un altre** (com l'Hèlia al Torres): a la fitxa del pare o la mare, *Afegeix → Fill o filla → És a un altre arbre*, cercar-la i *Afegeix*. Es crea la fitxa, s'enllaça a Compartides i la de l'altre arbre en queda com a fitxa principal. Es pot desfer.
 - Cada arbre obert queda a la memòria de la pestanya (tornar-hi és instantani) i, per als codis recordats, a la memòria de l'aparell: en entrar surt a l'instant i només es torna a baixar si el full ha canviat.
 - Dos aparells del mateix usuari ara compten com dos usuaris en els conflictes: si l'ordinador i la tauleta toquen el mateix camp, el segon rep l'avís en lloc de trepitjar el primer.
+
+## Edició gran, camps nous, divorci i límit de fotos (4.2)
+
+**Permís:** cap de nou (`appsscript.json` no canvia).
+
+Per a cada projecte (primer el de proves, després el bo):
+
+1. **Només al bo:** executa `copiaManual`.
+2. Enganxa el `Codi.gs` nou i desa (Ctrl+S).
+3. Executa `preparaFull`: afegeix al final de **Persones** les columnes «professio» i «mort_causa», i al final d'**Unions** «divorci», «div_data» i «div_lloc». No toca cap dada.
+4. *Implementa → Gestiona les implementacions → llapis → Versió nova → Implementa* (mateixa URL).
+5. Executa `provaLector`.
+
+Què canvia per a qui fa servir el visor:
+
+- «Edita les dades», totes les persones noves d'«Afegeix» i «Edita la unió» (a «Parelles») s'obren en una **finestra gran** (pantalla sencera al mòbil) amb els camps agrupats. **Esc** tanca (si hi ha canvis, primer avisa) i **Ctrl+Retorn** desa.
+- **Professió** (diverses, separades per «;») i **causa de la mort**: a la fitxa, a les estadístiques (professions més freqüents; causes, quan n'hi ha prou) i al GEDCOM (`OCCU`, `DEAT/CAUS`).
+- **Divorci** a cada unió (sí/no, data i lloc): «Divorciats el 1975» a la fitxa, línia grisa a ratlles amb «//» al mapa, «exparella» al parentiu i `DIV` al GEDCOM.
+- **Llocs nous**: n'hi ha prou amb el nom; la comarca o província i el país (per als de fora) són opcionals. Es desen com «Lió (França)» o «Tolosa (Alta Garona, França)».
+- **Fotos:** el servidor tampoc no deixa tenir més de **2 fotos actives** per persona (la de carnet i una de cos sencer). «Canvia-la» continua funcionant; les persones que ja en tinguin més es poden editar i treure, però no se n'hi poden afegir.

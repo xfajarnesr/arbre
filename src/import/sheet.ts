@@ -13,7 +13,7 @@ export interface FullData {
   layouts: { disposicio: string; layout: Layout }[];
   /** Posicions fixades a mà (columna «fixada»), per arbre i disposició. */
   fixades: { arbre: string; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number }[];
-  llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; nota: string }[];
+  llocs: { arbre: string; nom: string; nomLocal: string; ambit: string; pais: string; nota: string }[];
   fonts: { arbre: string; id: string; titol: string }[];
   canvis: { arbre: string; c: Correccio }[];
   /** Enllaços entre arbres, amb els identificadors d'arbre del full. */
@@ -57,6 +57,8 @@ function taula(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
 
 function persona(r: Fila): Person {
   const revisar = llista(r.revisar);
+  const professions = llista(r.professio ?? '');
+  const causa = (r.mort_causa ?? '').trim();
   return {
     id: r.id,
     noms: r.noms,
@@ -64,10 +66,11 @@ function persona(r: Fila): Person {
     cognom2: r.cognom2,
     sexe: (['M', 'F'].includes(r.sexe.toUpperCase()) ? r.sexe.toUpperCase() : 'U') as Sex,
     naixement: event(r.naix_data, r.naix_lloc),
-    defuncio: { ...event(r.mort_data, r.mort_lloc), ...(bool(r.difunt) ? { isDead: true } : {}) },
+    defuncio: { ...event(r.mort_data, r.mort_lloc), ...(bool(r.difunt) ? { isDead: true } : {}), ...(causa ? { causa } : {}) },
     notes: r.notes,
     fonts: llista(r.fonts),
     ...(revisar.length ? { revisar } : {}),
+    ...(professions.length ? { professions } : {}),
   };
 }
 
@@ -122,6 +125,8 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
       if (unions[r.id]) throw new Error(`Unions fila ${r._fila}: l'id ${r.id} ja existeix a l'arbre ${id}`);
       const d = event(r.data, r.lloc);
       const fonts = llista(r.fonts);
+      // 4.2: una data o un lloc de divorci també vol dir que es van divorciar.
+      const div = bool(r.divorci ?? '') || !!r.div_data || !!r.div_lloc ? event(r.div_data ?? '', r.div_lloc ?? '') : undefined;
       unions[r.id] = {
         id: r.id,
         parella: [r.parella1, r.parella2].filter((x) => x && viva(id, x)),
@@ -131,6 +136,7 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
         ...(d.date || d.place ? { data: d } : {}),
         ...(r.notes ? { notes: r.notes } : {}),
         ...(fonts.length ? { fonts } : {}),
+        ...(div ? { divorci: div } : {}),
       };
       fills.delete(r.id);
     }
@@ -223,7 +229,7 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
     arbres,
     layouts: [...grups.entries()].map(([disposicio, layout]) => ({ disposicio, layout })),
     fixades,
-    llocs: T.Llocs.map((l) => ({ arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, nota: l.notes })),
+    llocs: T.Llocs.map((l) => ({ arbre: l.arbre, nom: l.nom, nomLocal: l.nom_local, ambit: l.comarca_o_provincia, pais: l.pais, nota: l.notes })),
     fonts: T.Fonts.map((f) => ({ arbre: f.arbre, id: f.id, titol: f.titol })),
     canvis,
     enllacos,

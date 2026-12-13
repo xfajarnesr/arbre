@@ -75,6 +75,8 @@ export interface Visor {
    * que canvien. Es veuen a les fitxes de prop (zoom «near»).
    */
   posaFotos(fotos: Map<string, string>): void;
+  /** 4.2: les unions de divorciats (línia de la parella grisa a ratlles amb «//»). */
+  posaDivorcis(unions: Set<string>): void;
   /**
    * 3.5: canvia a un altre arbre (selector d'arbre). Sense animació: es tanca el panell, es despleguen els blocs i
    * la vista va on era la darrera vegada en aquest arbre (o a l'arrel).
@@ -155,7 +157,52 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     h.push('</g><g id="badges"></g><g id="farlabels"></g>');
     world.innerHTML = h.join('');
     capes();
+    pintaDivorcis();
   }
+
+  /**
+   * 4.2: divorcis. La línia de la parella (les dues cames fins a la unió) va grisa i a ratlles, i porta «//» al tram
+   * horitzontal més llarg. Es torna a pintar quan es mouen les línies (plegar, recol·locar).
+   */
+  function pintaDivorcis() {
+    const dv = new Set(md.unions.filter((u) => u.dv).map((u) => u.id));
+    const marques: string[] = [];
+    const perUnio = new Map<string, number[]>();
+    md.links.forEach((l, i) => {
+      if (l.t !== 'c') return;
+      const e = lEl(i);
+      e?.classList.toggle('dv', dv.has(l.u));
+      if (dv.has(l.u)) perUnio.set(l.u, [...(perUnio.get(l.u) ?? []), i]);
+    });
+    for (const [u, ls] of perUnio) {
+      if (unionsAmagades.has(u)) continue;
+      // el tram horitzontal final més llarg de les cames (el que arriba al punt de la unió)
+      let millor: { x: number; y: number; w: number } | null = null;
+      for (const i of ls) {
+        const p = md.links[i].pts, n = p.length;
+        if (n < 4) continue;
+        const [x0, y0, x1, y1] = [p[n - 4], p[n - 3], p[n - 2], p[n - 1]];
+        if (Math.abs(y1 - y0) > 0.5) continue;
+        const w = Math.abs(x1 - x0);
+        if (!millor || w > millor.w) millor = { x: (x0 + x1) / 2, y: y0, w };
+      }
+      if (!millor) {
+        const p = md.links[ls[0]].pts;
+        millor = { x: p[p.length - 2], y: p[p.length - 1], w: 0 };
+      }
+      marques.push(`<path data-u="${esc(u)}" d="M${r1(millor.x - 9)},${r1(millor.y + 8)}l10,-16M${r1(millor.x - 1)},${r1(millor.y + 8)}l10,-16"/>`);
+    }
+    const links = document.getElementById('links');
+    if (!links) return;
+    let g = document.getElementById('divs') as Element | null;
+    if (!g) {
+      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.id = 'divs';
+      links.after(g);
+    }
+    g.innerHTML = marques.join('');
+  }
+  const r1 = (x: number) => Math.round(x * 10) / 10;
 
   /** Capes que depenen de les posicions: blocs de lluny, pastilles «+N» i noms dels blocs. */
   function capes() {
@@ -545,7 +592,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (opts.detall && real !== focus && !opts.detall.potSortir()) return;
     if (triantParentiu && triantParentiu !== real) return mostraParentiu(triantParentiu, real);
     // en repintar la mateixa fitxa no es toca el formulari que s'està omplint
-    if (opts.detall && real === focus && panel.classList.contains('editant')) return;
+    if (opts.detall && real === focus && document.body.classList.contains('ambeditor')) return;
     const mateixa = real === focus;
     focus = real;
     parentiu = null;
@@ -624,6 +671,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       const ara = amagades.has(l.p) || unionsAmagades.has(l.u);
       if (ara !== (abans.has(l.p) || abansU.has(l.u))) lEl(i)?.classList.toggle('hid', ara);
     });
+    pintaDivorcis();
     // 4.5b: «Compacta» / «Mostra-ho tot», amb l'explicació en passar-hi per sobre
     const pb = $('#plegatots');
     pb.setAttribute('aria-pressed', String(!!plegats.size));
@@ -669,6 +717,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
         abansD[i] = l.pts;
         lEl(i)?.setAttribute('d', roundPath(l.pts, 8));
       });
+      pintaDivorcis();
       linksG().classList.remove('mou');
       svg.classList.remove('anima');
     };
@@ -833,7 +882,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     minimap();
     aplicaFocus();
     llegenda();
-    if (focus && panel.classList.contains('obert') && !panel.classList.contains('editant')) {
+    if (focus && panel.classList.contains('obert') && !document.body.classList.contains('ambeditor')) {
       const dalt = cos.scrollTop;
       selecciona(focus);
       cos.scrollTop = dalt;
@@ -894,7 +943,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (!n) return;
     for (const x of index) x.t = textCerca(x.p);
     // la capçalera de la fitxa oberta també ensenya aquestes dades
-    if (focus && canvis.has(focus) && panel.classList.contains('obert') && !panel.classList.contains('editant')) {
+    if (focus && canvis.has(focus) && panel.classList.contains('obert') && !document.body.classList.contains('ambeditor')) {
       const dalt = cos.scrollTop;
       selecciona(focus);
       cos.scrollTop = dalt;
@@ -1117,6 +1166,17 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       unions: {},
     }),
     tanca: () => (panel.classList.contains('obert') ? tancaPanel() : undefined),
+    posaDivorcis(unions) {
+      let canvi = false;
+      for (const u of md.unions) {
+        const si = unions.has(u.id);
+        if (!!u.dv === si) continue;
+        canvi = true;
+        if (si) u.dv = 1;
+        else delete u.dv;
+      }
+      if (canvi) pintaDivorcis();
+    },
     posaFotos(nou) {
       const abans = fotos;
       fotos = nou;

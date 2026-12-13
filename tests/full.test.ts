@@ -24,8 +24,8 @@ const ev = (date: string, place?: string) => ({ ...parseDate(date), ...(place ? 
 function arbreProva(): Tree {
   const persones: Record<string, Person> = {};
   const add = (p: Person) => (persones[p.id] = p);
-  add(persona('P1', { noms: 'Joan', cognom1: 'Prat', cognom2: 'Serra', sexe: 'M', naixement: ev('10 Mar 1951', 'Osca (Aragó)'), notes: 'Correu a@b.cat; línia 1\nlínia 2' }));
-  add(persona('P2', { noms: 'Núria', cognom1: 'Vila', cognom2: 'Ferrer', sexe: 'F', naixement: ev('Aug 1973'), defuncio: { ...ev('3 Feb 2020'), isDead: true } }));
+  add(persona('P1', { noms: 'Joan', cognom1: 'Prat', cognom2: 'Serra', sexe: 'M', naixement: ev('10 Mar 1951', 'Osca (Aragó)'), notes: 'Correu a@b.cat; línia 1\nlínia 2', professions: ['pagès', 'teixidor de seda'] }));
+  add(persona('P2', { noms: 'Núria', cognom1: 'Vila', cognom2: 'Ferrer', sexe: 'F', naixement: ev('Aug 1973'), defuncio: { ...ev('3 Feb 2020'), isDead: true, causa: 'Pulmonia' } }));
   add(persona('P3', { noms: '', cognom1: '', cognom2: 'Segon', sexe: 'F', naixement: ev('ABT 1900'), defuncio: { isDead: true } }));
   add(persona('P4', { noms: 'Pere', cognom1: 'Sense', cognom2: 'Any', sexe: 'M', naixement: ev('9 Feb'), revisar: ['sense-any', 'data-dubtosa'], fonts: ['Registre civil, llibre 3'] }));
   add(persona('P5', { noms: 'Joan Maria', cognom1: 'De la Torre', cognom2: '', sexe: 'M', naixement: ev('BET 1880 AND 1890'), notes: 'x'.repeat(700) + ' @@ ' + 'y'.repeat(300) }));
@@ -34,8 +34,8 @@ function arbreProva(): Tree {
   add(persona('P8', { noms: 'Nena', cognom1: 'Prat', cognom2: 'Vila', sexe: 'F', naixement: ev('BEF 2001') }));
   const unions: Record<string, Union> = {
     U1: { id: 'U1', parella: ['P1', 'P2'], fills: ['P6', 'P7', 'P8'], tipus: 'matrimoni', subtipus: 'Religious', data: ev('9 Nov 1976', 'Osca (Aragó)'), notes: 'Nota d\'unió', fonts: ['Llibre de família'] },
-    U2: { id: 'U2', parella: ['P4', 'P3'], fills: [], tipus: 'matrimoni' },
-    U3: { id: 'U3', parella: ['P5'], fills: ['P4'], tipus: 'parella' },
+    U2: { id: 'U2', parella: ['P4', 'P3'], fills: [], tipus: 'matrimoni', divorci: ev('1985', 'Osca (Aragó)') },
+    U3: { id: 'U3', parella: ['P5'], fills: ['P4'], tipus: 'parella', divorci: {} },
     U4: { id: 'U4', parella: [], fills: [], tipus: 'desconegut' },
   };
   return { id: 'prova', nom: 'Prova', font: { fitxer: 'prova.gno', format: 'gno' }, persones, unions, ordre: Object.keys(persones) };
@@ -141,6 +141,17 @@ describe('GEDCOM 5.5.1 (sintètic)', () => {
     expect(ged).toMatch(/\n1 CHAR UTF-8\n/);
     expect(ged.trimEnd().endsWith('0 TRLR')).toBe(true);
     for (const l of ged.split('\n')) expect(l.length).toBeLessThanOrEqual(255);
+  });
+  it('4.2: professions (OCCU), causa de la mort (DEAT/CAUS) i divorci (DIV amb DATE i PLAC, o «DIV Y»)', () => {
+    expect(ged).toMatch(/\n1 OCCU pagès\n1 OCCU teixidor de seda\n/);
+    expect(ged).toMatch(/\n1 DEAT\n2 DATE 3 FEB 2020\n2 CAUS Pulmonia\n/);
+    expect(ged).toMatch(/\n1 DIV\n2 DATE 1985\n2 PLAC Osca \(Aragó\)\n/);
+    expect(ged).toMatch(/\n1 DIV Y\n/);
+    // Un GEDCOM d'un altre programa: diverses professions en una línia, i «DIV N» (no divorciats).
+    const r = importGedcom(new TextEncoder().encode('0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME A /B/\n1 OCCU Pagès; Paleta\n1 DEAT\n2 CAUS Tifus\n0 @I2@ INDI\n1 NAME C /D/\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 DIV N\n0 TRLR\n'), { id: 'x', nom: 'x', fitxer: 'x', layoutNom: 'G' });
+    expect(r.tree.persones.I1.professions).toEqual(['Pagès', 'Paleta']);
+    expect(r.tree.persones.I1.defuncio).toMatchObject({ causa: 'Tifus', isDead: true });
+    expect(r.tree.unions.F1.divorci).toBeUndefined();
   });
   it('no porta etiquetes de GenoPro', () => {
     expect(ged).not.toMatch(/^\d+ (POSITION|PEDIGREELINK|ISDEAD|LAST2|_LAST2|UNIONS|Marriage|GLOBAL|GENOMAP)\b/m);

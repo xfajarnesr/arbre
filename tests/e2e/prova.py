@@ -1,5 +1,6 @@
-# Prova de navegador (4.5) contra tests/e2e/servidor.ts: entrar, mapa, estadístiques, ventall, configuració,
-# descàrregues i capçalera compacta. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
+# (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
+# capçalera compacta i fotos. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -28,11 +29,75 @@ with sync_playwright() as p:
     ok(h < (120 if mobil else 80), f'capçalera de {h} px')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa.png')
 
+    # ── 4.2: finestra d'edició gran ──────────────────────────────────────────
+    def obre(nom):
+        pg.fill('#cerca', nom); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    def desa():
+        if mobil: pg.click('#editor button[type=submit]')
+        else: pg.keyboard.press('Control+Enter')
+        pg.wait_for_selector('#editor', state='hidden', timeout=10000)
+        pg.wait_for_selector('#panelcos .estat.fet', timeout=15000)
+    obre('Enric')
+    pg.click('#panelcos [data-d=edita]'); pg.wait_for_timeout(300)
+    caixa = pg.locator('#editor .caixa')
+    bb = caixa.bounding_box()
+    ok(pg.is_visible('#editor') and bb['width'] >= (380 if mobil else 900), f'finestra gran ({int(bb["width"])}×{int(bb["height"])})')
+    ok(all(pg.locator(f'#editor fieldset.grup legend', has_text=t).count() == 1 for t in ['Nom i sexe', 'Naixement', 'Defunció', 'Vida', 'Notes i fonts']), 'camps agrupats (Nom i sexe · Naixement · Defunció · Vida · Notes i fonts)')
+    if not mobil:
+        vis = pg.evaluate("() => { const c = document.querySelector('#editor .cosf'); return c.scrollHeight <= c.clientHeight + 4 }")
+        ok(vis, 'a l’ordinador es veuen tots els camps sense desplaçar')
+    pg.fill('#editor input[data-k=professio]', 'pagès; teixidor')
+    pg.fill('#editor input[data-k=mort_causa]', 'Accident')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    ok(pg.is_visible('#editor') and 'sense desar' in pg.inner_text('#editor .resum'), 'Esc amb canvis avisa i no tanca')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-edita.png')
+    desa()
+    txt = pg.inner_text('#panelcos')
+    ok('Professió' in txt and 'teixidor' in txt and 'Causa de la mort' in txt and 'Accident' in txt, 'fitxa: professió i causa de la mort')
+    # divorci des de «Edita la unió»
+    pg.locator('#panelcos .unio', has_text='Glòria').locator('[data-d=editaunio]').click(); pg.wait_for_timeout(300)
+    ok(pg.locator('#editor legend', has_text='Divorci').count() == 1, 'Edita la unió obre la finestra gran')
+    pg.fill('#editor input[data-k$=".div_data"]', '1985')
+    ok(pg.is_checked('#editor input[data-k$=".divorci"]'), 'una data de divorci marca «Es van divorciar»')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-unio.png')
+    desa()
+    ok('Divorciats el 1985' in pg.inner_text('#panelcos'), 'fitxa: «Divorciats el 1985»')
+    pg.wait_for_timeout(500)
+    ok(pg.locator('#links path.dv').count() == 2 and pg.locator('#divs path').count() == 1, 'mapa: línia de la parella a ratlles amb «//»')
+    pg.click('#tancapanel') if pg.is_visible('#tancapanel') else None
+    pg.wait_for_timeout(400)
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-divorci.png')
+    # persona nova (Afegeix) amb un lloc sense província ni comarca, només país
+    obre('Enric')
+    pg.click('#panelcos [data-d=afegeix][data-rel=fill]'); pg.wait_for_timeout(300)
+    ok(pg.is_visible('#editor') and pg.locator('#editor legend', has_text='Vida').count() == 1, 'Afegeix fill a la finestra gran, amb els mateixos grups')
+    pg.fill('#editor input[data-k=noms]', 'Lluc')
+    pg.fill('#editor input[data-k=naix_data]', 'cap a 1983')
+    pg.fill('#editor input[data-k=naix_lloc]', 'Lió'); pg.wait_for_timeout(200)
+    pg.click('#editor [data-d=nou][data-k=naix_lloc]'); pg.wait_for_timeout(200)
+    pg.fill('#editor [data-nl=pais]', 'França'); pg.wait_for_timeout(100)
+    ok('«Lió (França)»' in pg.inner_text('#editor .nouform'), 'lloc nou: només el nom i el país')
+    pg.click('#editor [data-d=afegeixlloc]'); pg.wait_for_timeout(200)
+    pg.fill('#editor input[data-k=professio]', 'Mestre')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-afegeix.png')
+    if mobil: pg.click('#editor button[type=submit]')
+    else: pg.keyboard.press('Control+Enter')
+    pg.wait_for_selector('#editor', state='hidden', timeout=10000)
+    pg.wait_for_selector('#panelcos [data-d=obre]', timeout=15000)
+    pg.click('#panelcos [data-d=obre]'); pg.wait_for_timeout(600)
+    t2 = pg.inner_text('#panelcos')
+    ok('Lió (França)' in t2 and 'Mestre' in t2, 'persona nova amb el lloc nou i la professió')
+    # estadístiques: professions
+    pg.click('#obreestad'); pg.wait_for_timeout(300)
+    est = pg.inner_text('#estadistiques')
+    ok('Professions més freqüents' in est and 'teixidor' in est, 'estadístiques: professions')
+    pg.click('#estadistiques [data-tanca]')
+
     # descàrregues (des del menú «⋯» al mòbil, des d'Exporta a l'ordinador)
     def obre_menu():
         if mobil: pg.click('#menumes summary')
         else: pg.click('#exporta summary')
-    for text, comprova in [('GEDCOM', lambda d: d.startswith(b'0 HEAD') and b'Xavier' in d), ('Full de càlcul', lambda d: 'xl/workbook.xml' in zipfile.ZipFile(io.BytesIO(d)).namelist())]:
+    for text, comprova in [('GEDCOM', lambda d: d.startswith(b'0 HEAD') and b'Xavier' in d and b'1 OCCU teixidor' in d and b'1 DIV\n2 DATE 1985' in d and b'2 CAUS Accident' in d), ('Full de càlcul', lambda d: 'xl/workbook.xml' in zipfile.ZipFile(io.BytesIO(d)).namelist())]:
         obre_menu()
         with pg.expect_download() as dl:
             pg.locator(('#menumes' if mobil else '#exporta') + ' .opcions button', has_text=text).first.click()
@@ -56,7 +121,7 @@ with sync_playwright() as p:
     pg.click('#obreestad'); pg.wait_for_timeout(300)
     ok(pg.locator('#estadistiques .tile').count() == 6, 'estadístiques: 6 xifres')
     ok('de 8' in pg.inner_text('#estadistiques'), 'estadístiques: avantpassats coneguts')
-    pg.screenshot(path=f'{OUT}/e2e-{MODE}-estadistiques.png', full_page=True)
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-estadistiques.png', full_page=True); pg.wait_for_timeout(300)
     pg.click('#estadistiques [data-tanca]')
 
     # ventall de l'arrel

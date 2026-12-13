@@ -10,7 +10,9 @@ export interface RawIndividual {
   display?: string;
   sex?: string;
   birth?: { date?: string; place?: string };
-  death?: { date?: string; place?: string; isDead?: boolean };
+  death?: { date?: string; place?: string; isDead?: boolean; cause?: string };
+  /** Professions (GEDCOM: OCCU). */
+  occupations?: string[];
   notes?: string;
   sources?: string[];
   /** Motius de revisió (GEDCOM: _REVISAR). */
@@ -30,6 +32,8 @@ export interface RawFamily {
   chil?: string[];
   relation?: string;
   marriage?: { type?: string; date?: string; place?: string };
+  /** Divorci (GEDCOM: DIV). */
+  divorce?: { date?: string; place?: string };
   notes?: string;
   sources?: string[];
   pos?: Point;
@@ -143,10 +147,12 @@ export function buildResult(raw: RawDoc, meta: { id: string; nom: string; fitxer
         ...d,
         ...(clean(r.death?.place) ? { place: clean(r.death?.place) } : {}),
         ...(r.death?.isDead || d.date ? { isDead: true } : {}),
+        ...(clean(r.death?.cause) ? { causa: clean(r.death?.cause), isDead: true } : {}),
       },
       notes: (r.notes ?? '').trim(),
       fonts: r.sources ?? [],
       ...(r.revisar?.length ? { revisar: r.revisar } : {}),
+      ...(r.occupations?.map(clean).filter(Boolean).length ? { professions: r.occupations.map(clean).filter(Boolean) } : {}),
     };
     ordre.push(r.id);
     if (r.pos) posP[r.id] = { x: r.pos.x, y: -r.pos.y };
@@ -179,6 +185,7 @@ export function buildResult(raw: RawDoc, meta: { id: string; nom: string; fitxer
       ...(md.date || f.marriage?.place ? { data: { ...md, ...(f.marriage?.place ? { place: f.marriage.place } : {}) } } : {}),
       ...(f.notes ? { notes: f.notes } : {}),
       ...(f.sources?.length ? { fonts: f.sources } : {}),
+      ...(f.divorce ? { divorci: { ...parseDate(f.divorce.date), ...(clean(f.divorce.place) ? { place: clean(f.divorce.place) } : {}) } } : {}),
     };
     if (f.pos) posU[f.id] = { x: f.pos.x, y: -f.pos.y };
   }

@@ -1,4 +1,4 @@
-// Model → GEDCOM 5.5.1, UTF-8, per a visors web. Cap etiqueta de GenoPro; només tres etiquetes d'usuari (amb guió baix, com permet l'estàndard):
+// Model → GEDCOM 5.5.1, UTF-8, per a visors web. Professions (OCCU), causa de la mort (DEAT/CAUS) i divorci (DIV): 4.2. Cap etiqueta de GenoPro; només tres etiquetes d'usuari (amb guió baix, com permet l'estàndard):
 //   _SURN2   segon cognom (l'estàndard només en té un camp)
 //   _TIPUS   matrimoni | parella (el GEDCOM no distingeix una parella sense matrimoni)
 //   _REVISAR motiu de revisió de la fitxa (una línia per motiu)
@@ -37,14 +37,15 @@ class Escriptor {
   }
 }
 
-function esdeveniment(w: Escriptor, nivell: number, tag: string, e: Event | undefined, forcar = false) {
-  if (!e?.date && !e?.place) {
+function esdeveniment(w: Escriptor, nivell: number, tag: string, e: Event | undefined, forcar = false, causa?: string) {
+  if (!e?.date && !e?.place && !causa) {
     if (forcar) w.l(nivell, tag, 'Y');
     return;
   }
   w.l(nivell, tag);
-  if (e.date) w.l(nivell + 1, 'DATE', dataGedcom(e.date));
-  if (e.place) w.l(nivell + 1, 'PLAC', e.place);
+  if (e?.date) w.l(nivell + 1, 'DATE', dataGedcom(e.date));
+  if (e?.place) w.l(nivell + 1, 'PLAC', e.place);
+  if (causa) w.l(nivell + 1, 'CAUS', causa);
 }
 
 export function exportGedcom(tree: Tree, opcions: { fitxer?: string } = {}): string {
@@ -80,7 +81,8 @@ export function exportGedcom(tree: Tree, opcions: { fitxer?: string } = {}): str
     if (p.cognom2) w.l(2, '_SURN2', p.cognom2);
     w.l(1, 'SEX', p.sexe);
     esdeveniment(w, 1, 'BIRT', p.naixement);
-    esdeveniment(w, 1, 'DEAT', p.defuncio, !!p.defuncio.isDead);
+    esdeveniment(w, 1, 'DEAT', p.defuncio, !!p.defuncio.isDead, p.defuncio.causa);
+    for (const o of p.professions ?? []) w.l(1, 'OCCU', o);
     if (p.notes) w.l(1, 'NOTE', p.notes);
     for (const f of p.fonts) w.l(1, 'SOUR', f);
     for (const r of p.revisar ?? []) w.l(1, '_REVISAR', r);
@@ -108,6 +110,7 @@ export function exportGedcom(tree: Tree, opcions: { fitxer?: string } = {}): str
         if (u.data?.place) w.l(2, 'PLAC', u.data.place);
       }
     }
+    if (u.divorci) esdeveniment(w, 1, 'DIV', u.divorci, true);
     if (u.notes) w.l(1, 'NOTE', u.notes);
     for (const f of u.fonts ?? []) w.l(1, 'SOUR', f);
   }

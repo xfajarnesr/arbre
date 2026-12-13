@@ -110,8 +110,10 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
         sex: val(r, 'SEX'),
         birth: birt ? { date: val(birt, 'DATE'), place: placeOf(birt) } : undefined,
         death: deat || child(r, 'ISDEAD')
-          ? { date: deat && val(deat, 'DATE'), place: placeOf(deat), isDead: !!deat || /^Y/i.test(val(r, 'ISDEAD') ?? '') }
+          ? { date: deat && val(deat, 'DATE'), place: placeOf(deat), isDead: !!deat || /^Y/i.test(val(r, 'ISDEAD') ?? ''), cause: deat && val(deat, 'CAUS') }
           : undefined,
+        // Professions: «1 OCCU text» (estàndard). Una línia per professió; una que en porti diverses amb «;» es parteix.
+        occupations: r.children.filter((c) => c.tag === 'OCCU').flatMap((c) => c.value.split(';')).map((x) => x.trim()).filter(Boolean),
         notes: notes.join('\n'),
         sources: r.children.filter((c) => c.tag === 'SOUR').map((c) => c.value.trim()).filter(Boolean),
         revisar: r.children.filter((c) => c.tag === '_REVISAR').map((c) => c.value.trim()).filter(Boolean),
@@ -136,6 +138,8 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
       if (u && marriages.has(u)) f.marriage = marriages.get(u);
       else if (mar) f.marriage = { date: val(mar, 'DATE'), place: placeOf(mar), type: val(mar, 'TYPE') };
       else if (u) avisos.push(`${r.xref}: unió ${u} sense registre Marriage`);
+      const div = child(r, 'DIV');
+      if (div && !/^N/i.test(div.value.trim())) f.divorce = { date: val(div, 'DATE'), place: placeOf(div) };
     }
   }
   for (const r of roots) {

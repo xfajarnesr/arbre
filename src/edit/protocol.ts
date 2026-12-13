@@ -1,12 +1,13 @@
 // Protocol d'escriptura (3.1): què envia el visor a doPost i què rep. Compartit pel navegador i l'Apps Script.
 
 /** Camps editables d'una persona (noms de columna de Persones). Les columnes derivades de les dates les escriu el motor. */
-export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data', 'naix_lloc', 'mort_data', 'mort_lloc', 'difunt', 'notes', 'fonts', 'revisar'] as const;
-export const CAMPS_UNIO = ['tipus', 'subtipus', 'data', 'lloc', 'notes', 'fonts'] as const;
+export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data', 'naix_lloc', 'mort_data', 'mort_lloc', 'difunt', 'notes', 'fonts', 'revisar', 'professio', 'mort_causa'] as const;
+/** 4.2: «divorci» (cert o fals), «div_data» (text GEDCOM) i «div_lloc». */
+export const CAMPS_UNIO = ['tipus', 'subtipus', 'data', 'lloc', 'notes', 'fonts', 'divorci', 'div_data', 'div_lloc'] as const;
 export type CampPersona = (typeof CAMPS_PERSONA)[number];
 export type CampUnio = (typeof CAMPS_UNIO)[number];
 export type CampsPersona = Partial<Record<CampPersona, string | boolean>>;
-export type CampsUnio = Partial<Record<CampUnio, string>>;
+export type CampsUnio = Partial<Record<CampUnio, string | boolean>>;
 /** Camps editables d'una foto (3.4). Canviar `miniatura` (un altre retall) demana també `mini_v` i `retall`. */
 export const CAMPS_FOTO = ['peu', 'data', 'principal', 'miniatura', 'mini_v', 'retall'] as const;
 export type CampFoto = (typeof CAMPS_FOTO)[number];
@@ -16,6 +17,8 @@ export const FOTO_COSTAT = 1600;
 export const MINI_COSTAT = 96;
 export const MAX_FOTO_B64 = 6_000_000;
 export const MAX_MINI = 40_000;
+/** 4.2: fotos actives per persona (la de carnet, principal, i una de cos sencer). */
+export const MAX_FOTOS = 2;
 
 /**
  * Operacions. Els ids poden ser «$nom» per referir-se a una persona o unió creada abans dins la mateixa petició
@@ -34,8 +37,11 @@ export type Op =
   | { tipus: 'recupera'; entitat: 'persona' | 'unio' | 'foto'; id: string }
   | { tipus: 'fixaPosicio'; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number; fixada?: boolean }
   | { tipus: 'desaDecisions'; valor: string }
-  /** Lloc nou a la pestanya Llocs; el nom que es desa a les dades és «nom_local (ambit)». Si ja hi és, no fa res. */
-  | { tipus: 'creaLloc'; nom_local: string; ambit: string }
+  /**
+   * Lloc nou a la pestanya Llocs. 4.2: només el nom és obligatori; la comarca o província i el país, opcionals.
+   * El nom que es desa a les dades és el de `nomLloc`. Si ja hi és, no fa res.
+   */
+  | { tipus: 'creaLloc'; nom_local: string; ambit?: string; pais?: string }
   /**
    * Foto nova d'una persona (3.4). `imatge`: el JPEG ja reduït, en base64 (sense «data:»). L'Apps Script el desa a la
    * carpeta privada de Drive i a la pestanya Fotos només hi queden l'id del fitxer, la miniatura i les dades.
@@ -89,8 +95,14 @@ export interface Canvi {
 }
 export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto' | 'compartida';
 
-/** La forma d'un lloc tal com es desa a les dades. */
-export const nomLloc = (nomLocal: string, ambit: string) => `${nomLocal.trim()} (${ambit.trim()})`;
+/**
+ * La forma d'un lloc tal com es desa a les dades: «Caldes de Montbui (Vallès Oriental)», «Lió (França)»,
+ * «Tolosa (Alta Garona, França)» o només el nom si no se sap res més (4.2).
+ */
+export const nomLloc = (nomLocal: string, ambit = '', pais = '') => {
+  const extra = [ambit.trim(), pais.trim()].filter(Boolean).join(', ');
+  return extra ? `${nomLocal.trim()} (${extra})` : nomLocal.trim();
+};
 
 /** Resposta de «?nomes=revisio&des=N»: la revisió actual i qui ha escrit des de la N. */
 export interface RespostaRevisio {

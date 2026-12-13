@@ -257,6 +257,8 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
   return o;
 }
 
+/** 4.2: unions de divorciats de l'arbre (per al mapa). */
+const divorcisDe = (o: Obert) => new Set(Object.values(o.sessio.tree.unions).filter((u) => u.divorci).map((u) => u.id));
 const fitxesDe = (o: Obert) => new Map(Object.values(o.sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p))]));
 
 /** La còpia local d'un arbre ha canviat: es refà el que cal (fitxes, panell, fotos, mapa). */
@@ -266,6 +268,7 @@ function refresca(o: Obert) {
   const canviades = new Map(o.md.persones.filter((p) => !p.pr && o.sessio.tree.persones[p.id] && nous.get(p.id) !== o.anteriors.get(p.id)).map((p) => [p.id, dadesFitxa(o.sessio.tree.persones[p.id])]));
   o.anteriors = nous;
   visor.actualitza(canviades);
+  visor.posaDivorcis(divorcisDe(o));
   o.fitxa.refresca();
   o.galeria.refresca();
   o.mapa.potCanviar();
@@ -394,6 +397,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
     return;
   }
   visor.canviaArbre(o.md, { titol: o.titol, vista: o.vista });
+  visor.posaDivorcis(divorcisDe(o));
   if (o.fotosMapa) visor.posaFotos(o.fotosMapa);
   if (o.pendent) {
     o.pendent = false;

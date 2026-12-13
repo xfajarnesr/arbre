@@ -16,6 +16,8 @@ export interface KUnion {
   id: string;
   p: string[];
   f: string[];
+  /** 4.2: divorciats. */
+  dv?: 1;
 }
 export interface KGraph {
   persones: KPerson[];
@@ -201,8 +203,12 @@ export class KinshipIndex {
     if (A === B) return { tipus: 'mateixa', nom: 'la mateixa persona', cami: [A] };
     const s = this.sang(A, B);
     if (s) return s;
-    // Cònjuge.
-    if (this.conjuges(A).includes(B)) return { tipus: 'afinitat', nom: G(sB, 'marit', 'muller'), cami: [A, B] };
+    // Cònjuge; 4.2: si totes les unions entre tots dos són de divorciats, exparella.
+    if (this.conjuges(A).includes(B)) {
+      const us = (this.p.get(A)?.u ?? []).map((u) => this.u.get(u)).filter((u) => u?.p.includes(B));
+      const ex = us.length > 0 && us.every((u) => u!.dv);
+      return { tipus: 'afinitat', nom: ex ? 'exparella' : G(sB, 'marit', 'muller'), cami: [A, B] };
+    }
     const cands: Kinship[] = [];
     // B és cònjuge d'un parent de sang X de A.
     for (const X of this.conjuges(B)) {

@@ -16,6 +16,8 @@ export interface Event {
 export interface Death extends Event {
   /** Marcat com a difunt encara que no hi hagi data (GenoPro: IsDead / DEAT Y). */
   isDead?: boolean;
+  /** Causa de la mort (4.2; GEDCOM DEAT/CAUS). */
+  causa?: string;
 }
 
 export interface Person {
@@ -31,6 +33,8 @@ export interface Person {
   fonts: string[];
   /** Motius pels quals la fitxa és «per revisar» (posats per les correccions; vegeu src/corrections). */
   revisar?: string[];
+  /** Professions o oficis (4.2; GEDCOM OCCU, un per professió). */
+  professions?: string[];
 }
 
 export type UnionType = 'matrimoni' | 'parella' | 'desconegut';
@@ -48,6 +52,8 @@ export interface Union {
   /** Notes i fonts de la unió (opcionals: només venen del full o del GEDCOM). */
   notes?: string;
   fonts?: string[];
+  /** Divorci (4.2; GEDCOM DIV): si hi és, la parella es va divorciar; la data i el lloc, si se saben. */
+  divorci?: Event;
 }
 
 export interface Tree {

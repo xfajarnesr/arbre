@@ -38,6 +38,8 @@ export interface Lloc {
   nom: string;
   nomLocal: string;
   ambit: string;
+  /** 4.2: país (per als llocs de fora). */
+  pais?: string;
 }
 
 export type Resultat =
@@ -84,7 +86,7 @@ export class Sessio {
     const a = f.arbres.find((a) => a.id === this.arbre)!;
     this.tree = a.tree;
     this.arrel = a.arrel;
-    this.llocs = f.llocs.filter((l) => l.arbre === this.arbre && l.nom).map((l) => ({ nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit }));
+    this.llocs = f.llocs.filter((l) => l.arbre === this.arbre && l.nom).map((l) => ({ nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit, ...(l.pais ? { pais: l.pais } : {}) }));
   }
 
   /** Títol d'una font, si la referència és un id de la pestanya Fonts. */

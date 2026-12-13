@@ -131,6 +131,8 @@ export function campsCopia(p: Tree['persones'][string]): CampsPersona {
   if (p.naixement.date) c.naix_data = p.naixement.date;
   if (p.defuncio.date) c.mort_data = p.defuncio.date;
   if (p.defuncio.isDead) c.difunt = true;
+  if (p.professions?.length) c.professio = p.professions.join('; ');
+  if (p.defuncio.causa) c.mort_causa = p.defuncio.causa;
   for (const k of Object.keys(c) as (keyof CampsPersona)[]) if (c[k] === '' || c[k] === undefined) delete c[k];
   return c;
 }

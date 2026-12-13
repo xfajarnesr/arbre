@@ -64,6 +64,12 @@ export interface Estadistiques {
   mesos: number[];
   nomsHomes: Compte[];
   nomsDones: Compte[];
+  /** 4.2: professions més freqüents i quantes persones en tenen alguna. */
+  professions: Compte[];
+  ambProfessio: number;
+  /** 4.2: causes de la mort (buit si n'hi ha poques: menys de MIN_CAUSES persones). */
+  causes: Compte[];
+  ambCausa: number;
   records: {
     longeva?: { id: string; anys: number };
     familia?: { unio: string; parella: string[]; fills: number };
@@ -85,6 +91,24 @@ const compta = (xs: string[], maxim = 15): Compte[] => {
   for (const x of xs) if (x) m.set(x, (m.get(x) ?? 0) + 1);
   return [...m.entries()]
     .map(([nom, n]) => ({ nom, n }))
+    .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'ca'))
+    .slice(0, maxim);
+};
+/** Causes de la mort: la llista només surt si n'hi ha prou per dir alguna cosa. */
+export const MIN_CAUSES = 5;
+/** Compta sense mirar majúscules ni espais («Pagès» i «pagès» són la mateixa); es mostra la forma més habitual. */
+const comptaText = (xs: string[], maxim = 15): Compte[] => {
+  const formes = new Map<string, Map<string, number>>();
+  for (const x0 of xs) {
+    const x = x0.trim().replace(/\s+/g, ' ');
+    if (!x) continue;
+    const k = x.toLocaleLowerCase('ca');
+    const f = formes.get(k) ?? new Map<string, number>();
+    f.set(x, (f.get(x) ?? 0) + 1);
+    formes.set(k, f);
+  }
+  return [...formes.values()]
+    .map((f) => ({ nom: [...f.entries()].sort((a, b) => b[1] - a[1])[0][0], n: [...f.values()].reduce((a, b) => a + b, 0) }))
     .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'ca'))
     .slice(0, maxim);
 };
@@ -253,6 +277,10 @@ export function estadistiques(e: EntradaStats): Estadistiques {
     mesos,
     nomsHomes: compta(P.filter((p) => p.sexe === 'M').map(primerNom), 10),
     nomsDones: compta(P.filter((p) => p.sexe === 'F').map(primerNom), 10),
+    professions: comptaText(P.flatMap((p) => [...new Set((p.professions ?? []).map((x) => x.trim().toLocaleLowerCase('ca')))].map((k) => p.professions!.find((x) => x.trim().toLocaleLowerCase('ca') === k)!)), 12),
+    ambProfessio: P.filter((p) => p.professions?.length).length,
+    causes: P.filter((p) => p.defuncio.causa).length >= MIN_CAUSES ? comptaText(P.map((p) => p.defuncio.causa ?? ''), 10) : [],
+    ambCausa: P.filter((p) => p.defuncio.causa).length,
     records: {
       ...(longeva ? { longeva } : {}),
       ...(familia ? { familia } : {}),

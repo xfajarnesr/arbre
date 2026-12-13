@@ -48,6 +48,8 @@ export interface VUnion {
   y: number;
   /** Alçada de la barra de germans, si no és la de per defecte (salts). */
   sy?: number;
+  /** 4.2: la parella es va divorciar. */
+  dv?: 1;
 }
 
 export interface VLink {
@@ -205,6 +207,7 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
     const up = layout.unions[u.id] as (Point & { sy?: number }) | undefined;
     const v: VUnion = { id: u.id, p: u.parella, f: u.fills, x: r1(up?.x ?? 0), y: r1(up?.y ?? 0) };
     if (up?.sy !== undefined) v.sy = r1(up.sy);
+    if (u.divorci) v.dv = 1;
     return v;
   });
   const links: VLink[] = routing.links.map((l) => ({ u: l.union, p: l.persona, t: l.tipus === 'conjuge' ? 'c' : l.tipus === 'fill' ? 'f' : 'b', pts: l.punts.flatMap((q) => [r1(q.x), r1(q.y)]) }));

@@ -62,6 +62,12 @@ body:not(.llest) #map { opacity:0; }
 #map.far.focusing .p[data-f] { display:inline; } #map.far .p[data-f] .n { display:none; } #map.far .p[data-f] .m { display:inline; }
 #map.far #badges { display:none; }
 #links path { stroke-width:2.2; }
+/* 4.2: divorcis: la línia de la parella grisa a ratlles i «//» */
+#links path.dv { stroke:#8a8a8a; stroke-dasharray:6 5; }
+#divs path { stroke:#222; stroke-width:2.6; fill:none; stroke-linecap:round; }
+#map.far #divs { display:none; }
+#map.focusing #divs { opacity:.35; }
+#links.mou + #divs { opacity:0; }
 #map.mid #links path { stroke-width:3.4; }
 #map.far #links path { stroke-width:9; opacity:.55; }
 #map.anima .p { transition:transform .35s cubic-bezier(.33,1,.68,1); }
@@ -158,7 +164,6 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 .historial > li { border-left:3px solid var(--rule); padding-left:10px; }
 .historial p { margin:0; } .historial ul { margin:4px 0 0; padding-left:16px; font-size:14px; overflow-wrap:anywhere; }
 .historial li.desfeta ul { color:var(--soft); text-decoration:line-through; }
-#panel.editant .fitxa, #panel.editant #panelcos > .accions, #panel.editant .abast { display:none; }
 .edita { display:grid; gap:10px; }
 .edita h2 { margin:0; font-size:20px; line-height:1.2; }
 .edita fieldset { border:1px solid var(--rule); padding:8px 10px 12px; margin:0; display:grid; gap:8px; }
@@ -186,6 +191,52 @@ footer { border-top:1px solid var(--rule); background:#fff; display:grid; grid-t
 .peu .accions { margin:8px 0 0; }
 .avisos { margin:6px 0; border:2px solid #E09B12; background:#FFF7E3; padding:6px 10px; font-size:13px; }
 .avisos ul { margin:4px 0 0; padding-left:16px; }
+/* 4.2: finestra d'edició gran i centrada (pantalla sencera al mòbil) */
+#editor { position:fixed; inset:0; z-index:78; background:rgba(20,10,40,.42); display:grid; place-items:center; padding:16px; }
+#editor[hidden] { display:none; }
+#editor .caixa { width:min(1080px, 100%); max-height:calc(100dvh - 32px); background:#fff; border:2px solid var(--ink); box-shadow:0 20px 60px rgba(20,10,40,.35); display:flex; flex-direction:column; min-height:0; }
+#editor form { display:flex; flex-direction:column; min-height:0; flex:1; gap:0; }
+#editor .capf { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 20px; border-bottom:2px solid var(--ink); flex:none; }
+#editor .capf h2 { flex:1; margin:0; font-size:21px; }
+#editor .tancaf { width:44px; height:44px; border:0; background:none; font-size:28px; line-height:1; }
+#editor .cosf { overflow:auto; padding:14px 20px 18px; display:grid; gap:12px; min-height:0; }
+#editor .dalt { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:end; }
+#editor .dalt .camp { flex:1 1 240px; max-width:420px; }
+#editor .grups { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; align-items:start; }
+#editor .grup { border:1px solid var(--rule); padding:6px 12px 12px; margin:0; display:grid; gap:8px; }
+#editor .grup.ample { grid-column:1 / -1; }
+#editor .caixa:has(form.unioform) { width:min(780px, 100%); }
+#editor form.unioform .grups { grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); }
+@media (min-width: 1000px) {
+  #editor .grups.persona { grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-areas:"nom naix mort" "nom vida mort" "notes notes notes"; }
+  #editor .g-nom { grid-area:nom; } #editor .g-naix { grid-area:naix; } #editor .g-vida { grid-area:vida; } #editor .g-mort { grid-area:mort; } #editor .g-notes { grid-area:notes; }
+}
+@media (min-width: 761px) and (max-width: 999px) {
+  #editor .grups.persona { grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+#editor .grup legend { font-weight:700; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--lila); padding:0 4px; }
+#editor .parell { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#editor .revisio { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; align-items:start; }
+#editor .camp input, #editor .camp select { min-height:40px; padding:6px 10px; }
+#editor .marca { min-height:36px; }
+#editor .peu { position:static; margin:0; padding:6px 20px 12px; max-height:38vh; flex:none; }
+#editor .peu .accions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#editor .peu .accions button { min-height:44px; padding:0 18px; border:2px solid var(--ink); background:#fff; font-weight:700; }
+#editor .peu .accions button.principal { background:var(--ink); color:#fff; }
+#editor .dreceres { margin-left:auto; }
+@media (max-width: 760px) {
+  #editor { padding:0; place-items:stretch; }
+  #editor .caixa { width:100%; max-height:none; height:100dvh; border:0; }
+  #editor .capf h2 { font-size:18px; }
+  #editor .cosf { padding:12px 14px 16px; }
+  #editor .grups { grid-template-columns:1fr; }
+  #editor .parell, #editor .revisio { grid-template-columns:1fr; }
+  #editor .peu { padding:6px 14px 12px; }
+  #editor .dreceres { display:none; }
+}
+.unio .div { color:#7a4a00; font-weight:700; }
+.unio.divorciada { opacity:.92; }
+.unio button.editaunio { justify-self:start; margin-top:4px; min-height:36px; padding:0 12px; border:2px solid var(--ink); background:#fff; font-weight:700; font-size:13px; }
 #desfasat { position:fixed; left:50%; top:66px; transform:translateX(-50%); z-index:80; width:min(620px, calc(100% - 24px)); display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#222; color:#fff; padding:10px 14px; box-shadow:0 10px 30px rgba(20,10,40,.35); }
 #desfasat p { margin:0; flex:1 1 220px; }
 #desfasat button { min-height:44px; padding:0 14px; border:2px solid #fff; background:#fff; color:#222; font-weight:700; }

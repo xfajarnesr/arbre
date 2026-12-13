@@ -10,6 +10,7 @@ export interface LlocInfo {
   nom: string;
   nomLocal?: string;
   ambit?: string;
+  pais?: string;
   nota?: string;
 }
 export interface EntradaArbre {
@@ -66,6 +67,7 @@ export function buildTabs(input: FullInput): Tabs {
         ...dateCells(p.naixement.date), lloc(p.naixement.place),
         ...dateCells(p.defuncio.date), lloc(p.defuncio.place),
         !!p.defuncio.isDead, buit(p.notes), llista(p.fonts, `${p.id}.fonts`), llista(p.revisar, `${p.id}.revisar`), false,
+        llista(p.professions, `${p.id}.professio`), buit(p.defuncio.causa),
       ]);
     }
     for (const u of Object.values(tree.unions)) {
@@ -73,6 +75,7 @@ export function buildTabs(input: FullInput): Tabs {
       tabs.Unions.push([
         id, u.id, buit(u.parella[0]), buit(u.parella[1]), u.tipus, buit(u.subtipus),
         ...dateCells(u.data?.date), lloc(u.data?.place), buit(u.notes), llista(u.fonts, `${u.id}.fonts`), false,
+        !!u.divorci, buit(u.divorci?.date), lloc(u.divorci?.place),
       ]);
       u.fills.forEach((f, i) => tabs.Fills.push([id, u.id, i + 1, f, 'biològic', false]));
     }
@@ -82,7 +85,7 @@ export function buildTabs(input: FullInput): Tabs {
     const vists = new Set<string>();
     for (const l of propis) {
       vists.add(l.nom);
-      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), null, null, null, buit(l.nota), false]);
+      tabs.Llocs.push([id, l.nom, buit(l.nomLocal), buit(l.ambit), buit(l.pais), null, null, buit(l.nota), false]);
     }
     for (const nom of [...usats].sort((a, b) => a.localeCompare(b, 'ca'))) {
       if (!vists.has(nom)) tabs.Llocs.push([id, nom, null, null, null, null, null, null, false]);

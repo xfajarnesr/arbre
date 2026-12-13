@@ -21,9 +21,15 @@ const fulls = buildTabs({
   correccions: [],
   enllacos: [],
 }) as unknown as Record<string, Cell[][]>;
+// 4.2: com un full d'abans, sense les columnes noves: les ha d'afegir preparaFull (com al full de Google).
+for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
+  for (const c of cols) {
+    const k = fulls[tab][0].indexOf(c);
+    for (const r of fulls[tab]) r.splice(k, 1);
+  }
 const CODIS = { edi: { nom: 'Editor', arbres: [t.id], rol: 'editor' }, lec: { nom: 'Lector', arbres: [t.id], rol: 'lector' } };
 const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS), FULL_ID: 'proves', ENTORN: 'proves' });
-gas.preparaFull();
+console.log((gas.preparaFull() as string[]).join('\n'));
 let peticions = 0;
 const TIPUS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 const espera = () => new Promise((r) => setTimeout(r, RETARD));

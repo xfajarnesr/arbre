@@ -10,6 +10,7 @@ import {
   CAMPS_FOTO,
   CAMPS_PERSONA,
   MAX_FOTO_B64,
+  MAX_FOTOS,
   MAX_MINI,
   CAMPS_UNIO,
   nomLloc,
@@ -112,6 +113,7 @@ export function executa(m: Magatzem, pet: Peticio, acces: Acces, ara: Date = new
   const desfer = pet.ops[0].tipus === 'desfes';
   if (desfer) ctx.desfes((pet.ops[0] as Extract<Op, { tipus: 'desfes' }>).op);
   else for (const op of pet.ops) ctx.aplica(op);
+  ctx.comprovaFotos();
 
   const canvis = ctx.canvis;
   // Canvis d'altres usuaris (o del mateix usuari des d'un altre aparell, 3.5) des de la revisió del client:
@@ -417,7 +419,11 @@ class Ctx {
         const s = String(v ?? '').trim().toUpperCase() || 'U';
         if (!['M', 'F', 'U'].includes(s)) throw err('validacio', 'El sexe ha de ser M, F o U (desconegut).');
         out[k] = s;
-      } else out[k] = this.text(v, k);
+      } else if (k === 'professio') {
+        // Diverses professions separades per «;» (o una per línia): es desen «pagès; teixidor».
+        const t = this.text(v, 'professió');
+        out[k] = t ? t.split(/[;\n]/).map((x) => x.trim()).filter(Boolean).join('; ') || null : null;
+      } else out[k] = this.text(v, k === 'mort_causa' ? 'causa de la mort' : k);
       if (k.endsWith('_data') && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
       if (k.endsWith('_lloc') && out[k]) this.comprovaLloc(String(out[k]));
     }
@@ -429,10 +435,15 @@ class Ctx {
     const out: Record<string, Cell> = {};
     for (const [k, v] of Object.entries(camps)) {
       if (!(CAMPS_UNIO as readonly string[]).includes(k)) throw err('peticio', `Unions no té el camp editable «${k}».`);
-      out[k] = this.text(v, k);
+      if (k === 'divorci') {
+        if (typeof v !== 'boolean') throw err('validacio', '«divorci» ha de ser cert o fals.');
+        out[k] = v;
+        continue;
+      }
+      out[k] = this.text(v, k === 'div_data' ? 'data del divorci' : k === 'div_lloc' ? 'lloc del divorci' : k);
       if (k === 'tipus' && !TIPUS_UNIO.includes(String(out[k] ?? ''))) throw err('validacio', `El tipus d'unió ha de ser ${TIPUS_UNIO.join(', ')}.`);
-      if (k === 'data' && out[k]) this.avisos.push(...avisosData(String(out[k]), k, this.ara));
-      if (k === 'lloc' && out[k]) this.comprovaLloc(String(out[k]));
+      if ((k === 'data' || k === 'div_data') && out[k]) this.avisos.push(...avisosData(String(out[k]), k === 'data' ? k : 'data del divorci', this.ara));
+      if ((k === 'lloc' || k === 'div_lloc') && out[k]) this.comprovaLloc(String(out[k]));
     }
     return out;
   }
@@ -481,6 +492,7 @@ class Ctx {
         const id = this.resol(op.id, 'l\'id de la unió');
         const i = this.viva(U, id, 'unio');
         for (const [k, v] of Object.entries(this.campsUnio(op.camps))) this.posa(U, i, 'unio', id, k, v);
+        this.avisDivorci(i);
         this.parella(i).forEach((p) => this.afectats.add(p));
         return;
       }
@@ -517,6 +529,7 @@ class Ctx {
           Object.assign(fila, { data_any: any, data_ordre: ordre, data_precisio: precisio, data_qual: qual });
         }
         U.afegeix(fila);
+        this.avisDivorci(U.files.length - 1);
         this.log('unio', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ parella1: fila.parella1, parella2: fila.parella2, tipus: fila.tipus, ...camps }).filter(([, v]) => v !== null && v !== ''))));
         parella.forEach((p) => this.afectats.add(p));
         return;
@@ -600,7 +613,10 @@ class Ctx {
           const fill = F.troba((k) => F.txt(k, 'arbre') === this.arbre && F.txt(k, 'fill') === id && !F.bool(k, 'eliminada')) >= 0;
           if (parelles || fill) this.avisos.push(`${this.nom(id)} desapareix de ${parelles} ${parelles === 1 ? 'unió' : 'unions'} com a parella${fill ? ' i de la llista de fills dels seus pares' : ''}.`);
         }
-        if (op.entitat === 'foto') this.nomesCanonica(T.txt(i, 'persona'), 'Les seves fotos');
+        if (op.entitat === 'foto') {
+          this.nomesCanonica(T.txt(i, 'persona'), 'Les seves fotos');
+          this.abansFotos(T.txt(i, 'persona'));
+        }
         this.posa(T, i, op.entitat, id, 'eliminada', op.tipus === 'elimina');
         return;
       }
@@ -648,17 +664,20 @@ class Ctx {
         return;
       }
       case 'creaLloc': {
+        // 4.2: n'hi ha prou amb el nom; la comarca o província i el país (per als de fora) són opcionals.
         const local = this.text(op.nom_local, 'nom del lloc');
-        const ambit = this.text(op.ambit, 'comarca o província');
-        if (!local || !ambit) throw err('validacio', 'Un lloc nou necessita el nom i la comarca o província.');
-        if (/[\n;]/.test(local + ambit)) throw err('validacio', 'El nom d\'un lloc no pot tenir salts de línia ni «;».');
-        const nom = nomLloc(local, ambit);
+        const ambit = this.text(op.ambit ?? null, 'comarca o província');
+        const pais = this.text(op.pais ?? null, 'país');
+        if (!local) throw err('validacio', 'Un lloc nou necessita com a mínim el nom.');
+        if (/[\n;(),]/.test(local) || /[\n;()]/.test(`${ambit ?? ''}${pais ?? ''}`) || /,/.test(ambit ?? '') || /,/.test(pais ?? ''))
+          throw err('validacio', 'El nom d\'un lloc no pot tenir salts de línia, «;», comes ni parèntesis (la comarca i el país van als seus camps).');
+        const nom = nomLloc(local, ambit ?? '', pais ?? '');
         const L = this.E.taula('Llocs');
         L.col('eliminada');
         const i = this.filaLloc(nom);
         if (i < 0) {
-          L.afegeix({ arbre: this.arbre, nom, nom_local: local, comarca_o_provincia: ambit, eliminada: false });
-          this.log('lloc', nom, CAMP_FILA, '', JSON.stringify({ nom_local: local, comarca_o_provincia: ambit }));
+          L.afegeix({ arbre: this.arbre, nom, nom_local: local, comarca_o_provincia: ambit, ...(pais ? { pais } : {}), eliminada: false });
+          this.log('lloc', nom, CAMP_FILA, '', JSON.stringify({ nom_local: local, ...(ambit ? { comarca_o_provincia: ambit } : {}), ...(pais ? { pais } : {}) }));
         } else if (L.bool(i, 'eliminada')) this.posa(L, i, 'lloc', nom, 'eliminada', false);
         else this.avisos.push(`El lloc «${nom}» ja era a la pestanya Llocs.`);
         return;
@@ -677,6 +696,7 @@ class Ctx {
         const peu = this.text(op.peu, 'peu de foto');
         const data = this.text(op.data, 'data de la foto');
         if (data) this.avisos.push(...avisosData(data, 'data de la foto', this.ara));
+        this.abansFotos(persona);
         const ja = this.fotosDe(persona);
         const principal = op.principal ?? !ja.some((k) => Fo.bool(k, 'principal'));
         if (principal) for (const k of ja) if (Fo.bool(k, 'principal')) this.posa(Fo, k, 'foto', Fo.txt(k, 'id'), 'principal', false);
@@ -790,6 +810,28 @@ class Ctx {
     T.col('eliminada');
     return T;
   }
+  /** 4.2: fotos actives de cada persona tocada abans de l'operació (per al límit de MAX_FOTOS). */
+  private fotosAbans = new Map<string, number>();
+  private abansFotos(persona: string) {
+    if (!this.fotosAbans.has(persona)) this.fotosAbans.set(persona, this.fotosDe(persona).length);
+  }
+  /**
+   * Al final de la petició (així «Canvia-la» = pujar la nova i treure la vella, a la mateixa petició, funciona):
+   * cap persona no pot quedar amb més de MAX_FOTOS fotos actives, excepte si ja en tenia més abans i no n'ha guanyat.
+   */
+  comprovaFotos() {
+    for (const [persona, abans] of this.fotosAbans) {
+      const ara = this.fotosDe(persona).length;
+      if (ara > MAX_FOTOS && ara > abans)
+        throw err('validacio', `${this.nom(persona)} ja té ${abans} ${abans === 1 ? 'foto' : 'fotos'}. Cada persona en pot tenir com a molt ${MAX_FOTOS}: la de carnet i una de cos sencer. Fes servir «Canvia-la» o treu-ne una abans d'afegir-ne una altra.`);
+    }
+  }
+  /** 4.2: avisa si el divorci és abans de la unió. */
+  private avisDivorci(u: number) {
+    const U = this.U;
+    const d = parseDate(U.txt(u, 'data')).year, dv = parseDate(U.txt(u, 'div_data')).year;
+    if (d !== undefined && dv !== undefined && dv < d) this.avisos.push(`El divorci (${dv}) és anterior a la unió (${d}).`);
+  }
   /** Files de les fotos actives d'una persona. */
   private fotosDe(persona: string): number[] {
     const Fo = this.Fo;
@@ -838,7 +880,7 @@ class Ctx {
   /** Quantes persones i unions actives fan servir un lloc. */
   private usosLloc(nom: string): number {
     let n = 0;
-    for (const [T, cols] of [[this.P, ['naix_lloc', 'mort_lloc']], [this.U, ['lloc']]] as [Taula, string[]][])
+    for (const [T, cols] of [[this.P, ['naix_lloc', 'mort_lloc']], [this.U, ['lloc', 'div_lloc']]] as [Taula, string[]][])
       for (let i = 0; i < T.files.length; i++)
         if (T.txt(i, 'arbre') === this.arbre && !T.bool(i, 'eliminada') && cols.some((c) => T.txt(i, c) === nom)) n++;
     return n;
@@ -866,6 +908,11 @@ class Ctx {
     const rev = files[0].c.rev;
     const posteriors = tots.filter((f) => f.c.rev > rev && f.c.estat === 'aplicada');
     this.desfa = op;
+    for (const { c } of files) {
+      if (c.entitat !== 'foto') continue;
+      const { T, i } = this.filaDe(c);
+      if (i >= 0) this.abansFotos(T.txt(i, 'persona'));
+    }
 
     for (const { c } of [...files].sort((a, b) => b.i - a.i)) {
       const mateixa = posteriors.filter((f) => clau(f.c) === clau(c)).map((f) => f.c);

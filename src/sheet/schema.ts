@@ -36,6 +36,8 @@ const n = (nom: string, ample = 80): Col => ({ nom, kind: 'num', ample });
 const b = (nom: string, ample = 70): Col => ({ nom, kind: 'bool', ample });
 /** Marca d'eliminació (3.1): mai s'esborra cap fila, es marca. Última columna de la pestanya. */
 const eliminada: Col = { nom: 'eliminada', kind: 'bool', ample: 80, opcional: true };
+/** Columna afegida després (4.2), al final de la pestanya: la crea preparaFull. */
+const op = (c: Col): Col => ({ ...c, opcional: true });
 
 /** Una data parcial: el text GEDCOM (font de veritat) i quatre columnes derivades que escriu el codi i la lectura ignora. */
 const data = (p: string): Col[] => [
@@ -55,10 +57,14 @@ export const COLUMNS: Record<TabName, Col[]> = {
     ...data('naix'), t('naix_lloc', 240),
     ...data('mort'), t('mort_lloc', 240),
     b('difunt'), t('notes', 320), t('fonts', 120), t('revisar', 160), eliminada,
+    // 4.2: professions (diverses, separades per «;») i causa de la mort.
+    op(t('professio', 200)), op(t('mort_causa', 200)),
   ],
   Unions: [
     t('arbre'), t('id', 80), t('parella1', 80), t('parella2', 80), t('tipus', 90), t('subtipus', 90),
     ...data('data'), t('lloc', 240), t('notes', 280), t('fonts', 120), eliminada,
+    // 4.2: divorci (sí/no) amb la data (text GEDCOM) i el lloc.
+    op(b('divorci')), op(t('div_data', 120)), op(t('div_lloc', 240)),
   ],
   Fills: [t('arbre'), t('unio', 80), n('ordre', 60), t('fill', 80), t('relacio', 90), eliminada],
   Llocs: [t('arbre'), t('nom', 260), t('nom_local', 200), t('comarca_o_provincia', 180), t('pais', 100), n('lat'), n('lon'), t('notes', 260), eliminada],
@@ -83,7 +89,7 @@ export const COLUMNS: Record<TabName, Col[]> = {
 /** Columnes que han de dur el nom d'un lloc de la pestanya Llocs (validació de dades). */
 export const COLUMNES_LLOC: Partial<Record<TabName, string[]>> = {
   Persones: ['naix_lloc', 'mort_lloc'],
-  Unions: ['lloc'],
+  Unions: ['lloc', 'div_lloc'],
 };
 
 export const capcalera = (tab: TabName): string[] => COLUMNS[tab].map((c) => c.nom);
