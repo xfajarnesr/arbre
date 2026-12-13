@@ -13,6 +13,8 @@ import { estadistiques } from '../src/stats/estadistiques';
 import { KinshipIndex } from '../src/viz/kinship';
 import { operacions, parteixLloc, valorsDe } from '../src/web/formulari';
 import { textDivorci } from '../src/web/fitxa';
+import { completaColumnes } from '../src/web/sessio';
+import { aplicaLocal } from '../src/web/api';
 
 const P = (id: string, noms: string, sexe: 'M' | 'F', any?: number): Person => ({
   id, noms, cognom1: 'Prat', cognom2: 'Vila', sexe, naixement: any ? { date: String(any), year: any, sortKey: any * 10000 } : {}, defuncio: {}, notes: '', fonts: [],
@@ -153,6 +155,19 @@ describe('4.2 al visor (sense DOM)', () => {
       { tipus: 'editaPersona', id: 'A1', camps: { mort_causa: 'Accident', professio: 'pagès; boter', difunt: true } },
       { tipus: 'editaUnio', id: 'AU2', camps: { div_data: 'ABT 1999', div_lloc: 'Lió (França)', divorci: true } },
     ]);
+  });
+  it('una còpia de l’aparell d’abans de preparaFull: el navegador hi afegeix les columnes i pot assajar', () => {
+    const f = fullAntic();
+    gas = carregaGas(f, { CODIS: JSON.stringify(CODIS), FULL_ID: 'x' });
+    gas.preparaFull();
+    const vella = fullAntic();
+    vella.Config = f.Config.map((r) => [...r]);
+    const pet = { codi: 'ed', arbre: 'aa', revisio: 0, ops: [{ tipus: 'editaPersona' as const, id: 'A1', camps: { professio: 'pagès' } }] };
+    const acces = { nom: 'Xavi', arbres: ['aa'], rol: 'editor' as const };
+    expect(aplicaLocal(structuredClone(vella), pet, acces)).toMatchObject({ ok: false, error: 'config' });
+    completaColumnes(vella);
+    expect(vella.Persones[0].slice(-2)).toEqual(['professio', 'mort_causa']);
+    expect(aplicaLocal(vella, pet, acces)).toMatchObject({ ok: true });
   });
   it('parteix el text d’un lloc nou', () => {
     expect(parteixLloc('Lió (França)', ['França'])).toEqual({ nomLocal: 'Lió', ambit: '', pais: 'França' });

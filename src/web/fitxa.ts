@@ -538,7 +538,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       const a = sessio.assaja(prep.ops);
       if (a.error) {
         boto.disabled = true;
-        missatges(`<p class="estat error">${esc(a.error)}</p>`);
+        missatges(a.error === edicio.error ? '' : `<p class="estat error">${esc(a.error)}</p>`);
       } else if (a.avisos.length) missatges(`<div class="avisos"><b>Revisa-ho (es pot desar igualment)</b><ul>${a.avisos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`);
     }, 250);
   }

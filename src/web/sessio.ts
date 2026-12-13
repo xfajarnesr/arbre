@@ -4,7 +4,7 @@ import { CLAU_REVISIO } from '../edit/motor';
 import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaFoto, RespostaHistorial, RespostaMiniatures, RespostaRevisio } from '../edit/protocol';
 import { readFull, str } from '../import/sheet';
 import type { Tree } from '../model/types';
-import { DISPOSICIO_VISOR, type Cell } from '../sheet/schema';
+import { COLUMNS, DISPOSICIO_VISOR, type Cell, type TabName } from '../sheet/schema';
 import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaFoto, demanaHistorial, demanaMiniatures, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
 import { fotosPerPersona, type Foto } from './fotosModel';
 import { foranes, grupDe, llegeixMembres, type Membre } from '../sheet/compartides';
@@ -82,6 +82,7 @@ export class Sessio {
   }
 
   private rellegeix() {
+    completaColumnes(this.resposta.fulls);
     const f = readFull(this.resposta.fulls, { canoniques: true });
     const a = f.arbres.find((a) => a.id === this.arbre)!;
     this.tree = a.tree;
@@ -387,4 +388,18 @@ export class Sessio {
 /** Les operacions amb els ids que ha assignat el servidor en lloc de «nou». */
 function ambIds(ops: Op[], ids: Record<string, string>): Op[] {
   return ops.map((o) => ((o.tipus === 'creaPersona' || o.tipus === 'creaUnio' || o.tipus === 'pujaFoto') && o.nou && ids[o.nou] ? { ...o, id: ids[o.nou] } : o));
+}
+
+/**
+ * 4.2: una còpia desada abans que `preparaFull` afegís columnes noves (a la memòria de l'aparell, o d'un Apps Script
+ * antic) no les té: s'afegeix la capçalera a la còpia local perquè el motor del navegador pugui assajar els canvis.
+ * Qui decideix és el servidor: si el full encara no té la columna, ho diu ell.
+ */
+export function completaColumnes(fulls: Record<string, Cell[][]>) {
+  for (const [tab, cols] of Object.entries(COLUMNS) as [TabName, (typeof COLUMNS)[TabName]][]) {
+    const T = fulls[tab];
+    if (!T?.length) continue;
+    const cap = T[0].map((c) => str(c).trim());
+    for (const c of cols) if (c.opcional && !cap.includes(c.nom)) (T[0] = [...T[0], c.nom]), cap.push(c.nom);
+  }
 }
