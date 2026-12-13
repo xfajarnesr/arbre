@@ -6,6 +6,7 @@
 // A l'aparell es desa l'última còpia de cada arbre amb la revisió: en entrar surt a l'instant i només es torna a
 // baixar si el full ha canviat. Les persones compartides porten a la fitxa canònica de l'altre arbre.
 import { iniciaVisor, type Visor, type Vista } from '../viewer/main';
+import { muntaEstadistiques } from '../viewer/estadistiques';
 import type { MapData } from '../viz/mapData';
 import type { Decisions } from '../layout/columnBlocks';
 import type { Tree } from '../model/types';
@@ -339,6 +340,18 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
           else avisos.posa(res.missatge, undefined, true);
         },
       },
+    });
+    // 4.3: estadístiques de l'arbre que es veu, calculades en obrir-les.
+    muntaEstadistiques({
+      dades: () => ({
+        tree: actiu!.sessio.tree,
+        gen: Object.fromEntries(actiu!.md.persones.filter((p) => !p.pr).map((p) => [p.id, p.g])),
+        arrel: actiu!.md.arrel,
+        llocs: actiu!.sessio.llocs,
+        titol: actiu!.titol,
+      }),
+      nom: (id) => nomDe(actiu!)(id),
+      obre: (id) => visor?.obre(id),
     });
     visor.llest.then(() => {
       selector.munta();
