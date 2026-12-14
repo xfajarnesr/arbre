@@ -113,12 +113,17 @@ describe('columna de generacions (opció F)', () => {
   it('numera des de baix: la fila més jove és la 1', () => {
     expect(e.map((x) => [x.g, x.num])).toEqual([[-2, 3], [-1, 2], [0, 1]]);
   });
-  it('anys exactes del primer i l’últim naixement (sense les fitxes fantasma) i avís dels llunyans', () => {
+  it('anys: tots si n’hi ha pocs; amb 5 o més, percentils 10–90 i l’extrem més retallat amb «~»', () => {
     expect(anysEtiqueta(e[0])).toBe('1880–1890');
-    expect(anysEtiqueta(e[1])).toBe('1830–1922');
     expect(e[1].rars).toEqual([{ id: 'd', any: 1830 }]);
-    expect(e[0].rars).toEqual([]);
+    expect(anysEtiqueta(e[1])).toBe('1830–1922');
     expect(anysEtiqueta(e[2])).toBe('cap a 1960–1980');
+    const md2 = { bands: [{ g: 0, y0: 0, y1: 150, n: 11 }], persones: [1870, 1880, 1881, 1883, 1885, 1886, 1888, 1890, 1892, 1900, 1963].map((a, i) => vp(`p${i}`, 0, a)) } as unknown as MapData;
+    const [x] = etiquetesGeneracions(md2);
+    expect([x.primer, x.ultim, x.de, x.fins, x.aprox]).toEqual([1870, 1963, 1880, 1900, 'fins']);
+    expect(anysEtiqueta(x)).toBe('1880–~1900');
+    const md3 = { bands: [{ g: 0, y0: 0, y1: 150, n: 11 }], persones: [1700, 1880, 1881, 1882, 1884, 1885, 1886, 1887, 1888, 1889, 1890].map((a, i) => vp(`q${i}`, 0, a)) } as unknown as MapData;
+    expect(anysEtiqueta(etiquetesGeneracions(md3)[0])).toBe('~1880–1889');
   });
   it('època o parentiu a sota', () => {
     expect(e[0].epoca).toBe('Restauració');

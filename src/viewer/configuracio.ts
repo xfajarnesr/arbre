@@ -53,7 +53,7 @@ export function aplicaPreferencies(p: Preferencies = llegeix()) {
   ESTIL.bandaJove = b.jove;
   ESTIL.bandaVella = b.vella;
   ESTIL.edat = p.edat !== false;
-  ESTIL.columna = p.columna === 'parentiu' ? 'parentiu' : 'epoca';
+  ESTIL.columna = p.columna === 'epoca' ? 'epoca' : 'parentiu';
 }
 aplicaPreferencies();
 
@@ -113,7 +113,7 @@ export function muntaConfiguracio(o: { llinatges: () => string[]; repinta: () =>
       ).join('') +
       `</div><h3>Fitxes</h3><label class="marca"><input type="checkbox" data-edat${ESTIL.edat ? ' checked' : ''}> Mostra l’edat a la franja del nom<small>De prop: l’edat d’avui, o «† 82» si va morir als 82 anys («c.» si alguna data és aproximada). «†» sol si no se sap l’edat (o si tindria més de 100 anys).</small></label>` +
       `<h3>Columna de generacions</h3><p class="nota">Sota el número i els anys de cada generació:</p><div class="jocs columna">` +
-      ([['epoca', 'Època', 'Restauració, Franquisme…'], ['parentiu', 'Parentiu', 'Pares, Avis, Besavis…']] as const)
+      ([['parentiu', 'Parentiu', 'Pares, Avis, Besavis…'], ['epoca', 'Època', 'Restauració, Franquisme…']] as const)
         .map(([id, nom, ex]) => `<button data-columna="${id}" aria-pressed="${ESTIL.columna === id}">${nom}<small>${ex}</small></button>`)
         .join('') +
       `</div>` +

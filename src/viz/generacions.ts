@@ -1,6 +1,6 @@
 // Columna esquerra del mapa (4.8, opció F triada pel Xavi): número gros de la generació comptat des de baix
-// (1 = la fila més jove), anys exactes del primer i l'últim naixement, nombre de persones i, a sota,
-// l'època històrica dels naixements o el nom relatiu a l'arrel (Pares, Avis…), segons la configuració.
+// (1 = la fila més jove), anys de naixement (percentils 10–90; l'extrem més retallat amb «~»), nombre de persones
+// i, a sota, el nom relatiu a l'arrel (Pares, Avis…; per defecte) o l'època històrica, segons la configuració.
 import type { MapData, VBand } from './mapData';
 import { genNom } from './theme';
 
@@ -23,14 +23,24 @@ export const epocaDe = (any: number) => EPOQUES.find((e) => any >= e.de && any <
 
 /** Distància (anys) a partir de la qual un primer o un últim naixement es considera «llunyà». */
 export const SALT_RAR = 25;
+/**
+ * 4.8 (revisat pel Xavi): l'interval es restringeix als percentils 10–90 (amb 5 naixements o més), i l'extrem
+ * que més s'ha retallat (el que «decanta la balança») es marca amb «~».
+ */
+export const RETALL = 0.1;
 
 export interface EtiquetaGen {
   g: number;
   /** 1 = la fila de sota de tot. */
   num: number;
-  /** Primer i últim naixement (exactes) o, si la fila no en té cap, l'estimació de les veïnes. */
+  /** Interval d'anys de naixement (percentils 10–90) o, si la fila no en té cap, l'estimació de les veïnes. */
   de?: number;
   fins?: number;
+  /** L'extrem que més s'ha retallat, que es marca amb «~». */
+  aprox?: 'de' | 'fins';
+  /** Primer i últim naixement exactes. */
+  primer?: number;
+  ultim?: number;
   est?: boolean;
   /** Any típic (mediana) per triar l'època. */
   med?: number;
@@ -48,8 +58,17 @@ export function etiquetesGeneracions(md: Pick<MapData, 'bands' | 'persones'>): E
     const anys = ps.map((p) => ({ id: p.id, any: p.a! })).sort((x, y) => x.any - y.any);
     const e: EtiquetaGen = { g: b.g, num: maxG - b.g + 1, n: b.n, relatiu: genNom(b.g), rars: [] };
     if (anys.length) {
-      e.de = anys[0].any;
-      e.fins = anys[anys.length - 1].any;
+      const k = anys.length - 1;
+      e.primer = anys[0].any;
+      e.ultim = anys[k].any;
+      e.de = e.primer;
+      e.fins = e.ultim;
+      if (anys.length >= 5) {
+        e.de = anys[Math.round(RETALL * k)].any;
+        e.fins = anys[Math.round((1 - RETALL) * k)].any;
+        const dDe = e.de - e.primer, dFins = e.ultim - e.fins;
+        if (dDe || dFins) e.aprox = dDe > dFins ? 'de' : 'fins';
+      }
       e.med = anys[Math.floor((anys.length - 1) / 2)].any;
       if (anys.length >= 3) {
         if (anys[1].any - anys[0].any > SALT_RAR) e.rars.push(anys[0]);
@@ -67,10 +86,11 @@ export function etiquetesGeneracions(md: Pick<MapData, 'bands' | 'persones'>): E
   });
 }
 
-/** «1862–1904», «cap a 1700–1730» o «1934» si només n'hi ha un. */
+/** «1862–~1904», «~1862–1904», «cap a 1700–1730» o «1934» si només n'hi ha un. */
 export function anysEtiqueta(e: EtiquetaGen) {
   if (e.de === undefined) return '';
-  return `${e.est ? 'cap a ' : ''}${e.de === e.fins ? e.de : `${e.de}–${e.fins}`}`;
+  const de = `${e.aprox === 'de' ? '~' : ''}${e.de}`, fins = `${e.aprox === 'fins' ? '~' : ''}${e.fins}`;
+  return `${e.est ? 'cap a ' : ''}${e.de === e.fins ? de : `${de}–${fins}`}`;
 }
 
 /** Línia de sota: època o nom relatiu a l'arrel. */

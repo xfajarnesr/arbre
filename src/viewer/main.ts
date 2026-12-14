@@ -472,7 +472,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       .map((e) => {
         const peu = peuEtiqueta(e, ESTIL.columna);
         const rars = e.rars.map((r) => `${nomComplet(byId.get(r.id)!)} ${r.any}`).join('; ');
-        const titol = `Generació ${e.num} (${e.relatiu}) · ${e.n} ${e.n === 1 ? 'persona' : 'persones'}${e.epoca ? ` · ${e.epoca}` : ''}`;
+        const titol = `Generació ${e.num} (${e.relatiu}) · ${e.n} ${e.n === 1 ? 'persona' : 'persones'}${e.primer !== undefined ? ` · naixements del ${e.primer} al ${e.ultim}` : ''}${e.epoca ? ` · ${e.epoca}` : ''}`;
         return `<div class="gen" data-g="${e.g}" data-num="${e.num}"${rars ? ` data-rars="${esc(rars)}"` : ''} aria-label="${esc(titol)}" style="background:${bandColor(md, e.g)}"><span class="gnum">${e.num}</span><span class="gtxt"><span class="ganys">${esc(anysEtiqueta(e)).replace('–', '–<wbr>')}</span><span class="gpeu">${esc(peu)}</span></span></div>`;
       })
       .join('');
