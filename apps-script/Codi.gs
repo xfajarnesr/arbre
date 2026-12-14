@@ -1,7 +1,7 @@
 /**
  * Arbre genealògic — Apps Script (sessions 3.1–4.6: lectura, escriptura segura, fotos i coordenades dels llocs).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 3369ee93. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: 2d4f5d79. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -1827,7 +1827,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "3369ee93",
+      codiVersio: "2d4f5d79",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1991,7 +1991,7 @@ var Arbre = (() => {
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"3369ee93"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"2d4f5d79"}`);
   }
   function provaEscriptura() {
     var _a, _b;
@@ -2159,6 +2159,7 @@ var Arbre = (() => {
   }
   var MIGRA_USUARI = "migraNotes";
   var MIGRA_PER_PETICIO = 25;
+  var MIGRA_TEMPS_MS = 4 * 60 * 1e3;
   function migraNotes() {
     var _a, _b;
     const full = obreFull();
@@ -2184,8 +2185,14 @@ var Arbre = (() => {
     }
     const fet = [];
     const ops = [];
+    const inici = Date.now();
+    let tallat = false;
     for (const [arbre, ids] of perArbre) {
       for (let k = 0; k < ids.length; k += MIGRA_PER_PETICIO) {
+        if (Date.now() - inici > MIGRA_TEMPS_MS) {
+          tallat = true;
+          break;
+        }
         const lot = ids.slice(k, k + MIGRA_PER_PETICIO);
         const lock = LockService.getScriptLock();
         lock.waitLock(3e4);
@@ -2206,11 +2213,13 @@ var Arbre = (() => {
           if (!r.ok) throw new Error(`${arbre}: no s'han pogut migrar les notes (lot ${k / MIGRA_PER_PETICIO + 1}): ${r.missatge}`);
           if (r.op) ops.push(`${arbre}:${r.op}`);
           fet.push(`${arbre}: ${lotOps.length / 2} notes passades a la pestanya Notes (operació ${r.op})`);
+          console.log(fet[fet.length - 1]);
         } finally {
           lock.releaseLock();
         }
       }
     }
+    if (tallat) fet.push("Temps esgotat: torna a executar migraNotes per acabar (continua on s’ha quedat).");
     if (copies) fet.push(`${copies} notes de còpies de persones compartides es queden on són (les dades són a la fitxa canònica).`);
     if (ops.length) {
       const anteriors = prop("NOTES_OPS");

@@ -678,6 +678,8 @@ export function desfesUbicacio(): string[] {
 const MIGRA_USUARI = 'migraNotes';
 /** Persones per petició: dues operacions cadascuna (creaNota + buidar la columna), i el motor n'accepta 50. */
 const MIGRA_PER_PETICIO = 25;
+/** L'Apps Script talla les execucions als 6 minuts: no es comença cap lot nou passats els 4 (es torna a executar i continua). */
+const MIGRA_TEMPS_MS = 4 * 60 * 1000;
 
 /**
  * Passa la nota d'abans de cada persona (columna «notes» de Persones) a la pestanya Notes, com una nota sense títol,
@@ -707,8 +709,14 @@ export function migraNotes(): string[] {
   }
   const fet: string[] = [];
   const ops: string[] = [];
+  const inici = Date.now();
+  let tallat = false;
   for (const [arbre, ids] of perArbre) {
     for (let k = 0; k < ids.length; k += MIGRA_PER_PETICIO) {
+      if (Date.now() - inici > MIGRA_TEMPS_MS) {
+        tallat = true;
+        break;
+      }
       const lot = ids.slice(k, k + MIGRA_PER_PETICIO);
       const lock = LockService.getScriptLock();
       lock.waitLock(30000);
@@ -727,11 +735,13 @@ export function migraNotes(): string[] {
         if (!r.ok) throw new Error(`${arbre}: no s'han pogut migrar les notes (lot ${k / MIGRA_PER_PETICIO + 1}): ${r.missatge}`);
         if (r.op) ops.push(`${arbre}:${r.op}`);
         fet.push(`${arbre}: ${lotOps.length / 2} notes passades a la pestanya Notes (operació ${r.op})`);
+        console.log(fet[fet.length - 1]);
       } finally {
         lock.releaseLock();
       }
     }
   }
+  if (tallat) fet.push('Temps esgotat: torna a executar migraNotes per acabar (continua on s’ha quedat).');
   if (copies) fet.push(`${copies} notes de còpies de persones compartides es queden on són (les dades són a la fitxa canònica).`);
   if (ops.length) {
     const anteriors = prop('NOTES_OPS');
