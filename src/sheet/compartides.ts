@@ -71,14 +71,15 @@ type Fulls = Record<string, Cell[][]>;
  * - Compartides: tots els membres dels grups on hi ha alguna persona d'aquest arbre;
  * - Persones: les fitxes canòniques d'altres arbres d'aquests grups (amb el seu arbre);
  * - Llocs: els llocs de l'altre arbre que fan servir aquestes fitxes;
- * - Fotos: les fotos d'aquestes fitxes (la resposta en treu la miniatura i el fitxer, com sempre).
+ * - Fotos: les fotos d'aquestes fitxes (la resposta en treu la miniatura i el fitxer, com sempre);
+ * - Adreces i Notes (4.7): les d'aquestes fitxes (i els llocs de les adreces van a Llocs).
  * Les files es retornen tal com són al full (sense capçalera).
  */
-export function filesForanes(tots: Fulls, arbre: string): Partial<Record<'Compartides' | 'Persones' | 'Llocs' | 'Fotos', Cell[][]>> {
+export function filesForanes(tots: Fulls, arbre: string): Partial<Record<'Compartides' | 'Persones' | 'Llocs' | 'Fotos' | 'Adreces' | 'Notes', Cell[][]>> {
   const ms = llegeixMembres(tots.Compartides);
   const grups = new Set(ms.filter((m) => m.arbre === arbre).map((m) => m.global));
   if (!grups.size) return {};
-  const out: Partial<Record<'Compartides' | 'Persones' | 'Llocs' | 'Fotos', Cell[][]>> = {};
+  const out: Partial<Record<'Compartides' | 'Persones' | 'Llocs' | 'Fotos' | 'Adreces' | 'Notes', Cell[][]>> = {};
   const C = tots.Compartides;
   const ic = C[0].map((c) => str(c).trim());
   // Tots els membres (vius) dels grups; les files d'aquest arbre ja hi van pel filtre normal.
@@ -95,10 +96,16 @@ export function filesForanes(tots: Fulls, arbre: string): Partial<Record<'Compar
   };
   out.Persones = de('Persones', 'id');
   out.Fotos = de('Fotos', 'persona');
+  out.Adreces = de('Adreces', 'persona');
+  out.Notes = de('Notes', 'persona');
   // Llocs de l'altre arbre que surten a les fitxes canòniques.
   const P = tots.Persones[0].map((c) => str(c).trim());
   const llocs = new Set<string>();
   for (const r of out.Persones) for (const k of ['naix_lloc', 'mort_lloc']) if (str(r[P.indexOf(k)]).trim()) llocs.add(`${str(r[P.indexOf('arbre')]).trim()}\u0000${str(r[P.indexOf(k)]).trim()}`);
+  if (out.Adreces.length) {
+    const A = tots.Adreces[0].map((c) => str(c).trim());
+    for (const r of out.Adreces) if (str(r[A.indexOf('lloc')]).trim()) llocs.add(`${str(r[A.indexOf('arbre')]).trim()}\u0000${str(r[A.indexOf('lloc')]).trim()}`);
+  }
   const L = tots.Llocs;
   const il = L[0].map((c) => str(c).trim());
   out.Llocs = L.slice(1).filter((r) => llocs.has(`${str(r[il.indexOf('arbre')]).trim()}\u0000${str(r[il.indexOf('nom')]).trim()}`));

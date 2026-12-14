@@ -72,7 +72,8 @@ function desaDiferents(arbre: string, s: Set<string>) {
 }
 
 /** Text curt d'un canvi de la previsió d'una fusió: «Naixement de Joan Prat». */
-export function textCanvi(c: Canvi, nomPersona: (id: string) => string, parella: (unio: string) => string): string {
+export function textCanvi(c: Canvi, nomPersona: (id: string) => string, parella: (unio: string) => string, adreca?: (id: string) => string): string {
+  if (c.entitat === 'adreca') return `Adreça de ${adreca?.(c.id_entitat) ?? c.id_entitat}`;
   if (c.entitat === 'persona') return `${({ naix_lloc: 'Naixement', mort_lloc: 'Defunció' } as Record<string, string>)[c.camp] ?? c.camp} de ${nomPersona(c.id_entitat)}`;
   if (c.entitat === 'unio') return `${c.camp === 'div_lloc' ? 'Divorci' : 'Unió'} de ${parella(c.id_entitat)}`;
   return '';
@@ -200,7 +201,7 @@ export function creaLlocs(o: OpcionsLlocs) {
       `</div><p class="previ" data-previ></p>` +
       `<div class="accions"><button class="principal" data-correcte>Correcte</button>${coords ? '<button data-treupin>Treu el pin</button>' : ''}</div>` +
       avis() +
-      (u ? `<details class="qui"><summary>${persones(u.persones.size)} (${[u.naixements && `${u.naixements} naixements`, u.defuncions && `${u.defuncions} defuncions`, u.unions && `${u.unions} unions`].filter(Boolean).join(', ')})</summary><div class="noms">${qui}</div></details>` : '<p class="nota">Cap fitxa el fa servir.</p>') +
+      (u ? `<details class="qui"><summary>${persones(u.persones.size)} (${[u.naixements && `${u.naixements} naixements`, u.defuncions && `${u.defuncions} defuncions`, u.unions && `${u.unions} unions`, u.adreces && `${u.adreces} ${u.adreces === 1 ? "adreça" : "adreces"}`].filter(Boolean).join(', ')})</summary><div class="noms">${qui}</div></details>` : '<p class="nota">Cap fitxa el fa servir.</p>') +
       (altres.length
         ? `<div class="fusiona"><label class="camp"><span>És el mateix lloc que…</span><select data-amb><option value="">Tria’n un</option>${altres.map((x) => `<option>${esc(x.nom)}</option>`).join('')}</select></label><button data-mira disabled>Mira què canviarà</button></div>`
         : '');
@@ -209,7 +210,7 @@ export function creaLlocs(o: OpcionsLlocs) {
   const avis = () => (missatge ? `<p class="estat${missatge.error ? ' error' : ' fet'}">${esc(missatge.text)}</p>` : '');
   function pintaFusio() {
     const f = fusio!;
-    const canvis = f.canvis.map((c) => textCanvi(c, nomPersona, parellaDe)).filter(Boolean);
+    const canvis = f.canvis.map((c) => textCanvi(c, nomPersona, parellaDe, (a) => nomPersona(s()?.personaAdreca(a) || a))).filter(Boolean);
     const coords = f.canvis.some((c) => c.entitat === 'lloc' && c.id_entitat === f.queda && c.camp === 'lat');
     detallEl.innerHTML =
       `<h3>Fusiona</h3>` +

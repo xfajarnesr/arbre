@@ -1,7 +1,7 @@
 // Escriptura .xlsx mínima (només fflate): també la fa servir el visor per descarregar una còpia del full (4.5).
 // Cel·les de text en línia i de format «text» (Sheets no hi converteix res), capçalera fixa en negreta, amplades i validació de llocs.
 import { strToU8, zipSync } from 'fflate';
-import { COLUMNES_LLOC, COLUMNS, TABS, type Cell, type TabName, type Tabs } from './schema';
+import { COLUMNES_LLOC, COLUMNS, TABS as TABS_FIXES, type Cell, type TabName, type Tabs } from './schema';
 
 const esc = (s: string) =>
   s
@@ -55,8 +55,11 @@ function fullXml(tab: TabName, rows: Cell[][], nLlocs: number): string {
   return xml.join('');
 }
 
-export function writeXlsx(tabs: Tabs): Uint8Array {
+export function writeXlsx(tabs: Tabs & Partial<Record<'Adreces' | 'Notes', Cell[][]>>): Uint8Array {
   const nLlocs = tabs.Llocs.length;
+  // 4.7: Adreces i Notes, si n'hi ha, després de les nou pestanyes de sempre.
+  const TABS: TabName[] = [...TABS_FIXES, ...(['Adreces', 'Notes'] as const).filter((t) => tabs[t]?.length)];
+  const fulls = tabs as unknown as Record<string, Cell[][]>;
   const files: Record<string, Uint8Array> = {};
   const put = (path: string, text: string) => (files[path] = strToU8(text));
   const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -65,7 +68,7 @@ export function writeXlsx(tabs: Tabs): Uint8Array {
   put('xl/workbook.xml', H + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + TABS.map((t, i) => `<sheet name="${t}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>');
   put('xl/_rels/workbook.xml.rels', H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + TABS.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + `<Relationship Id="rId${TABS.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
   put('xl/styles.xml', H + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8E3F3"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>');
-  TABS.forEach((tab, i) => put(`xl/worksheets/sheet${i + 1}.xml`, fullXml(tab, tabs[tab], nLlocs)));
+  TABS.forEach((tab, i) => put(`xl/worksheets/sheet${i + 1}.xml`, fullXml(tab, fulls[tab], nLlocs)));
   return zipSync(files, { level: 6 });
 }
 

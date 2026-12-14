@@ -1,9 +1,11 @@
-// Fotos al visor (3.4, refet a la 4.5c): cada persona té una foto de carnet (fitxa i mapa) i, si es vol, una de cos
-// sencer. Es desa només el requadre triat, ja retallat. Pantalla sencera, arrossegar al panell, i miniatures al mapa
+// Fotos al visor (3.4, refet a la 4.5c i la 4.7): fins a 3 fotos de carnet i 3 de cos sencer per persona, cadascuna
+// amb l'edat o l'any opcional; la principal (de carnet) surt a la fitxa i al mapa. Es desa només el requadre triat, ja retallat. Pantalla sencera, arrossegar al panell, i miniatures al mapa
 // carregades després del mapa amb memòria cau.
 import { gedcomACa, parseDataCa } from '../edit/datesCa';
 import { esc } from '../viz/theme';
-import { clauMini, miniaturaDe, quinesFalten, type Foto } from './fotosModel';
+import { clauMini, miniaturaDe, ordreGaleria, perTipus, quinesFalten, type Foto } from './fotosModel';
+import { MAX_FOTOS_TIPUS } from '../edit/protocol';
+import { textQuan } from '../sheet/llistes';
 import { ajustaRetall, blobDeBase64, midaRetall, miniatura, novaVersio, preparaFoto, retallaFoto, retallDeCara, retallPerDefecte, type FotoPreparada, type Retall } from './imatge';
 import { desaGran as desaGranG, desaMinis, granDesada as granDesadaG, llegeixMinis, poda, reanomenaGran as reanomenaGranG } from './memoriaFotos';
 import type { Sessio } from './sessio';
@@ -32,12 +34,13 @@ interface Opcions {
   actiu?(): boolean;
 }
 
-/** 4.5c: dos tipus de foto per persona, ja retallades. `a` = amplada/alçada; `alt` = alçada màxima desada. */
+/** 4.5c: dos tipus de foto per persona, ja retallades. `a` = amplada/alçada; `alt` = alçada màxima desada. 4.7: fins a 3 de cada. */
 type Tipus = 'carnet' | 'cos';
-const TIPUS: Record<Tipus, { nom: string; afegeix: string; ajuda: string; nota: string; a: number; alt: number }> = {
-  carnet: { nom: 'Foto de carnet', afegeix: 'Afegeix la foto de carnet', ajuda: 'Surt a la fitxa i al mapa.', nota: 'Enquadra la cara i les espatlles, com en una foto de carnet.', a: 3 / 4, alt: 1000 },
-  cos: { nom: 'Cos sencer', afegeix: 'Afegeix una foto de cos sencer', ajuda: 'Opcional.', nota: 'Enquadra la persona sencera.', a: 2 / 3, alt: 1200 },
+const TIPUS: Record<Tipus, { nom: string; grup: string; afegeix: string; ajuda: string; nota: string; a: number; alt: number }> = {
+  carnet: { nom: 'Foto de carnet', grup: 'De carnet', afegeix: 'Afegeix una foto de carnet', ajuda: 'La principal surt a la fitxa i al mapa.', nota: 'Enquadra la cara i les espatlles, com en una foto de carnet.', a: 3 / 4, alt: 1000 },
+  cos: { nom: 'Cos sencer', grup: 'De cos sencer', afegeix: 'Afegeix una foto de cos sencer', ajuda: 'Opcional.', nota: 'Enquadra la persona sencera.', a: 2 / 3, alt: 1200 },
 };
+const TIPUS_ORDRE: Tipus[] = ['carnet', 'cos'];
 
 /** Miniatures carregades: clau (arbre/id/versió) → data URL i adreça blob per al mapa. */
 const minis = new Map<string, { src: string; url: string }>();
@@ -134,38 +137,39 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     o.repinta();
   }
 
-  // ── Galeria (4.5c): una foto de carnet (la del mapa i la fitxa) i, si es vol, una de cos sencer ──────────
-  // Només es desa el requadre triat, ja retallat: la foto de carnet és la principal; la de cos sencer, l'altra.
-  // una foto més alta que 3:4 es pren per cos sencer (les d'abans de la 4.5c no tenen tipus)
-  const esCos = (f: Foto) => f.alcada > 0 && f.amplada / f.alcada < 0.7;
-  function perTipus(fs: Foto[]) {
-    const carnet = fs.find((f) => f.principal) ?? fs.find((f) => !esCos(f));
-    const cos = fs.find((f) => f !== carnet && esCos(f)) ?? fs.find((f) => f !== carnet);
-    return { carnet, cos, altres: fs.filter((f) => f !== carnet && f !== cos) };
-  }
-  function afegidor(slot: Tipus, canvia = false) {
+  // ── Galeria (4.7): fins a 3 fotos de carnet i 3 de cos sencer; la principal (★) és la de la fitxa i el mapa ──
+  const anyNaix = (persona: string) => sessio.tree.persones[persona]?.naixement.year;
+  const textFoto = (persona: string, f: Foto) => [f.peu, f.data ? gedcomACa(f.data) : '', f.quan ? textQuan(f.quan, anyNaix(persona)) : ''].filter(Boolean).join(' · ');
+  function afegidor(slot: Tipus) {
     const d = sessio.desant ? ' aria-disabled="true"' : '';
-    return `<label class="boto${canvia ? '' : ' afegeix'}"${d}><input type="file" accept="image/*" data-fitxers data-slot="${slot}" hidden>${canvia ? 'Canvia-la' : TIPUS[slot].afegeix}</label>`;
+    return `<label class="boto afegeix"${d}><input type="file" accept="image/*" data-fitxers data-slot="${slot}" hidden>${TIPUS[slot].afegeix}</label>`;
   }
-  function cela(persona: string, slot: Tipus, f: Foto | undefined) {
+  function celaBuida(persona: string, slot: Tipus, n: number) {
+    if (!pot(persona) || n >= MAX_FOTOS_TIPUS) return '';
+    return `<div class="cela buida ${slot}">${afegidor(slot)}<small>${n ? `${n} de ${MAX_FOTOS_TIPUS}` : TIPUS[slot].ajuda}</small></div>`;
+  }
+  function cela(persona: string, f: Foto) {
+    const slot = f.tipus;
     const t = TIPUS[slot];
-    if (!f) return pot(persona) ? `<div class="cela buida ${slot}">${afegidor(slot)}<small>${t.ajuda}</small></div>` : '';
     const g = granDesada(f.id);
     const estat = grans.get(f.id);
     if (!g && !estat) queueMicrotask(() => carregaGran(f.id));
     const m = mini(f);
     const img = g ? `<img src="${esc(g)}" alt="${esc(f.peu || `${t.nom} de ${o.nomDe(persona)}`)}">` : m ? `<img src="${esc(m.url)}" alt="" class="borrosa">` : '<span class="buit"></span>';
-    const peu = [f.peu, f.data ? gedcomACa(f.data) : ''].filter(Boolean).map(esc).join(' · ');
+    const peu = esc(textFoto(persona, f));
     let h =
-      `<figure class="cela ${slot}"><button class="gran" data-f="obre" data-id="${esc(f.id)}" aria-label="${t.nom}: mostra-la a pantalla sencera">${img}` +
+      `<figure class="cela ${slot}${f.principal ? ' principal' : ''}"><button class="gran" data-f="obre" data-id="${esc(f.id)}" aria-label="${t.nom}: mostra-la a pantalla sencera">${img}` +
       (estat?.carregant || (!g && !estat?.error) ? '<span class="carrega" aria-hidden="true"></span>' : '') +
-      `</button><figcaption><small>${t.nom}</small>${peu ? `<span>${peu}</span>` : ''}</figcaption>` +
+      `</button><figcaption><small>${f.principal ? '★ Principal' : t.nom}</small>${peu ? `<span>${peu}</span>` : ''}</figcaption>` +
       (estat?.error ? `<p class="estat error">${esc(estat.error)} <button data-f="reprova" data-id="${esc(f.id)}">Torna-ho a provar</button></p>` : '');
     if (pot(persona) && !f.forana) {
       const d = sessio.desant ? ' disabled' : '';
       if (eliminant === f.id)
         h += `<div class="elimina" role="alertdialog"><p>Treure aquesta foto? Es pot desfer.</p><div class="accions"><button data-f="confirmaelimina" data-id="${esc(f.id)}" class="perill"${d}>Treu-la</button><button data-f="cancela">Cancel·la</button></div></div>`;
-      else h += `<div class="accions fotoaccions">${afegidor(slot, true)}<button data-f="peu" data-id="${esc(f.id)}"${d}>Peu i data</button><button data-f="elimina" data-id="${esc(f.id)}" class="perill"${d}>Treu</button></div>`;
+      else
+        h += `<div class="accions fotoaccions"><button data-f="peu" data-id="${esc(f.id)}"${d}>Peu i edat</button>` +
+          (slot === 'carnet' && !f.principal ? `<button data-f="principal" data-id="${esc(f.id)}"${d} title="La de la fitxa i el mapa">★ Principal</button>` : '') +
+          `<button data-f="elimina" data-id="${esc(f.id)}" class="perill"${d}>Treu</button></div>`;
     }
     return h + '</figure>';
   }
@@ -174,22 +178,20 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     if (!sessio.ambFotos) return '';
     const fs = sessio.fotosDe(persona);
     if (!fs.length && !pot(persona)) return '';
-    const { carnet, cos, altres } = perTipus(fs);
-    let h = `<section class="galeria${fs.length ? '' : ' buida'}"><h3>Fotos</h3><div class="fotos2">${cela(persona, 'carnet', carnet)}${cela(persona, 'cos', cos)}</div>`;
+    const t = perTipus(fs);
+    let h = `<section class="galeria${fs.length ? '' : ' buida'}"><h3>Fotos</h3>`;
+    for (const slot of TIPUS_ORDRE) {
+      if (!t[slot].length && !pot(persona)) continue;
+      h += `<div class="filafotos ${slot}"><h4>${TIPUS[slot].grup}${t[slot].length ? ` <small>${t[slot].length}</small>` : ''}</h4><div class="fotos3">${t[slot].map((f) => cela(persona, f)).join('')}${celaBuida(persona, slot, t[slot].length)}</div></div>`;
+    }
     const ed = editantPeu ? fs.find((f) => f.id === editantPeu) : undefined;
     if (ed && pot(persona)) {
       const d = sessio.desant ? ' disabled' : '';
       h += `<form class="edita peufoto" data-f-form novalidate><label class="camp"><span>Peu de foto</span><input data-fp="peu" value="${esc(ed.peu)}" autocomplete="off" placeholder="On, quan, què celebren…"></label>` +
+        `<label class="camp"><span>Edat o any</span><input data-fp="quan" value="${esc(ed.quan)}" autocomplete="off" placeholder="p. ex. 12 anys o 1955"></label><p class="interp" data-fi="quan"></p>` +
         `<label class="camp"><span>Data</span><input data-fp="data" value="${esc(ed.data ? gedcomACa(ed.data) : '')}" autocomplete="off" placeholder="p. ex. estiu de 1958, cap a 1960"></label><p class="interp" data-fi="data"></p>` +
         `<div class="accions"><button type="submit" class="principal"${d}>Desa</button><button type="button" data-f="cancela">Cancel·la</button></div></form>`;
     }
-    if (altres.length)
-      h += `<p class="nota">Fotos d’abans (${altres.length}): ara se’n guarden dues per persona.</p><div class="tira" role="list">${altres
-        .map((x) => {
-          const mm = mini(x);
-          return `<span role="listitem"><button data-f="obre" data-id="${esc(x.id)}" aria-label="Foto antiga${x.peu ? `: ${esc(x.peu)}` : ''}">${mm ? `<img src="${esc(mm.url)}" alt="">` : '·'}</button>${pot(persona) && !x.forana ? `<button class="treu" data-f="confirmaelimina" data-id="${esc(x.id)}" aria-label="Treu-la">×</button>` : ''}</span>`;
-        })
-        .join('')}</div>`;
     if (pujant.get(persona)) h += `<p class="estat desant">Desant la foto…</p>`;
     if (pot(persona) && !fs.length && !tactil()) h += `<p class="nota">També pots arrossegar una foto a aquest panell.</p>`;
     return h + '</section>';
@@ -214,11 +216,12 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       const fs = sessio.fotosDe(p);
       const f = fs.find((x) => x.id === b.dataset.id);
       const d = b.dataset.f;
-      if (d === 'obre' && f) pantallaSencera(p, fs.indexOf(f));
+      if (d === 'obre' && f) pantallaSencera(p, ordreGaleria(fs).indexOf(f));
       else if (d === 'reprova' && f) (grans.delete(f.id), carregaGran(f.id), o.repinta());
       else if (d === 'cancela') ((editantPeu = eliminant = null), o.repinta());
       else if (!pot(p) || !f || f.forana || sessio.desant) return;
-      else if (d === 'peu') ((editantPeu = f.id), (eliminant = null), o.repinta(), c.querySelector<HTMLInputElement>('[data-fp=peu]')?.focus());
+      else if (d === 'peu') ((editantPeu = f.id), (eliminant = null), o.repinta(), c.querySelector<HTMLInputElement>('[data-fp=peu]')?.focus(), interpretaQuan(p, c.querySelector('[data-fp=quan]'), c.querySelector('[data-fi=quan]')));
+      else if (d === 'principal') desa([{ tipus: 'editaFoto', id: f.id, camps: { principal: true } }], p, 'Foto principal canviada: és la de la fitxa i el mapa.');
       else if (d === 'elimina') ((eliminant = f.id), (editantPeu = null), o.repinta());
       else if (d === 'confirmaelimina') {
         eliminant = null;
@@ -228,6 +231,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     c.addEventListener('input', (ev) => {
       const i = ev.target as HTMLInputElement;
       if (i.dataset.fp === 'data') interpreta(i, c.querySelector('[data-fi=data]'));
+      if (i.dataset.fp === 'quan') interpretaQuan(persona(), i, c.querySelector('[data-fi=quan]'));
     });
     c.addEventListener('submit', (ev) => {
       const form = (ev.target as HTMLElement).closest('[data-f-form]');
@@ -238,14 +242,16 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       const f = sessio.fotosDe(p).find((x) => x.id === editantPeu);
       if (!f) return;
       const peu = form.querySelector<HTMLInputElement>('[data-fp=peu]')!.value.trim();
+      const quan = form.querySelector<HTMLInputElement>('[data-fp=quan]')!.value.trim();
       const dt = parseDataCa(form.querySelector<HTMLInputElement>('[data-fp=data]')!.value);
       if (!dt.ok) return interpreta(form.querySelector('[data-fp=data]')!, form.querySelector('[data-fi=data]'));
       editantPeu = null;
       const camps: Record<string, string> = {};
       if (peu !== f.peu) camps.peu = peu;
+      if (quan !== f.quan) camps.quan = quan;
       if (dt.gedcom !== f.data) camps.data = dt.gedcom;
       if (!Object.keys(camps).length) return o.repinta();
-      desa([{ tipus: 'editaFoto', id: f.id, camps }], p, 'Peu de foto desat.');
+      desa([{ tipus: 'editaFoto', id: f.id, camps }], p, 'Peu i edat de la foto desats.');
     }, true);
     c.addEventListener('change', (ev) => {
       const i = ev.target as HTMLInputElement;
@@ -254,6 +260,12 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       i.value = '';
       afegeix(persona(), fitxer, (i.dataset.slot as Tipus) ?? 'carnet');
     });
+  }
+  /** «Entès: 12 anys · ~1962» (amb l'any de naixement de la persona, si se sap). */
+  function interpretaQuan(persona: string, inp: HTMLInputElement | null, on: Element | null) {
+    if (!inp || !on) return;
+    const v = inp.value.trim();
+    on.innerHTML = v ? `Es veurà: <b>${esc(textQuan(v, anyNaix(persona)))}</b>` : '';
   }
   function interpreta(inp: HTMLInputElement, on: Element | null) {
     if (!on) return;
@@ -281,9 +293,10 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     ev.preventDefault();
     const p = document.querySelector<HTMLElement>('#panelcos .fitxa') ? actual() : '';
     if (!p) return;
-    const { carnet, cos } = perTipus(sessio.fotosDe(p));
-    if (carnet && cos) return o.avis('Ja té la foto de carnet i la de cos sencer: fes servir «Canvia-la».', undefined, true);
-    afegeix(p, fitxer, carnet ? 'cos' : 'carnet');
+    const t = perTipus(sessio.fotosDe(p));
+    const lliure = TIPUS_ORDRE.find((x) => t[x].length < MAX_FOTOS_TIPUS);
+    if (!lliure) return o.avis(`Ja té ${MAX_FOTOS_TIPUS} fotos de carnet i ${MAX_FOTOS_TIPUS} de cos sencer: treu-ne una per afegir-ne una altra.`, undefined, true);
+    afegeix(p, fitxer, lliure);
   });
   let actual = () => '';
 
@@ -297,8 +310,9 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       return o.avis(e instanceof Error ? e.message : 'No s’ha pogut obrir la foto.', undefined, true);
     }
     const r0 = prep.cara && slot === 'carnet' ? retallDeCara(prep.retall, prep.amplada, prep.alcada, t.a) : retallPerDefecte(prep.amplada, prep.alcada, t.a);
-    const vella = perTipus(sessio.fotosDe(persona))[slot];
-    const r = await dialeg({ titol: `${t.nom} de ${o.nomDe(persona)}`, slot, imatge: prep.canvas, retall: r0, cara: prep.cara && slot === 'carnet', peu: vella?.peu ?? '', data: vella?.data ?? '' });
+    const ja = perTipus(sessio.fotosDe(persona))[slot];
+    if (ja.length >= MAX_FOTOS_TIPUS) return o.avis(`Ja té ${MAX_FOTOS_TIPUS} fotos ${slot === 'carnet' ? 'de carnet' : 'de cos sencer'}: treu-ne una per afegir-ne una altra.`, undefined, true);
+    const r = await dialeg({ titol: `${t.nom} de ${o.nomDe(persona)}`, slot, persona, imatge: prep.canvas, retall: r0, cara: prep.cara && slot === 'carnet', peu: '', data: '' });
     if (!r) return;
     const tall = await retallaFoto(prep.canvas, r.retall, t.a, t.alt);
     const mi = miniatura(tall.canvas, { x: 0, y: 0, c: 1 }, t.a);
@@ -307,18 +321,21 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     pujant.set(persona, (pujant.get(persona) ?? 0) + 1);
     o.repinta();
     const ops: Parameters<Sessio['desa']>[0] = [
-      { tipus: 'pujaFoto', nou: 'f', persona, imatge: tall.base64, miniatura: mi, mini_v: novaVersio(), retall: '0,0,1', amplada: tall.amplada, alcada: tall.alcada, peu: r.peu || undefined, data: r.data || undefined, principal: slot === 'carnet', nom: `${slot} ${prep.nom}` },
+      {
+        tipus: 'pujaFoto', nou: 'f', persona, imatge: tall.base64, miniatura: mi, mini_v: novaVersio(), retall: '0,0,1', amplada: tall.amplada, alcada: tall.alcada,
+        peu: r.peu || undefined, data: r.data || undefined, quan: r.quan || undefined, format: slot,
+        // la primera de carnet és la principal (la de la fitxa i el mapa); després es pot canviar amb «★ Principal»
+        principal: slot === 'carnet' && !sessio.fotosDe(persona).some((x) => x.principal), nom: `${slot} ${prep.nom}`,
+      },
     ];
-    // canviar-la: la nova i treure la vella van juntes (es desfan de cop)
-    if (vella && !vella.forana) ops.push({ tipus: 'elimina', entitat: 'foto', id: vella.id });
-    const res = await desa(ops, persona, vella ? `${t.nom} canviada.` : `${t.nom} desada.`);
+    const res = await desa(ops, persona, `${t.nom} desada.`);
     pujant.set(persona, (pujant.get(persona) ?? 1) - 1);
     if (res.ok && res.ids?.f) reanomenaGran(id, res.ids.f);
     o.repinta();
   }
 
   /** Diàleg d'enquadrar (proporció fixa segons el tipus), amb peu i data. */
-  function dialeg(d: { titol: string; slot: Tipus; imatge: HTMLCanvasElement; retall: Retall; cara: boolean; peu: string; data: string }): Promise<{ retall: Retall; peu: string; data: string } | null> {
+  function dialeg(d: { titol: string; slot: Tipus; persona: string; imatge: HTMLCanvasElement; retall: Retall; cara: boolean; peu: string; data: string }): Promise<{ retall: Retall; peu: string; data: string; quan: string } | null> {
     const A = TIPUS[d.slot].a;
     return new Promise((acaba) => {
       const W = d.imatge.width, H = d.imatge.height;
@@ -338,6 +355,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
         `<p class="nota">${d.cara ? 'He trobat la cara i hi he posat el requadre. ' : ''}${TIPUS[d.slot].nota} Només es desa el que queda dins del requadre.</p></div>` +
         `<div class="costat"><div class="previa"><canvas width="${pw}" height="${ph}"></canvas><small>${d.slot === 'carnet' ? 'Així es veurà a la fitxa i al mapa' : 'Així es veurà a la fitxa'}</small></div>` +
         `<label class="camp"><span>Peu de foto</span><input data-c="peu" value="${esc(d.peu)}" autocomplete="off" placeholder="On, quan, què celebren…"></label>` +
+        `<label class="camp"><span>Edat o any <small>(opcional)</small></span><input data-c="quan" autocomplete="off" placeholder="p. ex. 12 anys o 1955"></label><p class="interp" data-ci="quan"></p>` +
         `<label class="camp"><span>Data</span><input data-c="data" value="${esc(d.data ? gedcomACa(d.data) : '')}" autocomplete="off" placeholder="p. ex. cap a 1960"></label><p class="interp" data-ci="data"></p>` +
         `<div class="accions"><button data-ok class="principal">Desa-la</button><button data-cancela>Cancel·la</button></div></div></div></div>`;
       document.body.append(el);
@@ -398,6 +416,8 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       });
       const dataInp = el.querySelector<HTMLInputElement>('[data-c=data]')!;
       dataInp.addEventListener('input', () => interpreta(dataInp, el.querySelector('[data-ci=data]')));
+      const quanInp = el.querySelector<HTMLInputElement>('[data-c=quan]')!;
+      quanInp.addEventListener('input', () => interpretaQuan(d.persona, quanInp, el.querySelector('[data-ci=quan]')));
       const tanca = (v: Parameters<typeof acaba>[0]) => {
         el.remove();
         removeEventListener('keydown', esc_);
@@ -412,7 +432,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
         if (b.hasAttribute('data-ok')) {
           const dt = parseDataCa(dataInp.value);
           if (!dt.ok) return interpreta(dataInp, el.querySelector('[data-ci=data]'));
-          tanca({ retall: r, peu: el.querySelector<HTMLInputElement>('[data-c=peu]')!.value.trim(), data: dt.gedcom });
+          tanca({ retall: r, peu: el.querySelector<HTMLInputElement>('[data-c=peu]')!.value.trim(), data: dt.gedcom, quan: quanInp.value.trim() });
         }
       });
       el.querySelector<HTMLElement>('[data-ok]')!.focus();
@@ -429,7 +449,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     el.setAttribute('aria-label', `Fotos de ${o.nomDe(persona)}`);
     document.body.append(el);
     const pinta = () => {
-      const fs = sessio.fotosDe(persona);
+      const fs = ordreGaleria(sessio.fotosDe(persona));
       if (!fs.length) return tanca();
       i = (i + fs.length) % fs.length;
       const f = fs[i];
@@ -438,7 +458,7 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       const m = mini(f);
       el.innerHTML =
         `<img src="${esc(g ?? m?.url ?? '')}" alt="${esc(f.peu)}"${g ? '' : ' class="borrosa"'}>` +
-        `<p class="text">${esc([f.peu, f.data ? gedcomACa(f.data) : ''].filter(Boolean).join(' · ') || o.nomDe(persona))}${fs.length > 1 ? ` <small>${i + 1} / ${fs.length}</small>` : ''}</p>` +
+        `<p class="text">${esc(textFoto(persona, f) || o.nomDe(persona))} <small>${f.principal ? '★ ' : ''}${TIPUS[f.tipus].nom}${fs.length > 1 ? ` · ${i + 1} / ${fs.length}` : ''}</small></p>` +
         (fs.length > 1 ? '<button class="ant" aria-label="Anterior">‹</button><button class="seg" aria-label="Següent">›</button>' : '') +
         '<button class="tanca" aria-label="Tanca">×</button>';
     };

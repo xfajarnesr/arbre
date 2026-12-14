@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos i (4.6) la pantalla «Llocs». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs» i (4.7) adreces, notes múltiples i 3 + 3 fotos. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -42,10 +42,24 @@ with sync_playwright() as p:
     caixa = pg.locator('#editor .caixa')
     bb = caixa.bounding_box()
     ok(pg.is_visible('#editor') and bb['width'] >= (380 if mobil else 900), f'finestra gran ({int(bb["width"])}×{int(bb["height"])})')
-    ok(all(pg.locator(f'#editor fieldset.grup legend', has_text=t).count() == 1 for t in ['Nom i sexe', 'Naixement', 'Defunció', 'Vida', 'Notes i fonts']), 'camps agrupats (Nom i sexe · Naixement · Defunció · Vida · Notes i fonts)')
+    grups = ['Nom i sexe', 'Naixement', 'Defunció', 'Vida', 'Cases on ha viscut', 'Notes', 'Fonts i revisió']
+    ok(all(pg.locator(f'#editor fieldset.grup legend', has_text=t).count() >= 1 for t in grups), 'camps agrupats (' + ' · '.join(grups) + ')')
     if not mobil:
-        vis = pg.evaluate("() => { const c = document.querySelector('#editor .cosf'); return c.scrollHeight <= c.clientHeight + 4 }")
-        ok(vis, 'a l’ordinador es veuen tots els camps sense desplaçar')
+        vis = pg.evaluate("() => { const c = document.querySelector('#editor .cosf'), g = document.querySelector('#editor .g-vida'); return g.getBoundingClientRect().bottom <= c.getBoundingClientRect().bottom + 4 }")
+        ok(vis, 'a l’ordinador es veuen el nom, el naixement, la defunció i la vida sense desplaçar')
+    # 4.7: cases on ha viscut i notes (targetes, sempre una de buida al final)
+    ok(pg.locator('#editor [data-llista=adr] .targeta').count() == 1 and pg.locator('#editor [data-llista=adr] .targeta.nova').count() == 1, 'adreces: una targeta buida per afegir-ne')
+    ok(pg.locator('#editor [data-llista=nota] .targeta', has_text='Nota de la fitxa').count() == 1 and pg.locator('#editor [data-llista=nota] .targeta.nova').count() == 1, 'notes: la nota d’abans i una de buida')
+    pg.fill('#editor input[data-k="adr.0.lloc"]', 'Caldes'); pg.wait_for_timeout(200)
+    pg.click('#editor [data-o="adr.0.lloc"] [data-d=lloc] >> nth=0'); pg.wait_for_timeout(150)
+    ok(pg.input_value('#editor input[data-k="adr.0.lloc"]') == 'Caldes de Montbui', 'adreça: el lloc amb l’autocompletat de Llocs')
+    ok(pg.locator('#editor [data-llista=adr] .targeta').count() == 2 and pg.locator('#editor [data-llista=adr] .targeta.nova').count() == 1, 'en omplir la buida n’apareix una altra')
+    pg.fill('#editor input[data-k="adr.0.carrer"]', 'c/ Major, 3')
+    pg.fill('#editor input[data-k="adr.0.des_de"]', 'cap a 1980')
+    ok('Entès' in pg.inner_text('#editor [data-i="adr.0.des_de"]'), 'adreça: la data s’interpreta com les altres')
+    pg.fill('#editor input[data-k="nota.1.titol"]', 'Servei militar')
+    pg.fill('#editor textarea[data-k="nota.1.text"]', 'A Melilla, 1976.')
+    ok(pg.locator('#editor [data-llista=nota] .targeta').count() == 3, 'notes: n’apareix una altra de buida')
     pg.fill('#editor input[data-k=professio]', 'pagès; teixidor')
     pg.fill('#editor input[data-k=mort_causa]', 'Accident')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
@@ -54,6 +68,21 @@ with sync_playwright() as p:
     desa()
     txt = pg.inner_text('#panelcos')
     ok('Professió' in txt and 'teixidor' in txt and 'Causa de la mort' in txt and 'Accident' in txt, 'fitxa: professió i causa de la mort')
+    ok('Cases on ha viscut' in txt and 'c/ Major, 3' in txt and 'des de cap a 1980' in txt, 'fitxa: cases on ha viscut')
+    ok('Servei militar' in txt and 'Pagès a Caldes' in txt, 'fitxa: la nota d’abans i la nova, amb títol')
+    # la nota d'abans, amb títol, passa a la pestanya Notes; treure una adreça i desfer-ho
+    pg.click('#panelcos [data-d=edita]'); pg.wait_for_timeout(300)
+    ok(pg.locator('#editor [data-llista=adr] .targeta').count() == 2, 'en tornar a editar: la casa desada i una de buida')
+    pg.fill('#editor input[data-k="nota.0.titol"]', 'Feina')
+    pg.click('#editor [data-d=treutargeta][data-t="adr.0"]'); pg.wait_for_timeout(200)
+    ok(pg.locator('#editor [data-llista=adr] .targeta').count() == 1 and pg.input_value('#editor input[data-k="nota.0.titol"]') == 'Feina', '× treu la casa (es conserva el que s’ha escrit)')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-adreces.png')
+    desa()
+    txt = pg.inner_text('#panelcos')
+    ok('Cases on ha viscut' not in txt and 'Feina' in txt, 'casa treta; la nota d’abans ara té títol')
+    pg.click('#panelcos .estat [data-d=desfes]'); pg.wait_for_selector('#panelcos .estat.fet', timeout=15000); pg.wait_for_timeout(300)
+    txt = pg.inner_text('#panelcos')
+    ok('c/ Major, 3' in txt and 'Feina' not in txt and 'Pagès a Caldes' in txt, 'Desfés torna la casa i la nota com era')
     # divorci des de «Edita la unió»
     pg.locator('#panelcos .unio', has_text='Glòria').locator('[data-d=editaunio]').click(); pg.wait_for_timeout(300)
     ok(pg.locator('#editor legend', has_text='Divorci').count() == 1, 'Edita la unió obre la finestra gran')
@@ -102,7 +131,7 @@ with sync_playwright() as p:
     def obre_menu():
         if mobil: pg.click('#menumes summary')
         else: pg.click('#exporta summary')
-    for text, comprova in [('GEDCOM', lambda d: d.startswith(b'0 HEAD') and b'Xavier' in d and b'1 OCCU teixidor' in d and b'1 DIV\n2 DATE 1985' in d and b'2 CAUS Accident' in d), ('Full de càlcul', lambda d: 'xl/workbook.xml' in zipfile.ZipFile(io.BytesIO(d)).namelist())]:
+    for text, comprova in [('GEDCOM', lambda d: d.startswith(b'0 HEAD') and b'Xavier' in d and b'1 OCCU teixidor' in d and b'1 DIV\n2 DATE 1985' in d and b'2 CAUS Accident' in d and b'1 RESI\n2 DATE FROM ABT 1980\n2 PLAC Caldes de Montbui\n2 ADDR c/ Major, 3' in d and b'2 _TITOL Servei militar' in d), ('Full de càlcul', lambda d: 'xl/workbook.xml' in zipfile.ZipFile(io.BytesIO(d)).namelist() and b'Adreces' in zipfile.ZipFile(io.BytesIO(d)).read('xl/workbook.xml'))]:
         obre_menu()
         with pg.expect_download() as dl:
             pg.locator(('#menumes' if mobil else '#exporta') + ' .opcions button', has_text=text).first.click()
@@ -145,18 +174,38 @@ with sync_playwright() as p:
         f = tempfile.NamedTemporaryFile(suffix='.jpg', delete=False); im.save(f.name, quality=85); return f.name
     pg.fill('#cerca', 'Laia'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
     if mobil and pg.is_visible('#panel .amplia'): pass
-    for slot, fitxer in [('carnet', foto(1600, 1200, (200, 220, 240))), ('cos', foto(900, 1600, (220, 240, 200))), ('carnet', foto(1000, 1000, (250, 230, 200)))]:
+    def puja(slot, fitxer, quan=''):
+        n = pg.locator(f'.galeria figure.{slot}').count()
         pg.locator(f'.galeria input[data-slot={slot}]').set_input_files(fitxer)
         pg.wait_for_selector('#pujafoto [data-ok]', timeout=10000)
+        if quan: pg.fill('#pujafoto [data-c=quan]', quan); pg.wait_for_timeout(100)
         if slot == 'cos': pg.screenshot(path=f'{OUT}/e2e-{MODE}-enquadra.png')
         pg.click('#pujafoto [data-ok]')
-        pg.wait_for_selector(f'.galeria figure.{slot}', timeout=15000)
-        pg.wait_for_timeout(800)
+        pg.wait_for_function(f"document.querySelectorAll('.galeria figure.{slot}').length > {n}", timeout=15000)
+        pg.wait_for_selector('.galeria .estat.desant', state='detached', timeout=15000)
+        pg.wait_for_timeout(500)
+    # 4.7: fins a 3 de carnet i 3 de cos sencer, amb l'edat o l'any; la principal es tria
+    puja('carnet', foto(1600, 1200, (200, 220, 240)))
+    puja('cos', foto(900, 1600, (220, 240, 200)), '30 anys')
+    puja('carnet', foto(1000, 1000, (250, 230, 200)), '1995')
     figs = pg.locator('.galeria figure.cela').count()
-    ok(figs == 2 and pg.locator('.galeria .tira').count() == 0, f'fotos: carnet + cos sencer ({figs}), sense més')
+    ok(figs == 3 and pg.locator('.galeria figure.carnet').count() == 2 and pg.locator('.galeria figure.cos').count() == 1, f'fotos: 2 de carnet + 1 de cos sencer ({figs})')
+    gal = pg.inner_text('.galeria')
+    ok('30 anys · ~2017' in gal and '1995 · ~8 anys' in gal, 'edat o any de cada foto, amb l’altre calculat')
+    ok(pg.locator('.galeria figure.principal').count() == 1 and pg.locator('.galeria figure.carnet').first.get_attribute('class').find('principal') >= 0, 'la primera de carnet és la principal')
+    pg.locator('.galeria figure.carnet >> nth=1').locator('[data-f=principal]').click()
+    pg.wait_for_function("document.querySelectorAll('.galeria figure.carnet')[0]?.classList.contains('principal') && document.querySelectorAll('.galeria figure.carnet')[0].innerText.includes('1995')", timeout=15000)
+    ok(True, '«★ Principal» canvia la principal (passa al davant)')
+    puja('carnet', foto(800, 1000, (230, 200, 240)))
+    ok(pg.locator('.galeria figure.carnet').count() == 3 and pg.locator('.galeria input[data-slot=carnet]').count() == 0 and pg.locator('.galeria input[data-slot=cos]').count() == 1, 'amb 3 de carnet ja no se n’hi poden afegir més (de cos sencer, sí)')
     dims = pg.evaluate("[...document.querySelectorAll('.galeria figure.cela img')].map(i => i.naturalWidth + 'x' + i.naturalHeight)")
-    ok(len(dims) == 2 and all(int(d.split('x')[0]) < int(d.split('x')[1]) for d in dims), f'fotes retallades en vertical {dims}')
-    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fotos.png')
+    ok(len(dims) == 4 and all(int(d.split('x')[0]) < int(d.split('x')[1]) for d in dims), f'fotos retallades en vertical {dims}')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fotos.png', full_page=True)
+    # pantalla sencera: les 4, amb el tipus i l'edat
+    pg.locator('.galeria figure.cos [data-f=obre]').click(); pg.wait_for_selector('#visorfoto', timeout=5000)
+    vt = pg.inner_text('#visorfoto')
+    ok('Cos sencer' in vt and '4 / 4' in vt and '30 anys' in vt, f'visor de fotos: tipus, edat i posició ({' '.join(vt.split())[:60]})')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     pg.keyboard.press('Escape')
 
     # configuració

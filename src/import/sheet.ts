@@ -5,6 +5,7 @@ import type { CrossLink, Event, Layout, Person, Point, Sex, Tree, Union, UnionTy
 import { COLUMNS, COLUMNES_LLOC, SEP, TABS, type Cell, type TabName } from '../sheet/schema';
 import { parseDate } from './common';
 import { foranes as foranesDe, llegeixMembres } from '../sheet/compartides';
+import { adrecesPerPersona, notesPerPersona } from '../sheet/llistes';
 
 export type Fulls = Record<string, Cell[][]>;
 
@@ -53,6 +54,12 @@ function taula(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
   });
   if (tipusDolents > 15) avisos.push(`${tab}: ${tipusDolents - 15} cel·les més amb tipus inesperat`);
   return out;
+}
+
+/** 4.7: una pestanya opcional (Adreces), sense les files eliminades; buida si el full no la té. */
+function opcional(fulls: Fulls, tab: TabName, avisos: string[]): Fila[] {
+  if (!fulls[tab]?.length) return [];
+  return taula(fulls, tab, avisos).filter((r) => !bool(r.eliminada));
 }
 
 function persona(r: Fila): Person {
@@ -167,6 +174,21 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
       }
   }
 
+  // 4.7: cases on ha viscut i notes (pestanyes opcionals), sense ids: és el que viatja al GEDCOM.
+  for (const a of arbres) {
+    const ad = adrecesPerPersona(fulls, a.id, !!opcions.canoniques);
+    const no = notesPerPersona(fulls, a.id, !!opcions.canoniques);
+    for (const [id, p] of Object.entries(a.tree.persones)) {
+      const as = (ad.get(id) ?? []).map((x) => ({
+        ...(x.lloc ? { lloc: x.lloc } : {}), ...(x.carrer ? { carrer: x.carrer } : {}), ...(x.desDe ? { desDe: x.desDe } : {}),
+        ...(x.finsA ? { finsA: x.finsA } : {}), ...(x.nota ? { nota: x.nota } : {}),
+      }));
+      const ns = (no.get(id) ?? []).map((x) => ({ ...(x.titol ? { titol: x.titol } : {}), text: x.text }));
+      if (as.length) p.adreces = as;
+      if (ns.length) p.notesLlista = ns;
+    }
+  }
+
   // Disposicions.
   const grups = new Map<string, Layout>();
   for (const r of T.Posicions) {
@@ -187,7 +209,7 @@ export function readFull(fulls: Fulls, opcions: OpcionsLectura = {}): FullData {
   // Llocs: tot lloc usat ha de ser a la taula del seu arbre.
   const taulaLlocs = new Set(T.Llocs.map((l) => `${l.arbre}\u0000${l.nom}`));
   for (const [tab, cols] of Object.entries(COLUMNES_LLOC) as [TabName, string[]][])
-    for (const r of T[tab])
+    for (const r of T[tab] ?? opcional(fulls, tab, avisos))
       for (const c of cols) if (r[c] && !taulaLlocs.has(`${r.arbre}\u0000${r[c]}`)) avisos.push(`${tab} fila ${r._fila}: el lloc «${r[c]}» no és a Llocs`);
 
   const canvis = T.Canvis.map((r) => ({

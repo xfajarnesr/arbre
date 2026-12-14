@@ -81,8 +81,10 @@ describe('preparaFull', () => {
     expect(() => readFull(fulls)).not.toThrow(); // el visor llegeix el full antic
     expect(gas.post({ codi: XAVI, arbre: 'aa', revisio: 0, ops: [{ tipus: 'editaPersona', id: 'A1', camps: { notes: 'x' } }] })).toMatchObject({ ok: false, error: 'config' });
     const fet = gas.preparaFull() as string[];
-    expect(fet).toHaveLength(8); // + pestanya Fotos i carpeta privada de fotos (3.4)
+    expect(fet).toHaveLength(10); // + pestanya Fotos i carpeta privada de fotos (3.4); 4.7: pestanyes Adreces i Notes
     expect(fulls.Fotos[0]).toEqual(COLUMNS.Fotos.map((c) => c.nom));
+    expect(fulls.Adreces[0]).toEqual(COLUMNS.Adreces.map((c) => c.nom));
+    expect(fulls.Notes[0]).toEqual(COLUMNS.Notes.map((c) => c.nom));
     for (const tab of ['Persones', 'Unions', 'Fills', 'Posicions', 'Llocs']) {
       expect(fulls[tab][0].at(-1)).toBe('eliminada');
       expect(fulls[tab].slice(1)).toEqual(abans[tab].slice(1)); // les files de dades, igual

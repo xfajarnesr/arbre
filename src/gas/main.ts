@@ -11,6 +11,8 @@
 //   ENTORN           «proves» a la implementació de proves (el visor ho mostra); buit a la bona
 //   CARPETA_COPIES   (la crea copiaDiaria) id de la carpeta de Drive amb les còpies de seguretat
 //   CARPETA_FOTOS    (la crea preparaFull o la primera foto) id de la carpeta privada de Drive amb les fotos (3.4)
+//   UBICA_OPS        (la crea ubicaLlocs, 4.6) operacions de l'última execució, per a desfesUbicacio
+//   NOTES_OPS        (la crea migraNotes, 4.7) operacions de l'última migració de notes, per a desfesMigracioNotes
 //
 // Fotos (3.4):
 // GET  ?codi=…&nomes=miniatures[&ids=F1,F2]  → { ok, miniatures: { F1: { v, src } } }   (la resposta principal no les porta)
@@ -21,7 +23,7 @@ import { consultesLloc } from '../edit/llocs';
 import { normalitzaAcces, type Acces, type Op, type Peticio, type RespostaEscriptura } from '../edit/protocol';
 import { ErrorEdicio, type Magatzem } from '../edit/taula';
 import { COLUMNS, DISPOSICIO_VISOR, TABS, TABS_OPCIONALS, type Cell, type Kind, type TabName } from '../sheet/schema';
-import { filesForanes, foranes, llegeixMembres, idForani } from '../sheet/compartides';
+import { canonicaForana, filesForanes, foranes, llegeixMembres, idForani } from '../sheet/compartides';
 
 declare const __VERSIO__: string;
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,7 +39,7 @@ declare const Maps: any;
 
 export const VERSIO_API = 2;
 /** Pestanyes que el visor necessita senceres (filtrades per arbre). La resta només hi va amb la capçalera. */
-const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true, Fotos: true };
+const AMB_FILES: Partial<Record<TabName, true>> = { Persones: true, Unions: true, Fills: true, Llocs: true, Fonts: true, Config: true, Compartides: true, Posicions: true, Fotos: true, Adreces: true, Notes: true };
 /** Intents fallits permesos per finestra de 10 minuts (per a tothom): frena qui provi codis a l'atzar. */
 const MAX_FALLITS = 30;
 const COPIES_A_CONSERVAR = 30;
@@ -668,6 +670,100 @@ export function desfesUbicacio(): string[] {
     }
   }
   PropertiesService.getScriptProperties().deleteProperty('UBICA_OPS');
+  console.log(fet.join('\n'));
+  return fet;
+}
+
+// ── Notes múltiples (4.7) ─────────────────────────────────────────────────
+const MIGRA_USUARI = 'migraNotes';
+/** Persones per petició: dues operacions cadascuna (creaNota + buidar la columna), i el motor n'accepta 50. */
+const MIGRA_PER_PETICIO = 25;
+
+/**
+ * Passa la nota d'abans de cada persona (columna «notes» de Persones) a la pestanya Notes, com una nota sense títol,
+ * i buida la columna: tot amb el motor (creaNota + editaPersona), de manera que queda a Canvis i es desfà
+ * (desfesMigracioNotes, o una per una des del visor). No toca les persones eliminades ni les còpies de persones
+ * compartides d'un altre arbre (les dades són a la fitxa canònica): el visor les continua llegint com una nota més.
+ * S'executa a mà des de l'editor, després de preparaFull.
+ */
+export function migraNotes(): string[] {
+  const full = obreFull();
+  if (!full.getSheetByName('Notes')) throw new Error('Al full li falta la pestanya «Notes»: executa primer preparaFull.');
+  const m = magatzemFull(full);
+  const v = m.llegeix('Persones');
+  const cap = (v[0] ?? []).map((c) => String(c ?? '').trim());
+  const col = (r: Cell[], c: string) => String(r[cap.indexOf(c)] ?? '').trim();
+  const ms = llegeixMembres(m.llegeix('Compartides'));
+  const perArbre = new Map<string, string[]>();
+  let copies = 0;
+  for (const r of v.slice(1)) {
+    const arbre = col(r, 'arbre'), id = col(r, 'id');
+    if (!arbre || !id || !col(r, 'notes') || !viu(r[cap.indexOf('eliminada')])) continue;
+    if (canonicaForana(ms, arbre, id)) {
+      copies++;
+      continue;
+    }
+    perArbre.set(arbre, [...(perArbre.get(arbre) ?? []), id]);
+  }
+  const fet: string[] = [];
+  const ops: string[] = [];
+  for (const [arbre, ids] of perArbre) {
+    for (let k = 0; k < ids.length; k += MIGRA_PER_PETICIO) {
+      const lot = ids.slice(k, k + MIGRA_PER_PETICIO);
+      const lock = LockService.getScriptLock();
+      lock.waitLock(30000);
+      try {
+        // Es torna a llegir a cada lot: el text ha de ser el que hi ha ara.
+        const P = m.llegeix('Persones');
+        const text = new Map(P.slice(1).filter((r) => col(r, 'arbre') === arbre).map((r) => [col(r, 'id'), String(r[cap.indexOf('notes')] ?? '').trim()]));
+        const lotOps: Op[] = lot.filter((id) => text.get(id)).flatMap((id): Op[] => [
+          { tipus: 'creaNota', persona: id, camps: { text: text.get(id)! } },
+          { tipus: 'editaPersona', id, camps: { notes: null } },
+        ]);
+        if (!lotOps.length) continue;
+        const rev = revisioDe(m, arbre, 0).revisio;
+        const r = respon(m, { codi: '', arbre, revisio: rev, ops: lotOps, motiu: 'migraNotes: la nota de la fitxa passa a la pestanya Notes' }, { nom: MIGRA_USUARI, arbres: [arbre], rol: 'editor' });
+        SpreadsheetApp.flush();
+        if (!r.ok) throw new Error(`${arbre}: no s'han pogut migrar les notes (lot ${k / MIGRA_PER_PETICIO + 1}): ${r.missatge}`);
+        if (r.op) ops.push(`${arbre}:${r.op}`);
+        fet.push(`${arbre}: ${lotOps.length / 2} notes passades a la pestanya Notes (operació ${r.op})`);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+  }
+  if (copies) fet.push(`${copies} notes de còpies de persones compartides es queden on són (les dades són a la fitxa canònica).`);
+  if (ops.length) {
+    const anteriors = prop('NOTES_OPS');
+    PropertiesService.getScriptProperties().setProperty('NOTES_OPS', JSON.stringify([...(anteriors ? (JSON.parse(anteriors) as string[]) : []), ...ops]));
+  }
+  console.log(fet.length ? fet.join('\n') : 'Cap persona no tenia nota a la columna «notes»: no he canviat res.');
+  return fet;
+}
+
+/** Desfà les migracions de notes (les operacions de NOTES_OPS), de la més nova a la més vella. */
+export function desfesMigracioNotes(): string[] {
+  const raw = prop('NOTES_OPS');
+  if (!raw) throw new Error('No hi ha cap migració de notes per desfer.');
+  const ops = (JSON.parse(raw) as string[]).reverse();
+  const m = magatzemFull(obreFull());
+  const fet: string[] = [];
+  const queden: string[] = [];
+  for (const x of ops) {
+    const [arbre, op] = x.split(':');
+    const lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      const r = respon(m, { codi: '', arbre, ops: [{ tipus: 'desfes', op }] }, { nom: MIGRA_USUARI, arbres: [arbre], rol: 'editor' });
+      SpreadsheetApp.flush();
+      fet.push(`${arbre} ${op}: ${r.ok ? 'desfeta' : `no s'ha pogut desfer (${r.missatge})`}`);
+      if (!r.ok) queden.unshift(x);
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  if (queden.length) PropertiesService.getScriptProperties().setProperty('NOTES_OPS', JSON.stringify(queden));
+  else PropertiesService.getScriptProperties().deleteProperty('NOTES_OPS');
   console.log(fet.join('\n'));
   return fet;
 }

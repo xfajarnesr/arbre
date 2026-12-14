@@ -6,7 +6,7 @@ export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data',
 export const CAMPS_UNIO = ['tipus', 'subtipus', 'data', 'lloc', 'notes', 'fonts', 'divorci', 'div_data', 'div_lloc'] as const;
 export type CampPersona = (typeof CAMPS_PERSONA)[number];
 export type CampUnio = (typeof CAMPS_UNIO)[number];
-export type CampsPersona = Partial<Record<CampPersona, string | boolean>>;
+export type CampsPersona = Partial<Record<CampPersona, string | boolean | null>>;
 export type CampsUnio = Partial<Record<CampUnio, string | boolean>>;
 /**
  * 4.6: camps editables d'un lloc. Canviar el nom local, la comarca o província o el país canvia el nom del lloc
@@ -17,9 +17,17 @@ export const CAMPS_LLOC = ['nom_local', 'comarca_o_provincia', 'pais', 'lat', 'l
 export type CampLloc = (typeof CAMPS_LLOC)[number];
 export type CampsLloc = Partial<Record<CampLloc, string | number | boolean | null>>;
 /** 4.6: columnes que guarden el nom d'un lloc (les referències que canvien en reanomenar o fusionar). */
-export const REFERENCIES_LLOC = { Persones: ['naix_lloc', 'mort_lloc'], Unions: ['lloc', 'div_lloc'] } as const;
+export const REFERENCIES_LLOC = { Persones: ['naix_lloc', 'mort_lloc'], Unions: ['lloc', 'div_lloc'], Adreces: ['lloc'] } as const;
+/** 4.7: camps d'una adreça (casa on ha viscut). «des_de» i «fins_a», text GEDCOM. */
+export const CAMPS_ADRECA = ['lloc', 'carrer', 'des_de', 'fins_a', 'nota'] as const;
+export type CampAdreca = (typeof CAMPS_ADRECA)[number];
+export type CampsAdreca = Partial<Record<CampAdreca, string | null>>;
+/** 4.7: camps d'una nota. */
+export const CAMPS_NOTA = ['titol', 'text'] as const;
+export type CampNota = (typeof CAMPS_NOTA)[number];
+export type CampsNota = Partial<Record<CampNota, string | null>>;
 /** Camps editables d'una foto (3.4). Canviar `miniatura` (un altre retall) demana també `mini_v` i `retall`. */
-export const CAMPS_FOTO = ['peu', 'data', 'principal', 'miniatura', 'mini_v', 'retall'] as const;
+export const CAMPS_FOTO = ['peu', 'data', 'principal', 'miniatura', 'mini_v', 'retall', 'tipus', 'quan'] as const;
 export type CampFoto = (typeof CAMPS_FOTO)[number];
 export type CampsFoto = Partial<Record<CampFoto, string | boolean>>;
 /** Límits de les fotos: el navegador les redueix abans d'enviar-les. */
@@ -27,8 +35,13 @@ export const FOTO_COSTAT = 1600;
 export const MINI_COSTAT = 96;
 export const MAX_FOTO_B64 = 6_000_000;
 export const MAX_MINI = 40_000;
-/** 4.2: fotos actives per persona (la de carnet, principal, i una de cos sencer). */
-export const MAX_FOTOS = 2;
+/** 4.7: fotos actives per persona i tipus: fins a 3 de carnet i 3 de cos sencer (abans, 4.2: 2 en total). */
+export const MAX_FOTOS_TIPUS = 3;
+export const TIPUS_FOTO = ['carnet', 'cos'] as const;
+export type TipusFoto = (typeof TIPUS_FOTO)[number];
+/** Les fotos d'abans de la 4.7 no tenen tipus: una més alta que 0,7 d'amplada per 1 d'alçada és de cos sencer. */
+export const tipusFoto = (tipus: string, amplada: number, alcada: number): TipusFoto =>
+  tipus === 'cos' || tipus === 'carnet' ? tipus : alcada > 0 && amplada / alcada < 0.7 ? 'cos' : 'carnet';
 
 /**
  * Operacions. Els ids poden ser «$nom» per referir-se a una persona o unió creada abans dins la mateixa petició
@@ -43,8 +56,14 @@ export type Op =
   | { tipus: 'treuFill'; unio: string; fill: string }
   | { tipus: 'posaParella'; unio: string; persona: string }
   | { tipus: 'treuParella'; unio: string; persona: string }
-  | { tipus: 'elimina'; entitat: 'persona' | 'unio' | 'foto'; id: string }
-  | { tipus: 'recupera'; entitat: 'persona' | 'unio' | 'foto'; id: string }
+  | { tipus: 'elimina'; entitat: 'persona' | 'unio' | 'foto' | 'adreca' | 'nota'; id: string }
+  | { tipus: 'recupera'; entitat: 'persona' | 'unio' | 'foto' | 'adreca' | 'nota'; id: string }
+  /** 4.7: una casa on ha viscut la persona (pestanya Adreces). Cal alguna dada. */
+  | { tipus: 'creaAdreca'; id?: string; nou?: string; persona: string; camps: CampsAdreca }
+  | { tipus: 'editaAdreca'; id: string; camps: CampsAdreca }
+  /** 4.7: una nota de la persona (pestanya Notes): text i títol opcional. */
+  | { tipus: 'creaNota'; id?: string; nou?: string; persona: string; camps: CampsNota }
+  | { tipus: 'editaNota'; id: string; camps: CampsNota }
   | { tipus: 'fixaPosicio'; disposicio: string; element: 'persona' | 'unio'; id: string; x: number; y: number; fixada?: boolean }
   | { tipus: 'desaDecisions'; valor: string }
   /**
@@ -62,8 +81,9 @@ export type Op =
   /**
    * Foto nova d'una persona (3.4). `imatge`: el JPEG ja reduït, en base64 (sense «data:»). L'Apps Script el desa a la
    * carpeta privada de Drive i a la pestanya Fotos només hi queden l'id del fitxer, la miniatura i les dades.
+   * 4.7: `format` (carnet o cos sencer, columna «tipus») i `quan` (edat o any).
    */
-  | { tipus: 'pujaFoto'; id?: string; nou?: string; persona: string; imatge: string; miniatura: string; mini_v: string; retall?: string; amplada: number; alcada: number; peu?: string; data?: string; principal?: boolean; nom?: string }
+  | { tipus: 'pujaFoto'; id?: string; nou?: string; persona: string; imatge: string; miniatura: string; mini_v: string; retall?: string; amplada: number; alcada: number; peu?: string; data?: string; principal?: boolean; nom?: string; format?: TipusFoto; quan?: string }
   | { tipus: 'editaFoto'; id: string; camps: CampsFoto }
   /**
    * 3.5: la persona `persona` d'aquest arbre és la mateixa que `id` de l'arbre `arbre` (pestanya Compartides).
@@ -110,7 +130,7 @@ export interface Canvi {
   /** Aparell (pestanya) que va fer el canvi (3.5), si se sap. */
   aparell?: string;
 }
-export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto' | 'compartida';
+export type Entitat = 'persona' | 'unio' | 'fill' | 'posicio' | 'config' | 'lloc' | 'foto' | 'compartida' | 'adreca' | 'nota';
 
 /**
  * La forma d'un lloc tal com es desa a les dades: «Caldes de Montbui (Vallès Oriental)», «Lió (França)»,
@@ -128,7 +148,7 @@ export interface RespostaRevisio {
   usuaris: string[];
   /** 3.5: arbres tocats des de la revisió demanada (de tot el full). */
   arbres?: string[];
-  /** 3.5: persones tocades («arbre/id»; una foto compta com la seva persona), per saber si una còpia d'un arbre ha quedat vella. */
+  /** 3.5: persones tocades («arbre/id»; una foto, una adreça o una nota compten com la seva persona), per saber si una còpia d'un arbre ha quedat vella. */
   persones?: string[];
 }
 

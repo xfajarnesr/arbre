@@ -17,6 +17,10 @@ export interface RawIndividual {
   sources?: string[];
   /** Motius de revisió (GEDCOM: _REVISAR). */
   revisar?: string[];
+  /** 4.7: cases on ha viscut (GEDCOM: RESI). */
+  residences?: { place?: string; street?: string; from?: string; to?: string; note?: string }[];
+  /** 4.7: notes amb títol (GEDCOM: NOTE amb _TITOL). */
+  notesList?: { title: string; text: string }[];
   pos?: Point; // coordenades GenoPro (y amunt)
 }
 
@@ -153,6 +157,15 @@ export function buildResult(raw: RawDoc, meta: { id: string; nom: string; fitxer
       fonts: r.sources ?? [],
       ...(r.revisar?.length ? { revisar: r.revisar } : {}),
       ...(r.occupations?.map(clean).filter(Boolean).length ? { professions: r.occupations.map(clean).filter(Boolean) } : {}),
+      ...(r.residences?.length
+        ? {
+            adreces: r.residences.map((a) => ({
+              ...(clean(a.place) ? { lloc: clean(a.place) } : {}), ...(a.street?.trim() ? { carrer: a.street.trim() } : {}),
+              ...(a.from ? { desDe: a.from } : {}), ...(a.to ? { finsA: a.to } : {}), ...(a.note?.trim() ? { nota: a.note.trim() } : {}),
+            })),
+          }
+        : {}),
+      ...(r.notesList?.length ? { notesLlista: r.notesList.map((n) => ({ ...(n.title ? { titol: n.title } : {}), text: n.text })) } : {}),
     };
     ordre.push(r.id);
     if (r.pos) posP[r.id] = { x: r.pos.x, y: -r.pos.y };

@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 const APP = resolve(import.meta.dirname, '../..');
 export const CODI_GS = resolve(APP, 'apps-script/Codi.gs');
 /** Funcions que han de ser globals a l'Apps Script (web app, activadors i menú «Executa»). */
-export const GLOBALS = ['doGet', 'doPost', 'preparaFull', 'copiaManual', 'copiaDiaria', 'instalaCopiaDiaria', 'provaLector', 'provaEscriptura', 'provaFotos', 'revisaFotos', 'ubicaLlocs', 'desfesUbicacio'];
+export const GLOBALS = ['doGet', 'doPost', 'preparaFull', 'copiaManual', 'copiaDiaria', 'instalaCopiaDiaria', 'provaLector', 'provaEscriptura', 'provaFotos', 'revisaFotos', 'ubicaLlocs', 'desfesUbicacio', 'migraNotes', 'desfesMigracioNotes'];
 const MARCA = '__VERSIO_PENDENT__';
 
 export async function generaCodiGs(): Promise<string> {

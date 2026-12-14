@@ -5,6 +5,48 @@ import { canonDate } from '../import/common';
 import type { Tree } from '../model/types';
 import { SEP } from '../sheet/schema';
 import type { Lloc } from './sessio';
+import type { FilaAdreca, FilaNota } from '../sheet/llistes';
+
+/** 4.7: una casa on ha viscut, al formulari. `id` buit = nova; `treta` = s'eliminarà en desar. */
+export interface ValorsAdreca {
+  id: string;
+  lloc: string;
+  carrer: string;
+  des_de: string;
+  fins_a: string;
+  nota: string;
+  treta?: boolean;
+}
+/** 4.7: una nota, al formulari. `id` = «@antiga» per a la nota d'abans (columna «notes» de Persones). */
+export interface ValorsNota {
+  id: string;
+  titol: string;
+  text: string;
+  treta?: boolean;
+}
+export const NOTA_ANTIGA = '@antiga';
+export const adrecaBuida = (): ValorsAdreca => ({ id: '', lloc: '', carrer: '', des_de: '', fins_a: '', nota: '' });
+export const notaBuida = (): ValorsNota => ({ id: '', titol: '', text: '' });
+export const adrecaPlena = (a: ValorsAdreca) => [a.lloc, a.carrer, a.des_de, a.fins_a, a.nota].some((x) => x.trim());
+export const notaPlena = (n: ValorsNota) => !!(n.titol.trim() || n.text.trim());
+/**
+ * 4.7: sempre hi ha d'haver un bloc buit al final per afegir-ne un altre. Retorna si n'ha afegit un.
+ */
+export function completaBuides(v: Pick<Valors, 'adreces' | 'notesLl'>): { adreca: boolean; nota: boolean } {
+  const vives = <T extends { treta?: boolean }>(xs: T[]) => xs.filter((x) => !x.treta);
+  const ad = vives(v.adreces), no = vives(v.notesLl);
+  const adreca = !ad.length || adrecaPlena(ad[ad.length - 1]);
+  const nota = !no.length || notaPlena(no[no.length - 1]);
+  if (adreca) v.adreces.push(adrecaBuida());
+  if (nota) v.notesLl.push(notaBuida());
+  return { adreca, nota };
+}
+/** Per saber si hi ha canvis: sense els blocs nous buits. */
+export const senseBuides = (v: Valors): Valors => ({
+  ...v,
+  adreces: v.adreces.filter((a) => a.id || (!a.treta && adrecaPlena(a))),
+  notesLl: v.notesLl.filter((n) => n.id || (!n.treta && notaPlena(n))),
+});
 
 export interface ValorsUnio {
   id: string;
@@ -37,6 +79,9 @@ export interface Valors {
   /** Motius, un per línia. */
   revisar: string;
   unions: ValorsUnio[];
+  /** 4.7: cases on ha viscut i notes (la d'abans, si n'hi ha, primer), amb un bloc buit al final. */
+  adreces: ValorsAdreca[];
+  notesLl: ValorsNota[];
 }
 
 /** La data al formulari: en català si la conversió d'anada i tornada és exacta; si no, el text del full. */
@@ -52,9 +97,9 @@ const llista = (s: string) => s.split(/\n|;/).map((x) => x.trim()).filter(Boolea
 
 export const unionsDe = (t: Tree, id: string) => Object.values(t.unions).filter((u) => u.parella.includes(id));
 
-export function valorsDe(t: Tree, id: string): Valors {
+export function valorsDe(t: Tree, id: string, llistes: { adreces?: FilaAdreca[]; notes?: FilaNota[] } = {}): Valors {
   const p = t.persones[id];
-  return {
+  const v: Valors = {
     noms: p.noms, cognom1: p.cognom1, cognom2: p.cognom2, sexe: p.sexe,
     naix_data: dataPerEditar(p.naixement.date), naix_lloc: p.naixement.place ?? '',
     difunt: !!p.defuncio.isDead, mort_data: dataPerEditar(p.defuncio.date), mort_lloc: p.defuncio.place ?? '', mort_causa: p.defuncio.causa ?? '',
@@ -64,7 +109,14 @@ export function valorsDe(t: Tree, id: string): Valors {
       id: u.id, tipus: u.tipus, data: dataPerEditar(u.data?.date), lloc: u.data?.place ?? '', notes: u.notes ?? '',
       divorci: !!u.divorci, div_data: dataPerEditar(u.divorci?.date), div_lloc: u.divorci?.place ?? '',
     })),
+    adreces: (llistes.adreces ?? []).filter((a) => !a.forana).map((a) => ({ id: a.id, lloc: a.lloc, carrer: a.carrer, des_de: dataPerEditar(a.desDe), fins_a: dataPerEditar(a.finsA), nota: a.nota })),
+    notesLl: [
+      ...(p.notes ? [{ id: NOTA_ANTIGA, titol: '', text: p.notes }] : []),
+      ...(llistes.notes ?? []).filter((n) => !n.forana).map((n) => ({ id: n.id, titol: n.titol, text: n.text })),
+    ],
   };
+  completaBuides(v);
+  return v;
 }
 
 export const pla = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -154,6 +206,14 @@ export function operacions(id: string, inicial: Valors, ara: Valors, llocs: Lloc
   // Posar una data o un lloc de defunció vol dir que és difunt.
   if ((camps.mort_data || camps.mort_lloc || camps.mort_causa) && !ara.difunt) camps.difunt = true;
   if (llista(ara.fonts) !== llista(inicial.fonts)) camps.fonts = llista(ara.fonts);
+  // 4.7: la nota d'abans. Si es toca, passa a la pestanya Notes (i la columna es buida); si es treu, es buida.
+  const antiga = (ara.notesLl ?? []).find((n) => n.id === NOTA_ANTIGA);
+  const antigaIni = (inicial.notesLl ?? []).find((n) => n.id === NOTA_ANTIGA);
+  const notesOps: Op[] = [];
+  if (antiga && antigaIni && (antiga.treta || !notaPlena(antiga) || text(antiga.text) !== text(antigaIni.text) || text(antiga.titol))) {
+    camps.notes = '';
+    if (!antiga.treta && notaPlena(antiga)) notesOps.push({ tipus: 'creaNota', persona: id, camps: { ...(text(antiga.titol) ? { titol: text(antiga.titol) } : {}), text: text(antiga.text) } });
+  }
   const marca = (v: Valors) => (v.marcaRevisar ? llista(v.revisar) || 'per revisar' : '');
   if (marca(ara) !== marca(inicial)) camps.revisar = marca(ara);
 
@@ -174,6 +234,47 @@ export function operacions(id: string, inicial: Valors, ara: Valors, llocs: Lloc
     if ((c.div_data || c.div_lloc) && !u.divorci) c.divorci = true;
     if (Object.keys(c).length) ops.push({ tipus: 'editaUnio', id: u.id, camps: c });
   }
+  // 4.7: cases on ha viscut.
+  (ara.adreces ?? []).forEach((a, i) => {
+    const k = (c: string) => `adr.${i}.${c}`;
+    const ini = a.id ? (inicial.adreces ?? []).find((x) => x.id === a.id) : undefined;
+    const valor = (c: 'lloc' | 'carrer' | 'des_de' | 'fins_a' | 'nota'): string | null => {
+      const v = text(a[c]);
+      if (!v) return null;
+      return c === 'lloc' ? lloc(v, k(c)) : c === 'des_de' || c === 'fins_a' ? data(v, k(c)) : v;
+    };
+    const cs = ['lloc', 'carrer', 'des_de', 'fins_a', 'nota'] as const;
+    if (!a.id) {
+      if (a.treta || !adrecaPlena(a)) return;
+      const c = Object.fromEntries(cs.map((x) => [x, valor(x)]).filter(([, v]) => v));
+      ops.push({ tipus: 'creaAdreca', persona: id, camps: c });
+    } else if (ini) {
+      if (a.treta || !adrecaPlena(a)) return void ops.push({ tipus: 'elimina', entitat: 'adreca', id: a.id });
+      const c: Record<string, string | null> = {};
+      for (const x of cs) if (text(a[x]) !== text(ini[x])) c[x] = valor(x);
+      if (Object.keys(c).length) ops.push({ tipus: 'editaAdreca', id: a.id, camps: c });
+    }
+  });
+  // 4.7: notes de la pestanya Notes.
+  for (const n of ara.notesLl ?? []) {
+    if (n.id === NOTA_ANTIGA) continue;
+    const net = { titol: text(n.titol), text: text(n.text) };
+    if (!n.id) {
+      if (!n.treta && notaPlena(n)) notesOps.push({ tipus: 'creaNota', persona: id, camps: { ...(net.titol ? { titol: net.titol } : {}), text: net.text } });
+      continue;
+    }
+    const ini = (inicial.notesLl ?? []).find((x) => x.id === n.id);
+    if (!ini) continue;
+    if (n.treta || !notaPlena(n)) notesOps.push({ tipus: 'elimina', entitat: 'nota', id: n.id });
+    else {
+      const c: Record<string, string | null> = {};
+      if (net.titol !== text(ini.titol)) c.titol = net.titol || null;
+      if (net.text !== text(ini.text)) c.text = net.text || null;
+      if (Object.keys(c).length) notesOps.push({ tipus: 'editaNota', id: n.id, camps: c });
+    }
+  }
+  if (Object.keys(camps).length && !ops.some((o) => o.tipus === 'editaPersona')) ops.unshift({ tipus: 'editaPersona', id, camps });
+  ops.push(...notesOps);
   // Els llocs nous que es fan servir es creen a la mateixa petició (i es desfan amb ella).
   ops.unshift(
     ...[...usats.values()].map((n): Op => ({ tipus: 'creaLloc', nom_local: n.nomLocal.trim(), ...(n.ambit.trim() ? { ambit: n.ambit.trim() } : {}), ...(n.pais?.trim() ? { pais: n.pais.trim() } : {}) })),

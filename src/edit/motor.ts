@@ -10,7 +10,13 @@ import {
   CAMPS_FOTO,
   CAMPS_PERSONA,
   MAX_FOTO_B64,
-  MAX_FOTOS,
+  MAX_FOTOS_TIPUS,
+  TIPUS_FOTO,
+  tipusFoto,
+  CAMPS_ADRECA,
+  CAMPS_NOTA,
+  type CampsAdreca,
+  type CampsNota,
   MAX_MINI,
   CAMPS_UNIO,
   CAMPS_LLOC,
@@ -38,7 +44,7 @@ const MAX_OPS = 50;
 const MAX_TEXT = 5000;
 const MAX_DECISIONS = 45000;
 const TIPUS_UNIO = ['matrimoni', 'parella', 'desconegut'];
-const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'editaLloc', 'fusionaLlocs', 'pujaFoto', 'editaFoto', 'comparteix', 'desfes'];
+const OPS: Op['tipus'][] = ['editaPersona', 'editaUnio', 'creaPersona', 'creaUnio', 'afegeixFill', 'treuFill', 'posaParella', 'treuParella', 'elimina', 'recupera', 'fixaPosicio', 'desaDecisions', 'creaLloc', 'editaLloc', 'fusionaLlocs', 'pujaFoto', 'editaFoto', 'creaAdreca', 'editaAdreca', 'creaNota', 'editaNota', 'comparteix', 'desfes'];
 
 /**
  * Serveis de fora del full que alguna operació necessita. A l'Apps Script, desar la imatge d'una foto a Drive
@@ -59,7 +65,7 @@ class Estat {
     return (this.t[tab] ??= new Taula(tab, this.m.llegeix(tab)));
   }
   bolca(): void {
-    for (const tab of ['Llocs', 'Persones', 'Unions', 'Fills', 'Posicions', 'Fotos', 'Compartides', 'Canvis', 'Config'] as TabName[]) {
+    for (const tab of ['Llocs', 'Persones', 'Unions', 'Fills', 'Posicions', 'Fotos', 'Adreces', 'Notes', 'Compartides', 'Canvis', 'Config'] as TabName[]) {
       const t = this.t[tab];
       if (t?.canviada) t.bolca(this.m);
     }
@@ -178,7 +184,21 @@ export function revisioDe(m: Magatzem, arbre: string, des: number): { revisio: n
   const arbres = new Set(nous.map((c) => c.arbre));
   const persones = new Set<string>();
   let fotos: Taula | null = null;
+  const llistes: Partial<Record<'adreca' | 'nota', Taula | null>> = {};
   for (const c of nous) {
+    if (c.entitat === 'adreca' || c.entitat === 'nota') {
+      // 4.7: una adreça o una nota compta com la seva persona.
+      if (llistes[c.entitat] === undefined) {
+        try {
+          llistes[c.entitat] = E.taula(c.entitat === 'adreca' ? 'Adreces' : 'Notes');
+        } catch {
+          llistes[c.entitat] = null;
+        }
+      }
+      const T = llistes[c.entitat];
+      const i = T ? T.troba((k) => T.txt(k, 'arbre') === c.arbre && T.txt(k, 'id') === c.id_entitat) : -1;
+      if (T && i >= 0) persones.add(`${c.arbre}/${T.txt(i, 'persona')}`);
+    }
     if (c.entitat === 'persona') persones.add(`${c.arbre}/${c.id_entitat}`);
     if (c.entitat === 'compartida') {
       const [, a, p] = c.id_entitat.split('/');
@@ -213,7 +233,17 @@ export function historialDe(m: Magatzem, arbre: string, persona: string, maxim =
   } catch {
     /* full sense pestanya Fotos */
   }
+  const llistes: Record<'adreca' | 'nota', Set<string>> = { adreca: new Set(), nota: new Set() };
+  for (const [ent, tab] of [['adreca', 'Adreces'], ['nota', 'Notes']] as const) {
+    try {
+      const T = E.taula(tab);
+      for (let i = 0; i < T.files.length; i++) if (T.txt(i, 'arbre') === arbre && T.txt(i, 'persona') === persona) llistes[ent].add(T.txt(i, 'id'));
+    } catch {
+      /* full sense la pestanya (4.7) */
+    }
+  }
   const toca = (c: Canvi) =>
+    ((c.entitat === 'adreca' || c.entitat === 'nota') && llistes[c.entitat].has(c.id_entitat)) ||
     (c.entitat === 'compartida' && c.id_entitat.endsWith(`/${arbre}/${persona}`)) ||
     (c.entitat === 'foto' && fotos.has(c.id_entitat)) ||
     (c.entitat === 'persona' && c.id_entitat === persona) ||
@@ -238,7 +268,7 @@ export function aplicaCanvis(m: Magatzem, canvis: Canvi[]): void {
   const E = new Estat(m);
   for (const c of canvis) {
     if (c.camp === CAMP_FILA) continue;
-    const tab = ({ persona: 'Persones', unio: 'Unions', fill: 'Fills', config: 'Config', lloc: 'Llocs', posicio: 'Posicions', foto: 'Fotos', compartida: 'Compartides' } as const)[c.entitat];
+    const tab = ({ persona: 'Persones', unio: 'Unions', fill: 'Fills', config: 'Config', lloc: 'Llocs', posicio: 'Posicions', foto: 'Fotos', compartida: 'Compartides', adreca: 'Adreces', nota: 'Notes' } as const)[c.entitat];
     let T: Taula;
     try {
       T = E.taula(tab);
@@ -601,11 +631,11 @@ class Ctx {
       }
       case 'elimina':
       case 'recupera': {
-        if (op.entitat !== 'persona' && op.entitat !== 'unio' && op.entitat !== 'foto') throw err('peticio', 'Només es poden eliminar persones, unions o fotos.');
-        const T = op.entitat === 'persona' ? P : op.entitat === 'unio' ? U : this.Fo;
+        if (!['persona', 'unio', 'foto', 'adreca', 'nota'].includes(op.entitat)) throw err('peticio', 'Només es poden eliminar persones, unions, fotos, adreces o notes.');
+        const T = op.entitat === 'persona' ? P : op.entitat === 'unio' ? U : op.entitat === 'foto' ? this.Fo : this.llista(op.entitat);
         const id = this.resol(op.id, 'l\'id');
         const i = this.fila(T, id);
-        const nom = op.entitat === 'persona' ? 'persona' : op.entitat === 'unio' ? 'unió' : 'foto';
+        const nom = ({ persona: 'persona', unio: 'unió', foto: 'foto', adreca: 'adreça', nota: 'nota' } as const)[op.entitat];
         if (i < 0) throw err('validacio', `No hi ha cap ${nom} «${id}» a l'arbre.`);
         const eliminada = T.bool(i, 'eliminada');
         if (op.tipus === 'elimina' && eliminada) throw err('validacio', `La ${nom} «${id}» ja està eliminada.`);
@@ -620,6 +650,7 @@ class Ctx {
           this.nomesCanonica(T.txt(i, 'persona'), 'Les seves fotos');
           this.abansFotos(T.txt(i, 'persona'));
         }
+        if (op.entitat === 'adreca' || op.entitat === 'nota') this.nomesCanonica(T.txt(i, 'persona'), op.entitat === 'adreca' ? 'Les seves adreces' : 'Les seves notes');
         this.posa(T, i, op.entitat, id, 'eliminada', op.tipus === 'elimina');
         return;
       }
@@ -703,9 +734,12 @@ class Ctx {
         const peu = this.text(op.peu, 'peu de foto');
         const data = this.text(op.data, 'data de la foto');
         if (data) this.avisos.push(...avisosData(data, 'data de la foto', this.ara));
+        if (op.format !== undefined && !(TIPUS_FOTO as readonly string[]).includes(op.format)) throw err('validacio', 'El tipus de foto ha de ser «carnet» o «cos».');
+        const quan = this.quan(op.quan);
         this.abansFotos(persona);
         const ja = this.fotosDe(persona);
-        const principal = op.principal ?? !ja.some((k) => Fo.bool(k, 'principal'));
+        const format = op.format ?? tipusFoto('', op.amplada, op.alcada);
+        const principal = op.principal ?? (format === 'carnet' && !ja.some((k) => Fo.bool(k, 'principal')));
         if (principal) for (const k of ja) if (Fo.bool(k, 'principal')) this.posa(Fo, k, 'foto', Fo.txt(k, 'id'), 'principal', false);
         const id = this.idNou(Fo, op, 'F', 'una foto');
         const nom = typeof op.nom === 'string' ? op.nom.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 60) : '';
@@ -713,10 +747,12 @@ class Ctx {
         const fila: Record<string, Cell> = {
           arbre: this.arbre, id, persona, fitxer: fitxer || null, principal, peu, data, pujada_per: this.acces.nom, pujada_el: this.ara.toISOString(),
           amplada: op.amplada, alcada: op.alcada, retall, mini_v: v, miniatura: mini, eliminada: false,
+          ...(Fo.te('tipus') ? { tipus: format } : {}), ...(quan && Fo.te('quan') ? { quan } : {}),
         };
+        if (quan && !Fo.te('quan')) throw err('config', 'Fotos: falta la columna «quan». Executa preparaFull a l\'Apps Script.');
         Fo.afegeix(fila);
         // La miniatura no va al registre (és la mateixa fila); la imatge, enlloc.
-        this.log('foto', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ persona, fitxer, principal, peu, data }).filter(([, x]) => x !== null && x !== '' && x !== false))));
+        this.log('foto', id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ persona, fitxer, principal, peu, data, tipus: Fo.te('tipus') ? format : null, quan }).filter(([, x]) => x !== null && x !== '' && x !== false))));
         return;
       }
       case 'editaFoto': {
@@ -726,6 +762,7 @@ class Ctx {
         if (i < 0) throw err('validacio', `No hi ha cap foto «${id}» a l'arbre.`);
         if (Fo.bool(i, 'eliminada')) throw err('validacio', `La foto «${id}» està eliminada.`);
         this.nomesCanonica(Fo.txt(i, 'persona'), 'Les seves fotos');
+        this.abansFotos(Fo.txt(i, 'persona'));
         const c = this.campsFoto(op.camps);
         if ('miniatura' in c !== 'mini_v' in c) throw err('validacio', 'Una miniatura nova necessita la seva versió (mini_v).');
         if (c.principal === true) {
@@ -734,9 +771,83 @@ class Ctx {
         for (const [k, v] of Object.entries(c)) this.posa(Fo, i, 'foto', id, k, v);
         return;
       }
+      case 'creaAdreca':
+      case 'creaNota': {
+        const ent = op.tipus === 'creaAdreca' ? 'adreca' : 'nota';
+        const persona = this.resol(op.persona, 'la persona');
+        const ip = this.viva(P, persona, 'persona');
+        this.nomesCanonica(persona, ent === 'adreca' ? 'Les seves adreces' : 'Les seves notes');
+        const T = this.llista(ent);
+        const camps = ent === 'adreca' ? this.campsAdreca(op.camps as CampsAdreca, ip) : this.campsNota(op.camps as CampsNota);
+        if (!Object.values(camps).some((v) => v !== null && v !== '')) throw err('validacio', ent === 'adreca' ? 'Una adreça nova necessita alguna dada (el lloc, el carrer o les dates).' : 'Una nota nova necessita el text (o el títol).');
+        const id = this.idNou(T, op, ent === 'adreca' ? 'A' : 'N', ent === 'adreca' ? 'una adreça' : 'una nota');
+        let max = 0;
+        for (let k = 0; k < T.files.length; k++) if (T.txt(k, 'arbre') === this.arbre && T.txt(k, 'persona') === persona) max = Math.max(max, Number(T.txt(k, 'ordre')) || 0);
+        T.afegeix({ arbre: this.arbre, id, persona, ordre: max + 1, ...camps, eliminada: false });
+        this.log(ent, id, CAMP_FILA, '', JSON.stringify(Object.fromEntries(Object.entries({ persona, ordre: max + 1, ...camps }).filter(([, v]) => v !== null && v !== ''))));
+        return;
+      }
+      case 'editaAdreca':
+      case 'editaNota': {
+        const ent = op.tipus === 'editaAdreca' ? 'adreca' : 'nota';
+        const T = this.llista(ent);
+        const id = this.resol(op.id, ent === 'adreca' ? 'l\'id de l\'adreça' : 'l\'id de la nota');
+        const i = this.fila(T, id);
+        const nom = ent === 'adreca' ? 'adreça' : 'nota';
+        if (i < 0) throw err('validacio', `No hi ha cap ${nom} «${id}» a l'arbre.`);
+        if (T.bool(i, 'eliminada')) throw err('validacio', `L'${nom} «${id}» està eliminada.`.replace('L\'nota', 'La nota'));
+        const persona = T.txt(i, 'persona');
+        this.nomesCanonica(persona, ent === 'adreca' ? 'Les seves adreces' : 'Les seves notes');
+        const camps = ent === 'adreca' ? this.campsAdreca(op.camps as CampsAdreca, this.fila(P, persona), i) : this.campsNota(op.camps as CampsNota);
+        for (const [k, v] of Object.entries(camps)) this.posa(T, i, ent, id, k, v);
+        const cols = ent === 'adreca' ? CAMPS_ADRECA : CAMPS_NOTA;
+        if (!cols.some((c) => T.txt(i, c))) throw err('validacio', ent === 'adreca' ? 'L\'adreça quedaria buida: per treure-la, elimina-la.' : 'La nota quedaria buida: per treure-la, elimina-la.');
+        return;
+      }
       case 'desfes':
         throw err('peticio', 'Desfer ha d\'anar sol a la petició.');
     }
+  }
+
+  // ── Adreces i notes (4.7) ───────────────────────────────────────────────
+  private llista(ent: 'adreca' | 'nota'): Taula {
+    const T = this.E.taula(ent === 'adreca' ? 'Adreces' : 'Notes');
+    T.col('eliminada');
+    return T;
+  }
+  /** Camps d'una adreça; `ip`: fila de la persona (per als avisos de dates); `ia`: fila de l'adreça si ja existeix. */
+  private campsAdreca(camps: CampsAdreca | undefined, ip: number, ia = -1): Record<string, Cell> {
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps de l\'adreça.');
+    const out: Record<string, Cell> = {};
+    const noms: Record<string, string> = { lloc: 'lloc', carrer: 'carrer i número', des_de: 'des de', fins_a: 'fins a', nota: 'nota de l\'adreça' };
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_ADRECA as readonly string[]).includes(k)) throw err('peticio', `Adreces no té el camp editable «${k}».`);
+      out[k] = this.text(v, noms[k]);
+      if ((k === 'des_de' || k === 'fins_a') && out[k]) this.avisos.push(...avisosData(String(out[k]), `Adreça, ${noms[k]}`, this.ara));
+      if (k === 'lloc' && out[k]) this.comprovaLloc(String(out[k]));
+    }
+    // Avisos de coherència: «fins a» abans de «des de», o anys fora de la vida de la persona.
+    const T = ia >= 0 ? this.llista('adreca') : null;
+    const val = (k: string) => (k in out ? String(out[k] ?? '') : T ? T.txt(ia, k) : '');
+    const des = parseDate(val('des_de')).year, fins = parseDate(val('fins_a')).year;
+    if (des !== undefined && fins !== undefined && fins < des) this.avisos.push(`Adreça: «fins a» (${fins}) és abans de «des de» (${des}).`);
+    if (ip >= 0) {
+      const naix = parseDate(this.P.txt(ip, 'naix_data')).year, mort = parseDate(this.P.txt(ip, 'mort_data')).year;
+      const nom = this.nom(this.P.txt(ip, 'id'));
+      if (naix !== undefined && ((des !== undefined && des < naix) || (fins !== undefined && fins < naix))) this.avisos.push(`Adreça de ${nom}: hi viu abans de néixer (${naix}).`);
+      if (mort !== undefined && des !== undefined && des > mort) this.avisos.push(`Adreça de ${nom}: hi va a viure després de morir (${mort}).`);
+    }
+    return out;
+  }
+  private campsNota(camps: CampsNota | undefined): Record<string, Cell> {
+    if (!camps || typeof camps !== 'object') throw err('peticio', 'Falten els camps de la nota.');
+    const out: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(camps)) {
+      if (!(CAMPS_NOTA as readonly string[]).includes(k)) throw err('peticio', `Notes no té el camp editable «${k}».`);
+      out[k] = this.text(v, k === 'titol' ? 'títol de la nota' : 'nota');
+      if (k === 'titol' && out[k] && String(out[k]).includes('\n')) throw err('validacio', 'El títol de la nota ha de ser d\'una sola línia.');
+    }
+    return out;
   }
 
   // ── Persones compartides (3.5) ──────────────────────────────────────────
@@ -817,20 +928,33 @@ class Ctx {
     T.col('eliminada');
     return T;
   }
-  /** 4.2: fotos actives de cada persona tocada abans de l'operació (per al límit de MAX_FOTOS). */
-  private fotosAbans = new Map<string, number>();
+  /** 4.2 (4.7: per tipus): fotos actives de cada persona tocada abans de l'operació (per al límit de MAX_FOTOS_TIPUS). */
+  private fotosAbans = new Map<string, Record<string, number>>();
   private abansFotos(persona: string) {
-    if (!this.fotosAbans.has(persona)) this.fotosAbans.set(persona, this.fotosDe(persona).length);
+    if (!this.fotosAbans.has(persona)) this.fotosAbans.set(persona, this.comptaFotos(persona));
+  }
+  private tipusDe(k: number): string {
+    const Fo = this.Fo;
+    return tipusFoto(Fo.txt(k, 'tipus'), Number(Fo.txt(k, 'amplada')) || 0, Number(Fo.txt(k, 'alcada')) || 0);
+  }
+  private comptaFotos(persona: string): Record<string, number> {
+    const n: Record<string, number> = { carnet: 0, cos: 0 };
+    for (const k of this.fotosDe(persona)) n[this.tipusDe(k)]++;
+    return n;
   }
   /**
    * Al final de la petició (així «Canvia-la» = pujar la nova i treure la vella, a la mateixa petició, funciona):
-   * cap persona no pot quedar amb més de MAX_FOTOS fotos actives, excepte si ja en tenia més abans i no n'ha guanyat.
+   * cap persona no pot quedar amb més de MAX_FOTOS_TIPUS fotos actives d'un tipus (carnet, cos sencer), excepte si ja
+   * en tenia més abans i no n'ha guanyat.
    */
   comprovaFotos() {
     for (const [persona, abans] of this.fotosAbans) {
-      const ara = this.fotosDe(persona).length;
-      if (ara > MAX_FOTOS && ara > abans)
-        throw err('validacio', `${this.nom(persona)} ja té ${abans} ${abans === 1 ? 'foto' : 'fotos'}. Cada persona en pot tenir com a molt ${MAX_FOTOS}: la de carnet i una de cos sencer. Fes servir «Canvia-la» o treu-ne una abans d'afegir-ne una altra.`);
+      const ara = this.comptaFotos(persona);
+      for (const t of TIPUS_FOTO)
+        if (ara[t] > MAX_FOTOS_TIPUS && ara[t] > abans[t]) {
+          const que = t === 'carnet' ? 'de carnet' : 'de cos sencer';
+          throw err('validacio', `${this.nom(persona)} ja té ${abans[t]} ${abans[t] === 1 ? 'foto' : 'fotos'} ${que}. Cada persona en pot tenir com a molt ${MAX_FOTOS_TIPUS} ${que} (i ${MAX_FOTOS_TIPUS} de l'altre tipus). Treu-ne una o fes servir «Canvia-la».`);
+        }
     }
   }
   /** 4.2: avisa si el divorci és abans de la unió. */
@@ -845,6 +969,12 @@ class Ctx {
     const out: number[] = [];
     for (let k = 0; k < Fo.files.length; k++) if (Fo.txt(k, 'arbre') === this.arbre && Fo.txt(k, 'persona') === persona && !Fo.bool(k, 'eliminada')) out.push(k);
     return out;
+  }
+  /** 4.7: edat o any de la foto, text curt («12 anys», «1955», «c. 1960»). */
+  private quan(v: unknown): string | null {
+    const t = this.text(v ?? null, 'edat o any de la foto');
+    if (t && (t.length > 40 || t.includes('\n'))) throw err('validacio', 'L\'edat o l\'any de la foto ha de ser un text curt («12 anys», «1955»).');
+    return t;
   }
   private miniatura(v: unknown): string {
     if (typeof v !== 'string' || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(v)) throw err('validacio', 'La miniatura ha de ser un JPEG (data:image/jpeg;base64,…).');
@@ -873,6 +1003,10 @@ class Ctx {
       } else if (k === 'miniatura') out[k] = this.miniatura(v);
       else if (k === 'mini_v') out[k] = this.miniV(v);
       else if (k === 'retall') out[k] = this.retall(v);
+      else if (k === 'tipus') {
+        if (!(TIPUS_FOTO as readonly string[]).includes(String(v))) throw err('validacio', 'El tipus de foto ha de ser «carnet» o «cos».');
+        out[k] = String(v);
+      } else if (k === 'quan') out[k] = this.quan(v);
       else {
         out[k] = this.text(v, k === 'peu' ? 'peu de foto' : 'data de la foto');
         if (k === 'data' && out[k]) this.avisos.push(...avisosData(String(out[k]), 'data de la foto', this.ara));
@@ -902,11 +1036,21 @@ class Ctx {
   }
   /** Canvia les referències a un lloc (totes les files de l'arbre, també les eliminades: si es recuperen, han de quadrar). */
   private canviaReferencies(abans: string, despres: string) {
-    for (const [T, cols, ent] of [[this.P, REFERENCIES_LLOC.Persones, 'persona'], [this.U, REFERENCIES_LLOC.Unions, 'unio']] as [Taula, readonly string[], Entitat][])
+    for (const [T, cols, ent] of [[this.P, REFERENCIES_LLOC.Persones, 'persona'], [this.U, REFERENCIES_LLOC.Unions, 'unio'], [this.adrecesSiN(), REFERENCIES_LLOC.Adreces, 'adreca']] as [Taula | null, readonly string[], Entitat][]) {
+      if (!T) continue;
       for (let i = 0; i < T.files.length; i++) {
         if (T.txt(i, 'arbre') !== this.arbre) continue;
         for (const c of cols) if (T.te(c) && T.txt(i, c) === abans) this.posa(T, i, ent, T.txt(i, 'id'), c, despres);
       }
+    }
+  }
+  /** 4.7: la pestanya Adreces, si el full ja la té (un full d'abans de preparaFull no). */
+  private adrecesSiN(): Taula | null {
+    try {
+      return this.E.taula('Adreces');
+    } catch {
+      return null;
+    }
   }
   private editaLloc(nom: string, camps: CampsLloc | undefined) {
     const L = this.L;
@@ -968,8 +1112,8 @@ class Ctx {
   /** Quantes persones i unions actives fan servir un lloc. */
   private usosLloc(nom: string): number {
     let n = 0;
-    for (const [T, cols] of [[this.P, ['naix_lloc', 'mort_lloc']], [this.U, ['lloc', 'div_lloc']]] as [Taula, string[]][])
-      for (let i = 0; i < T.files.length; i++)
+    for (const [T, cols] of [[this.P, ['naix_lloc', 'mort_lloc']], [this.U, ['lloc', 'div_lloc']], [this.adrecesSiN(), ['lloc']]] as [Taula | null, string[]][])
+      if (T) for (let i = 0; i < T.files.length; i++)
         if (T.txt(i, 'arbre') === this.arbre && !T.bool(i, 'eliminada') && cols.some((c) => T.txt(i, c) === nom)) n++;
     return n;
   }
@@ -1054,6 +1198,11 @@ class Ctx {
         return { T: this.E.taula('Llocs'), i: this.filaLloc(c.id_entitat) };
       case 'foto':
         return { T: this.Fo, i: this.fila(this.Fo, c.id_entitat) };
+      case 'adreca':
+      case 'nota': {
+        const T = this.llista(c.entitat);
+        return { T, i: this.fila(T, c.id_entitat) };
+      }
       case 'compartida': {
         const Co = this.Co;
         const [g, a, p] = c.id_entitat.split('/');

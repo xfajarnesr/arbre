@@ -35,6 +35,25 @@ export interface Person {
   revisar?: string[];
   /** Professions o oficis (4.2; GEDCOM OCCU, un per professió). */
   professions?: string[];
+  /** Cases on ha viscut (4.7; pestanya Adreces, GEDCOM RESI), en l'ordre de la pestanya. */
+  adreces?: Residencia[];
+  /** Notes de la pestanya Notes (4.7; GEDCOM NOTE amb _TITOL). `notes` és la nota d'abans (columna de Persones). */
+  notesLlista?: Nota[];
+}
+
+/** Una casa on ha viscut una persona (4.7). Les dates, en text GEDCOM. */
+export interface Residencia {
+  lloc?: string;
+  carrer?: string;
+  desDe?: string;
+  finsA?: string;
+  nota?: string;
+}
+
+/** Una nota d'una persona (4.7): text i títol opcional. */
+export interface Nota {
+  titol?: string;
+  text: string;
 }
 
 export type UnionType = 'matrimoni' | 'parella' | 'desconegut';

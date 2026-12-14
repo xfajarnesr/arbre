@@ -1,6 +1,6 @@
 // Importador GEDCOM tolerant amb les exportacions de GenoPro (ANSI, POSITION, PEDIGREELINK, Marriage, PLAC…).
 import type { ImportResult } from '../model/types';
-import { buildResult, parsePoint, type RawDoc, type RawFamily, type RawIndividual } from './common';
+import { buildResult, canonDate, parsePoint, type RawDoc, type RawFamily, type RawIndividual } from './common';
 
 export interface GedNode {
   level: number;
@@ -61,6 +61,14 @@ const val = (n: GedNode | undefined, ...path: string[]) => {
 };
 const ref = (s?: string) => s?.replace(/^@|@$/g, '').trim() || undefined;
 
+/** 4.7: DATE d'una RESI → [des de, fins a]. «FROM a TO b», «FROM a», «TO b»; una data sola es pren com a «des de». */
+function periode(d?: string): [string | undefined, string | undefined] {
+  if (!d) return [undefined, undefined];
+  const m = d.trim().match(/^(?:FROM\s+(.+?))?\s*(?:\bTO\s+(.+))?$/i);
+  if (m && (m[1] || m[2])) return [m[1] ? canonDate(m[1]) : undefined, m[2] ? canonDate(m[2]) : undefined];
+  return [canonDate(d), undefined];
+}
+
 export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string; fitxer: string; layoutNom: string }): ImportResult {
   const roots = parseGedcomLines(decodeGedcom(bytes));
   const avisos: string[] = [];
@@ -99,7 +107,15 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
       }
       const birt = child(r, 'BIRT');
       const deat = child(r, 'DEAT');
-      const notes = r.children.filter((c) => c.tag === 'NOTE').map((c) => c.value.trim());
+      // 4.7: les NOTE amb _TITOL són les de la pestanya Notes; les altres, la nota d'abans (com sempre).
+      const notes = r.children.filter((c) => c.tag === 'NOTE' && !child(c, '_TITOL')).map((c) => c.value.trim());
+      const notesList = r.children.filter((c) => c.tag === 'NOTE' && child(c, '_TITOL')).map((c) => ({ title: child(c, '_TITOL')!.value.trim(), text: c.value.trim() }));
+      const residences = r.children.filter((c) => c.tag === 'RESI').map((c) => {
+        const [desDe, finsA] = periode(val(c, 'DATE'));
+        const addr = child(c, 'ADDR');
+        const carrer = addr ? addr.value.trim() || ['ADR1', 'ADR2', 'CITY'].map((t) => val(addr, t)).filter(Boolean).join(', ') : '';
+        return { place: placeOf(c), street: carrer || undefined, from: desDe, to: finsA, note: val(c, 'NOTE') };
+      });
       individuals.push({
         id: r.xref,
         first,
@@ -115,6 +131,8 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
         // Professions: «1 OCCU text» (estàndard). Una línia per professió; una que en porti diverses amb «;» es parteix.
         occupations: r.children.filter((c) => c.tag === 'OCCU').flatMap((c) => c.value.split(';')).map((x) => x.trim()).filter(Boolean),
         notes: notes.join('\n'),
+        ...(notesList.length ? { notesList } : {}),
+        ...(residences.length ? { residences } : {}),
         sources: r.children.filter((c) => c.tag === 'SOUR').map((c) => c.value.trim()).filter(Boolean),
         revisar: r.children.filter((c) => c.tag === '_REVISAR').map((c) => c.value.trim()).filter(Boolean),
         pos: parsePoint(val(r, 'POSITION')),

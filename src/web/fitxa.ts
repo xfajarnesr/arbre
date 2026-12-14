@@ -7,7 +7,8 @@ import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
 import type { Tree } from '../model/types';
-import { cercaLlocs, llocExacte, nomLlocNou, operacions, parteixLloc, pla, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsUnio } from './formulari';
+import { adrecaBuida, cercaLlocs, completaBuides, llocExacte, NOTA_ANTIGA, nomLlocNou, notaBuida, operacions, parteixLloc, pla, senseBuides, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsAdreca, type ValorsNota, type ValorsUnio } from './formulari';
+import { periode } from '../sheet/llistes';
 import type { FotosUi } from './fotos';
 import type { Resultat, Sessio } from './sessio';
 
@@ -51,7 +52,7 @@ export interface AccionsArbres {
 
 const buit = (): Valors => ({
   noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', mort_causa: '', professio: '',
-  notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [],
+  notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [], adreces: [adrecaBuida()], notesLl: [notaBuida()],
 });
 
 /** Edició a mitges, per no perdre-la si cal recarregar. */
@@ -98,6 +99,7 @@ const CAMPS: Record<string, string> = {
   tipus: 'Tipus', subtipus: 'Subtipus', data: 'Data', lloc: 'Lloc', eliminada: 'Eliminada', parella1: 'Parella', parella2: 'Parella', ordre: 'Ordre',
   peu: 'Peu de foto', principal: 'Principal',
   professio: 'Professió', mort_causa: 'Causa de la mort', divorci: 'Divorci', div_data: 'Data del divorci', div_lloc: 'Lloc del divorci',
+  carrer: 'Carrer i número', des_de: 'Des de', fins_a: 'Fins a', nota: 'Nota', titol: 'Títol', text: 'Text', quan: 'Edat o any',
 };
 
 export interface Fitxa extends Detall {
@@ -118,7 +120,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   /** Confirmació d'eliminar (3.3). */
   let eliminant: { persona: string; amb: boolean } | null = null;
 
-  const brut = () => !!edicio && (JSON.stringify(edicio.ara) !== JSON.stringify(edicio.inicial) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
+  const brut = () => !!edicio && (JSON.stringify(senseBuides(edicio.ara)) !== JSON.stringify(senseBuides(edicio.inicial)) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
+  /** 4.7: els valors del formulari d'una persona, amb les seves adreces i notes (de la pestanya, amb els ids). */
+  const valors = (id: string) => valorsDe(sessio.tree, id, { adreces: sessio.adrecesDe(id), notes: sessio.notesDe(id) });
   /** Arbres d'altres codis carregats per al mode «És a un altre arbre». */
   const altres = new Map<string, Tree | { error: string } | 'carregant'>();
 
@@ -163,10 +167,29 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       eines.llista('Pares', eines.pares(persona)) +
       eines.llista('Germans', eines.germans(persona)) +
       eines.llista('Fills', eines.fills(persona)) +
-      bloc('Notes', p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '') +
+      bloc('Cases on ha viscut', adrecesHtml(p.adreces ?? [])) +
+      bloc('Notes', notesHtml(p.notes, p.notesLlista ?? [])) +
       bloc('Fonts', p.fonts.length ? `<ul class="fonts">${p.fonts.map((f) => `<li>${esc(sessio.font(f))}</li>`).join('')}</ul>` : '') +
       (sessio.editor ? mapaHtml() + historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
     );
+  }
+
+  // ── Adreces i notes (4.7) ───────────────────────────────────────────────
+  function adrecesHtml(as: NonNullable<Tree['persones'][string]['adreces']>): string {
+    if (!as.length) return '';
+    return `<ul class="adreces">${as
+      .map((a) => {
+        const quan = periode(a.desDe ? gedcomACa(a.desDe) : '', a.finsA ? gedcomACa(a.finsA) : '');
+        const cap = [a.lloc, a.carrer].filter((x): x is string => !!x).map(esc).join(' · ') || '<i>Lloc desconegut</i>';
+        return `<li>${cap}${quan ? `<br><small>${esc(quan)}</small>` : ''}${a.nota ? `<p class="notes">${esc(a.nota)}</p>` : ''}</li>`;
+      })
+      .join('')}</ul>`;
+  }
+  function notesHtml(antiga: string, ns: NonNullable<Tree['persones'][string]['notesLlista']>): string {
+    const totes = [...(antiga ? [{ text: antiga }] : []), ...ns] as { titol?: string; text: string }[];
+    if (!totes.length) return '';
+    if (totes.length === 1 && !totes[0].titol) return `<p class="notes">${esc(totes[0].text)}</p>`;
+    return `<ul class="notesll">${totes.map((n) => `<li>${n.titol ? `<b>${esc(n.titol)}</b>` : ''}${n.text ? `<span class="notes">${esc(n.text)}</span>` : ''}</li>`).join('')}</ul>`;
   }
 
   // ── Persones compartides (3.5) ──────────────────────────────────────────
@@ -201,6 +224,11 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       return 'Enllaç entre arbres';
     }
     if (c.entitat === 'lloc') return `Lloc ${c.camp === '(fila)' ? 'nou' : ''} «${esc(c.id_entitat)}»`;
+    if (c.entitat === 'adreca' || c.entitat === 'nota') {
+      const que = c.entitat === 'adreca' ? 'Adreça' : 'Nota';
+      if (c.camp === '(fila)') return `${que} afegida`;
+      if (c.camp === 'eliminada') return /^true$/i.test(c.valor_nou) ? `${que} treta` : `${que} recuperada`;
+    }
     if (c.entitat === 'foto') {
       if (c.camp === '(fila)') return 'Foto afegida';
       if (c.camp === 'miniatura') return 'Foto: miniatura retallada de nou';
@@ -209,10 +237,10 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     }
     const qui =
       c.entitat === 'persona' ? (c.id_entitat === persona ? '' : `${nomDe(c.id_entitat)}: `)
-      : c.entitat === 'unio' ? `${unioNom(c.id_entitat)}: ` : c.entitat === 'foto' ? 'Foto: ' : 'Filiació: ';
+      : c.entitat === 'unio' ? `${unioNom(c.id_entitat)}: ` : c.entitat === 'foto' ? 'Foto: ' : c.entitat === 'adreca' ? 'Adreça: ' : c.entitat === 'nota' ? 'Nota: ' : 'Filiació: ';
     if (c.camp === '(fila)') return esc(`${qui}${c.entitat === 'persona' ? 'persona creada' : c.entitat === 'unio' ? 'unió creada' : 'fill afegit'}`);
     const llegible = (x: string) =>
-      c.camp.endsWith('data') ? gedcomACa(x)
+      c.camp.endsWith('data') || c.camp === 'des_de' || c.camp === 'fins_a' ? gedcomACa(x)
       : c.camp === 'difunt' || c.camp === 'eliminada' || c.camp === 'divorci' ? (/^true$/i.test(x) ? 'sí' : 'no')
       : c.camp === 'sexe' ? ({ M: 'home', F: 'dona' }[x] ?? 'desconegut')
       : c.camp.startsWith('parella') ? nomDe(x)
@@ -342,7 +370,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     const camps = ed?.camps ?? {};
     const errors = { ...pr.errors };
     if (!String(camps.noms ?? '').trim() && !String(camps.cognom1 ?? '').trim()) errors.noms = 'Escriu com a mínim el nom o el primer cognom.';
-    return { ops: [...pr.ops.filter((o) => o.tipus === 'creaLloc'), ...opsAfegeix(sessio.tree, a.rel, e.persona, { nova: camps }, opc)], errors };
+    // 4.7: les adreces i les notes de la persona nova van després de crear-la (persona «$p»).
+    const llistes = pr.ops.filter((o) => o.tipus === 'creaAdreca' || o.tipus === 'creaNota');
+    return { ops: [...pr.ops.filter((o) => o.tipus === 'creaLloc'), ...opsAfegeix(sessio.tree, a.rel, e.persona, { nova: camps }, opc), ...llistes], errors };
   }
   const anys = (id: string) => {
     const p = sessio.tree.persones[id];
@@ -443,7 +473,27 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   const peuForm = (boto: string) =>
     `<div class="peu"><div class="resum" aria-live="polite"></div><div class="accions"><button type="submit" class="principal" title="Ctrl+Retorn">${boto}</button><button type="button" data-d="cancela">Cancel·la</button><small class="dreceres">Ctrl+Retorn desa · Esc tanca</small></div></div></form>`;
   const grup = (titol: string, html: string, classe = '') => `<fieldset class="grup ${classe}"><legend>${titol}</legend>${html}</fieldset>`;
-  /** Els camps d'una persona, agrupats: Nom i sexe · Naixement · Defunció · Vida · Notes i fonts. */
+  /** 4.7: una targeta d'adreça (la buida del final, per afegir-ne una de nova). Les tretes no es pinten. */
+  const targetaAdreca = (a: ValorsAdreca, i: number) => {
+    if (a.treta) return '';
+    const k = (c: string) => `adr.${i}.${c}`;
+    const nova = !a.id && !(a.lloc || a.carrer || a.des_de || a.fins_a || a.nota);
+    return `<div class="targeta${nova ? ' nova' : ''}" data-t="adr.${i}"><span class="num">${nova ? 'Afegeix una casa' : 'Casa'}</span>` +
+      (nova ? '' : `<button type="button" class="treu" data-d="treutargeta" data-t="adr.${i}" aria-label="Treu aquesta adreça" title="Treu aquesta adreça">×</button>`) +
+      `<div class="tres"><div>${campLloc(k('lloc'), 'Lloc', a.lloc)}</div><div>${campData(k('des_de'), 'Des de', a.des_de)}</div><div>${campData(k('fins_a'), 'Fins a', a.fins_a)}</div></div>` +
+      `<div class="parell">${camp(k('carrer'), 'Carrer i número <small>(opcional)</small>', a.carrer, 'placeholder="p. ex. c/ Major, 3"')}${camp(k('nota'), 'Nota', a.nota, 'placeholder="p. ex. la casa dels avis"')}</div></div>`;
+  };
+  /** 4.7: una targeta de nota (la d'abans, si n'hi ha, és la primera; la buida del final, per afegir-ne una). */
+  const targetaNota = (n: ValorsNota, i: number) => {
+    if (n.treta) return '';
+    const k = (c: string) => `nota.${i}.${c}`;
+    const nova = !n.id && !(n.titol || n.text);
+    return `<div class="targeta${nova ? ' nova' : ''}" data-t="nota.${i}"><span class="num">${nova ? 'Afegeix una nota' : n.id === NOTA_ANTIGA ? 'Nota de la fitxa' : 'Nota'}</span>` +
+      (nova ? '' : `<button type="button" class="treu" data-d="treutargeta" data-t="nota.${i}" aria-label="Treu aquesta nota" title="Treu aquesta nota">×</button>`) +
+      camp(k('titol'), 'Títol <small>(opcional)</small>', n.titol) + area(k('text'), 'Text', n.text, 3) +
+      (n.id === NOTA_ANTIGA ? `<p class="interp">Si la canvies, passarà a la llista de notes.</p>` : '') + `</div>`;
+  };
+  /** Els camps d'una persona, agrupats: Nom i sexe · Naixement · Defunció · Vida · Cases · Notes · Fonts. */
   const grupsPersona = (v: Valors) =>
     `<div class="grups persona">` +
     grup('Nom i sexe', camp('noms', 'Noms', v.noms) + `<p class="interp error" data-i="noms"></p>` + `<div class="parell">${camp('cognom1', 'Primer cognom', v.cognom1)}${camp('cognom2', 'Segon cognom', v.cognom2)}</div>` +
@@ -452,8 +502,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     grup('Defunció', marca('difunt', 'És difunt', v.difunt) + campData('mort_data', 'Data', v.mort_data) + campLloc('mort_lloc', 'Lloc', v.mort_lloc) +
       camp('mort_causa', 'Causa de la mort', v.mort_causa, 'placeholder="p. ex. pulmonia, accident"'), 'g-mort') +
     grup('Vida', camp('professio', 'Professió', v.professio, 'placeholder="p. ex. pagès; teixidor"') + `<p class="interp">Si en va tenir diverses, separa-les amb «;».</p>`, 'g-vida') +
-    grup('Notes i fonts', `<div class="parell">${area('notes', 'Notes', v.notes, 3)}${area('fonts', 'Fonts (una per línia)', v.fonts, 3)}</div>` +
-      `<div class="revisio">${marca('marcaRevisar', 'Marcada «per revisar»', v.marcaRevisar)}${area('revisar', 'Motius (un per línia)', v.revisar, 1)}</div>`, 'ample g-notes') +
+    grup('Cases on ha viscut', `<div class="llista" data-llista="adr">${v.adreces.map((a, i) => targetaAdreca(a, i)).join('')}</div>`, 'ample g-adreces') +
+    grup('Notes', `<div class="llista" data-llista="nota">${v.notesLl.map((n, i) => targetaNota(n, i)).join('')}</div>`, 'ample g-notesll') +
+    grup('Fonts i revisió', `<div class="parell">${area('fonts', 'Fonts (una per línia)', v.fonts, 3)}<div class="revisio">${marca('marcaRevisar', 'Marcada «per revisar»', v.marcaRevisar)}${area('revisar', 'Motius (un per línia)', v.revisar, 1)}</div></div>`, 'ample g-notes') +
     `</div>`;
 
   function formulari(): string {
@@ -477,16 +528,37 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
 
   // Lectura i escriptura d'un camp dels valors del formulari (els de les unions: «U3.data»).
   function desti(v: Valors, k: string): [Record<string, unknown>, string] {
-    const [a, b] = k.split('.');
+    const [a, b, c] = k.split('.');
+    if (c && (a === 'adr' || a === 'nota')) return [(a === 'adr' ? v.adreces : v.notesLl)[Number(b)] as unknown as Record<string, unknown>, c];
     return b ? [v.unions.find((u) => u.id === a) as unknown as Record<string, unknown>, b] : [v as unknown as Record<string, unknown>, a];
   }
   const llegeixCamp = (v: Valors, k: string) => {
     const [o, c] = desti(v, k);
-    return o?.[c] as string;
+    return (o?.[c] as string) ?? '';
   };
   function posaCamp(v: Valors, k: string, x: string | boolean) {
     const [o, c] = desti(v, k);
     if (o) o[c] = x;
+  }
+
+  /**
+   * 4.7: s'ha escrit en una targeta. Si era la buida del final, deixa de ser «nova» (títol, ×) i se n'afegeix una
+   * altra de buida a sota, sense repintar el formulari (el focus es queda on és).
+   */
+  function targetaNova(i: HTMLInputElement) {
+    if (!edicio) return;
+    const t = i.closest<HTMLElement>('.targeta');
+    const [ll, n] = (t?.dataset.t ?? '').split('.');
+    if (t?.classList.contains('nova')) {
+      t.classList.remove('nova');
+      t.querySelector('.num')!.textContent = ll === 'adr' ? 'Casa' : 'Nota';
+      t.querySelector('.num')!.insertAdjacentHTML('afterend', `<button type="button" class="treu" data-d="treutargeta" data-t="${ll}.${n}" aria-label="Treu-la" title="Treu-la">×</button>`);
+    }
+    const abans = { adr: edicio.ara.adreces.length, nota: edicio.ara.notesLl.length };
+    completaBuides(edicio.ara);
+    const llista = q(`[data-llista="${ll}"]`);
+    if (ll === 'adr' && edicio.ara.adreces.length > abans.adr) llista?.insertAdjacentHTML('beforeend', targetaAdreca(edicio.ara.adreces.at(-1)!, edicio.ara.adreces.length - 1));
+    if (ll === 'nota' && edicio.ara.notesLl.length > abans.nota) llista?.insertAdjacentHTML('beforeend', targetaNota(edicio.ara.notesLl.at(-1)!, edicio.ara.notesLl.length - 1));
   }
 
   /** Mentre s'edita, el formulari és a la finestra gran; si no, la fitxa és al panell. */
@@ -688,13 +760,13 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     el.innerHTML = lectura();
   }
   function comencaEdicio(e?: Edicio) {
-    const v = valorsDe(sessio.tree, persona);
+    const v = valors(persona);
     edicio = e ?? { persona, inicial: v, ara: structuredClone(v), nous: [] };
     estat = null;
     pinta();
   }
   function comencaUnio(u: string) {
-    const v = valorsDe(sessio.tree, persona);
+    const v = valors(persona);
     if (!v.unions.some((x) => x.id === u)) return;
     comencaEdicio({ persona, inicial: v, ara: structuredClone(v), nous: [], unio: u });
   }
@@ -786,6 +858,18 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (d === 'edita') comencaEdicio();
       if (d === 'editaunio') comencaUnio(b.dataset.u!);
       if (d === 'tancaf') surt();
+      if (d === 'treutargeta' && edicio) {
+        const [ll, i] = b.dataset.t!.split('.');
+        const x = (ll === 'adr' ? edicio.ara.adreces : edicio.ara.notesLl)[Number(i)];
+        if (x) {
+          // una de nova es pot treure del tot; una que ja existeix es marca i s'elimina en desar (es pot desfer)
+          x.treta = true;
+          completaBuides(edicio.ara);
+          const cos = q<HTMLElement>('.cosf'), top = cos?.scrollTop ?? 0;
+          pinta();
+          q<HTMLElement>('.cosf')?.scrollTo({ top });
+        }
+      }
       if (d === 'afegeix') comencaAfegir(b.dataset.rel as Relacio);
       if (d === 'elimina') ((eliminant = { persona, amb: true }), (estat = null), pinta(), el?.closest('#panelcos')?.scrollTo({ top: 0 }));
       if (d === 'cancelaelimina') ((eliminant = null), pinta());
@@ -850,6 +934,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (ev.type === 'change' && i.type !== 'checkbox' && i.tagName !== 'SELECT') return;
       posaCamp(edicio.ara, i.dataset.k, i.type === 'checkbox' ? i.checked : i.value);
       edicio.error = undefined;
+      if (/^(adr|nota)\./.test(i.dataset.k)) targetaNova(i);
       // Escriure una data o un lloc de defunció marca la persona com a difunta.
       if ((i.dataset.k === 'mort_data' || i.dataset.k === 'mort_lloc') && i.value.trim() && !edicio.ara.difunt) {
         edicio.ara.difunt = true;
@@ -955,17 +1040,21 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     recupera(b) {
       if (b.persona !== persona || !sessio.editor) return;
       if (b.afegeix) return comencaEdicio({ ...b });
-      const v = valorsDe(sessio.tree, persona);
+      const v = valors(persona);
       const ara = structuredClone(v);
       // Només es tornen a posar els camps que s'havien tocat; la resta, amb les dades acabades de carregar.
       const claus = [
-        ...(Object.keys(b.ara) as (keyof Valors)[]).filter((k) => k !== 'unions'),
+        ...(Object.keys(b.ara) as (keyof Valors)[]).filter((k) => k !== 'unions' && k !== 'adreces' && k !== 'notesLl'),
         ...b.ara.unions.flatMap((u) => (Object.keys(u) as (keyof ValorsUnio)[]).filter((k) => k !== 'id').map((k) => `${u.id}.${k}`)),
       ];
       for (const k of claus) {
         const x = llegeixCamp(b.ara, k);
         if (x !== llegeixCamp(b.inicial, k)) posaCamp(ara, k, x);
       }
+      // 4.7: les adreces i les notes es recuperen senceres si s'havien tocat.
+      for (const k of ['adreces', 'notesLl'] as const)
+        if (b.ara[k] && JSON.stringify(senseBuides(b.ara)[k]) !== JSON.stringify(senseBuides(b.inicial)[k])) (ara as unknown as Record<string, unknown>)[k] = structuredClone(b.ara[k]);
+      completaBuides(ara);
       comencaEdicio({ persona, inicial: v, ara, nous: b.nous, ...(b.unio ? { unio: b.unio } : {}) });
     },
   };

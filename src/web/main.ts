@@ -363,7 +363,9 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
           fes: () => {
             const a = actiu!;
             const fulls = a.sessio.instantania().fulls as Record<string, Cell[][]>;
-            const tabs = Object.fromEntries(TABS.map((t) => [t, fulls[t]?.length ? fulls[t] : [capcalera(t)]])) as Tabs;
+            const tabs = Object.fromEntries(TABS.map((t) => [t, fulls[t]?.length ? fulls[t] : [capcalera(t)]])) as Tabs & Partial<Record<'Adreces' | 'Notes', Cell[][]>>;
+            // 4.7: cases on ha viscut i notes, si n'hi ha
+            for (const t of ['Adreces', 'Notes'] as const) if ((fulls[t]?.length ?? 0) > 1) tabs[t] = fulls[t];
             baixa(`${a.id}-${avui()}.xlsx`, writeXlsx(tabs), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
           },
         },

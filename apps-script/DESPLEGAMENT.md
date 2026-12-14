@@ -183,3 +183,36 @@ Què canvia per a qui fa servir el visor (només editors):
 - **Possibles repetits**: parelles amb el nom semblant o els pins a menys de 2 km. «Queda X» ensenya primer què
   canviarà (naixements, defuncions, unions i divorcis que passen d'un a l'altre) i «Fusiona» ho fa; l'altre lloc
   queda eliminat. «No són el mateix» la treu de la llista (en aquell aparell). Tot es pot desfer des de l'avís.
+
+## Adreces, notes múltiples i 3 + 3 fotos (4.7)
+
+**Permís:** cap de nou.
+
+Per a cada projecte (primer el de proves, després el bo):
+
+1. **Només al bo:** executa `copiaManual`.
+2. Enganxa el `Codi.gs` nou i desa (Ctrl+S).
+3. Executa `preparaFull`: crea les pestanyes **Adreces** i **Notes** (només la capçalera) i afegeix al final de
+   **Fotos** les columnes «tipus» (carnet o cos) i «quan» (edat o any). No toca cap dada.
+4. *Implementa → Gestiona les implementacions → llapis → Versió nova → Implementa* (mateixa URL).
+5. Executa `provaLector`.
+6. Quan el Xavi vulgui (no és obligatori: el visor llegeix les dues formes), executa `migraNotes`: la nota de
+   cada fitxa (columna «notes» de Persones) passa a la pestanya Notes com una nota sense títol i la columna es buida.
+   Va per lots de 25 persones; cada lot és una operació de Canvis (usuari «migraNotes») i queda a la propietat
+   `NOTES_OPS`. No toca les persones eliminades ni les còpies de persones compartides d'un altre arbre.
+7. Si el resultat no agrada: `desfesMigracioNotes` les desfà totes (de la més nova a la més vella). Cada nota
+   també es pot corregir o treure des del visor.
+
+Què canvia al visor:
+
+- **Finestra d'edició gran**: grups nous **Cases on ha viscut** i **Notes** amb targetes; sempre n'hi ha una de
+  buida al final per afegir-ne una altra. Cada casa: lloc (amb l'autocompletat i «+ Crea el lloc»), des de, fins a
+  (dates en català), carrer i número, i nota. Cada nota: títol opcional i text. «×» la treu en desar (es pot desfer).
+  La nota d'abans surt com a «Nota de la fitxa»: si es toca, passa a la pestanya Notes.
+- **Fitxa**: «Cases on ha viscut» (lloc · carrer, període i nota) i «Notes» (amb el títol en negreta).
+- **Fotos**: fins a **3 de carnet i 3 de cos sencer**, cadascuna amb «Edat o any» («12 anys» o «1955»: el visor
+  calcula l'altre amb el naixement). «★ Principal» tria la de la fitxa i el mapa. Ja no hi ha «Canvia-la»: treu-ne
+  una i afegeix-ne una altra.
+- **Llocs**: reanomenar o fusionar un lloc també canvia les adreces; la llista diu quantes adreces el fan servir.
+- **GEDCOM**: cada casa és un `RESI` (`DATE FROM … TO …`, `PLAC`, `ADDR`, `NOTE`); cada nota de la pestanya, un
+  `NOTE` amb `_TITOL`. **Excel**: les pestanyes Adreces i Notes, si n'hi ha.

@@ -4,7 +4,8 @@ import { CLAU_REVISIO } from '../edit/motor';
 import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaFoto, RespostaHistorial, RespostaMiniatures, RespostaRevisio } from '../edit/protocol';
 import { readFull, str } from '../import/sheet';
 import type { Tree } from '../model/types';
-import { COLUMNS, DISPOSICIO_VISOR, type Cell, type TabName } from '../sheet/schema';
+import { COLUMNS, DISPOSICIO_VISOR, capcalera, type Cell, type TabName } from '../sheet/schema';
+import { adrecesPerPersona, notesPerPersona, type FilaAdreca, type FilaNota } from '../sheet/llistes';
 import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaFoto, demanaHistorial, demanaMiniatures, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
 import { fotosPerPersona, type Foto } from './fotosModel';
 import { foranes, grupDe, llegeixMembres, type Membre } from '../sheet/compartides';
@@ -53,6 +54,8 @@ export interface UsosLloc {
   naixements: number;
   defuncions: number;
   unions: number;
+  /** 4.7: cases on ha viscut algú. */
+  adreces: number;
 }
 
 export type Resultat =
@@ -275,7 +278,7 @@ export class Sessio {
       this.posaAlDia(r.revisio, r.altres.map((c) => c.usuari));
       this.ev.canvi();
       // Si el que es desfà canvia qui és parent de qui, el mapa s'ha de tornar a calcular.
-      const estructura = r.canvis.some((c) => c.entitat === 'fill' || (c.camp === 'eliminada' && c.entitat !== 'lloc' && c.entitat !== 'foto') || c.camp.startsWith('parella'));
+      const estructura = r.canvis.some((c) => c.entitat === 'fill' || (c.camp === 'eliminada' && !['lloc', 'foto', 'adreca', 'nota'].includes(c.entitat)) || c.camp.startsWith('parella'));
       return { ok: true, op: r.op, avisos: r.avisos, estructura };
     } catch (e) {
       console.warn(e);
@@ -339,7 +342,7 @@ export class Sessio {
     const m = new Map<string, UsosLloc>();
     const u = (nom: string) => {
       let x = m.get(nom);
-      if (!x) m.set(nom, (x = { persones: new Set(), naixements: 0, defuncions: 0, unions: 0 }));
+      if (!x) m.set(nom, (x = { persones: new Set(), naixements: 0, defuncions: 0, unions: 0, adreces: 0 }));
       return x;
     };
     for (const f of this.files('Persones')) {
@@ -355,6 +358,13 @@ export class Sessio {
         x.unions++;
         for (const p of [f('parella1'), f('parella2')]) if (p) x.persones.add(p);
       }
+    }
+    const vives = new Set(this.files('Persones').filter((f) => f('arbre') === this.arbre && !Sessio.si(f('eliminada'))).map((f) => f('id')));
+    for (const f of this.files('Adreces')) {
+      if (f('arbre') !== this.arbre || Sessio.si(f('eliminada')) || !f('lloc') || !vives.has(f('persona'))) continue;
+      const x = u(f('lloc'));
+      x.adreces++;
+      x.persones.add(f('persona'));
     }
     return m;
   }
@@ -387,6 +397,20 @@ export class Sessio {
   config(clau: string): string {
     const f = this.files('Config').find((f) => f('clau') === clau);
     return f ? f('valor') : '';
+  }
+
+  // ── Adreces i notes (4.7) ───────────────────────────────────────────────
+  /** Cases on ha viscut una persona, amb l'id de la fila (o «arbre:A3» si són de la fitxa canònica d'un altre arbre). */
+  adrecesDe(persona: string): FilaAdreca[] {
+    return adrecesPerPersona(this.resposta.fulls, this.arbre).get(persona) ?? [];
+  }
+  /** La persona d'una adreça (per id de fila), per explicar canvis. */
+  personaAdreca(id: string): string {
+    return this.files('Adreces').find((f) => f('arbre') === this.arbre && f('id') === id)?.('persona') ?? '';
+  }
+  /** Notes de la pestanya Notes d'una persona. La nota d'abans (columna «notes») és `tree.persones[id].notes`. */
+  notesDe(persona: string): FilaNota[] {
+    return notesPerPersona(this.resposta.fulls, this.arbre).get(persona) ?? [];
   }
 
   // ── Fotos (3.4) ─────────────────────────────────────────────────────────
@@ -445,6 +469,8 @@ function ambIds(ops: Op[], ids: Record<string, string>): Op[] {
  * Qui decideix és el servidor: si el full encara no té la columna, ho diu ell.
  */
 export function completaColumnes(fulls: Record<string, Cell[][]>) {
+  // 4.7: les pestanyes Adreces i Notes, si la còpia (o l'Apps Script) és d'abans, es creen buides a la còpia local.
+  for (const tab of ['Adreces', 'Notes'] as const) if (!fulls[tab]?.length) fulls[tab] = [capcalera(tab)];
   for (const [tab, cols] of Object.entries(COLUMNS) as [TabName, (typeof COLUMNS)[TabName]][]) {
     const T = fulls[tab];
     if (!T?.length) continue;

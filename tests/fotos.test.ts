@@ -113,27 +113,40 @@ describe('fotos a l’Apps Script', () => {
     expect(files().map((f) => f.eliminada)).toEqual([true, false, false]);
   });
 
-  it('4.2: com a molt dues fotos actives per persona; «Canvia-la» i desfer funcionen; les que en tenien més no es trenquen', () => {
+  it('4.7: com a molt 3 fotos de carnet i 3 de cos sencer; «Canvia-la» i desfer funcionen; les que en tenien més no es trenquen', () => {
     puja();
     puja({ nou: 'g' });
-    const r = puja({ nou: 'h' }) as { ok: boolean; error: string; missatge: string };
+    puja({ nou: 'h' });
+    const r = puja({ nou: 'i' }) as { ok: boolean; error: string; missatge: string };
     expect(r).toMatchObject({ ok: false, error: 'validacio' });
-    expect(r.missatge).toMatch(/com a molt 2/);
-    expect(gas.drive.fitxers.filter((f) => !f.paperera).length).toBe(2); // la imatge que no s'ha pogut desar, a la paperera
+    expect(r.missatge).toMatch(/com a molt 3 de carnet/);
+    expect(gas.drive.fitxers.filter((f) => !f.paperera).length).toBe(3); // la imatge que no s'ha pogut desar, a la paperera
+    // De cos sencer sí que se n'hi poden posar (fins a 3): la de format explícit i la que és alta (sense format).
+    expect(puja({ nou: 'c1', format: 'cos', quan: '30 anys' })).toMatchObject({ ok: true });
+    expect(puja({ nou: 'c2', amplada: 600, alcada: 1200 })).toMatchObject({ ok: true });
+    expect(puja({ nou: 'c3', format: 'cos' })).toMatchObject({ ok: true });
+    expect(puja({ nou: 'c4', format: 'cos' })).toMatchObject({ ok: false, error: 'validacio' });
+    expect(files().filter((f) => !f.eliminada).map((f) => [f.id, f.tipus, f.quan])).toEqual([
+      ['F1', 'carnet', null], ['F2', 'carnet', null], ['F3', 'carnet', null], ['F4', 'cos', '30 anys'], ['F5', 'cos', null], ['F6', 'cos', null],
+    ]);
+    // Canviar el tipus d'una foto també respecta el límit.
+    expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'editaFoto', id: 'F1', camps: { tipus: 'cos' } }] })).toMatchObject({ ok: false, error: 'validacio' });
+    expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'editaFoto', id: 'F1', camps: { tipus: 'gran' } }] })).toMatchObject({ ok: false, error: 'validacio' });
+    expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'editaFoto', id: 'F1', camps: { quan: '1958' } }] })).toMatchObject({ ok: true });
     // Canvia-la: pujar + treure a la mateixa petició
     const c = gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [
       { tipus: 'pujaFoto', nou: 'h', persona: 'A3', imatge: JPEG, miniatura: MINI, mini_v: 'v1', amplada: 16, alcada: 16 },
       { tipus: 'elimina', entitat: 'foto', id: 'F2' },
     ] }) as { ok: true; op: string };
     expect(c).toMatchObject({ ok: true });
-    // Desfer «Canvia-la» torna a les dues d'abans
+    // Desfer «Canvia-la» torna a les d'abans
     expect(gas.post({ codi: 'ed', arbre: 'aa', ops: [{ tipus: 'desfes', op: c.op }] })).toMatchObject({ ok: true });
-    expect(files().filter((f) => !f.eliminada).map((f) => f.id)).toEqual(['F1', 'F2']);
-    // Treure'n una i tornar-la a posar (recuperar) va bé; recuperar-ne una tercera, no.
-    expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'recupera', entitat: 'foto', id: 'F3' }] })).toMatchObject({ ok: false, error: 'validacio' });
-    // Una persona que ja en té tres (fulls antics): es poden editar i treure, però no afegir-ne.
-    fulls.Fotos.push(fulls.Fotos[fulls.Fotos.length - 1].map((v, i) => (fulls.Fotos[0][i] === 'id' ? 'F9' : fulls.Fotos[0][i] === 'eliminada' ? false : v)));
-    expect(files().filter((f) => !f.eliminada).length).toBe(3);
+    expect(files().filter((f) => !f.eliminada).map((f) => f.id)).toEqual(['F1', 'F2', 'F3', 'F4', 'F5', 'F6']);
+    // Recuperar-ne una quarta de carnet, no.
+    expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'recupera', entitat: 'foto', id: 'F7' }] })).toMatchObject({ ok: false, error: 'validacio' });
+    // Una persona que ja en té quatre de carnet (fulls antics): es poden editar i treure, però no afegir-ne.
+    fulls.Fotos.push(fulls.Fotos[1].map((v, i) => (fulls.Fotos[0][i] === 'id' ? 'F9' : fulls.Fotos[0][i] === 'eliminada' ? false : fulls.Fotos[0][i] === 'principal' ? false : v)));
+    expect(files().filter((f) => !f.eliminada).length).toBe(7);
     expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'editaFoto', id: 'F9', camps: { peu: 'nou peu' } }] })).toMatchObject({ ok: true });
     expect(puja({ nou: 'k' })).toMatchObject({ ok: false, error: 'validacio' });
     expect(gas.post({ codi: 'ed', arbre: 'aa', revisio: rev(), ops: [{ tipus: 'elimina', entitat: 'foto', id: 'F9' }] })).toMatchObject({ ok: true });

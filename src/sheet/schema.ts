@@ -15,9 +15,9 @@ export interface Col {
 export const TABS = ['Persones', 'Unions', 'Fills', 'Llocs', 'Fonts', 'Posicions', 'Canvis', 'Config', 'Compartides'] as const;
 /**
  * Pestanyes afegides després (3.4): un full antic pot no tenir-les. `preparaFull` les crea; mentrestant es llegeixen
- * com a buides. No formen part del GEDCOM ni de l'exportació .xlsx.
+ * com a buides. Fotos no forma part del GEDCOM; 4.7: Adreces (RESI) i Notes (NOTE) sí, i també de la còpia .xlsx.
  */
-export const TABS_OPCIONALS = ['Fotos'] as const;
+export const TABS_OPCIONALS = ['Fotos', 'Adreces', 'Notes'] as const;
 export type TabName = (typeof TABS)[number] | (typeof TABS_OPCIONALS)[number];
 export type Tabs = Record<(typeof TABS)[number], Cell[][]>;
 
@@ -84,13 +84,21 @@ export const COLUMNS: Record<TabName, Col[]> = {
     t('arbre'), t('id', 80), t('persona', 80), t('fitxer', 260), b('principal', 80), t('peu', 260), t('data', 120),
     t('pujada_per', 100), t('pujada_el', 150), n('amplada', 70), n('alcada', 70), t('retall', 150), t('mini_v', 80),
     t('miniatura', 300), eliminada,
+    // 4.7: «tipus» carnet | cos (les d'abans es dedueixen de la proporció) i «quan»: l'edat («12 anys») o l'any («1955»).
+    op(t('tipus', 80)), op(t('quan', 100)),
   ],
+  // 4.7: cases on ha viscut una persona (diverses; GEDCOM RESI). «des_de» i «fins_a» en text GEDCOM, com les altres dates.
+  Adreces: [t('arbre'), t('id', 80), t('persona', 80), n('ordre', 60), t('lloc', 240), t('carrer', 220), t('des_de', 120), t('fins_a', 120), t('nota', 300), eliminada],
+  // 4.7: notes d'una persona (diverses, amb títol opcional; GEDCOM NOTE amb _TITOL). La columna «notes» de Persones
+  // és la forma d'abans: es llegeix com una nota més fins que migraNotes (o el visor, en editar-la) la passa aquí.
+  Notes: [t('arbre'), t('id', 80), t('persona', 80), n('ordre', 60), t('titol', 200), t('text', 420), eliminada],
 };
 
 /** Columnes que han de dur el nom d'un lloc de la pestanya Llocs (validació de dades). */
 export const COLUMNES_LLOC: Partial<Record<TabName, string[]>> = {
   Persones: ['naix_lloc', 'mort_lloc'],
   Unions: ['lloc', 'div_lloc'],
+  Adreces: ['lloc'],
 };
 
 export const capcalera = (tab: TabName): string[] => COLUMNS[tab].map((c) => c.nom);

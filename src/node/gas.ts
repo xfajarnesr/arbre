@@ -24,6 +24,8 @@ export interface GasSimulat {
   revisaFotos: Funcio;
   ubicaLlocs: Funcio;
   desfesUbicacio: Funcio;
+  migraNotes: Funcio;
+  desfesMigracioNotes: Funcio;
   /** 4.6: consultes que ha rebut el geocodificador simulat (Maps.newGeocoder). */
   geocodificades: string[];
   /** Crides a Utilities.sleep (ms). */
@@ -243,6 +245,8 @@ export function carregaGas(
     revisaFotos: g.revisaFotos,
     ubicaLlocs: g.ubicaLlocs,
     desfesUbicacio: g.desfesUbicacio,
+    migraNotes: g.migraNotes,
+    desfesMigracioNotes: g.desfesMigracioNotes,
     geocodificades,
     esperes,
     logs,

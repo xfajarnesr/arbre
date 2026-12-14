@@ -1,10 +1,15 @@
-// Model → GEDCOM 5.5.1, UTF-8, per a visors web. Professions (OCCU), causa de la mort (DEAT/CAUS) i divorci (DIV): 4.2. Cap etiqueta de GenoPro; només tres etiquetes d'usuari (amb guió baix, com permet l'estàndard):
+// Model → GEDCOM 5.5.1, UTF-8, per a visors web. Professions (OCCU), causa de la mort (DEAT/CAUS) i divorci (DIV): 4.2.
+// Cases on ha viscut (RESI amb DATE «FROM … TO …», PLAC, ADDR i NOTE) i notes múltiples (NOTE): 4.7.
+// Cap etiqueta de GenoPro; només quatre etiquetes d'usuari (amb guió baix, com permet l'estàndard):
 //   _SURN2   segon cognom (l'estàndard només en té un camp)
 //   _TIPUS   matrimoni | parella (el GEDCOM no distingeix una parella sense matrimoni)
 //   _REVISAR motiu de revisió de la fitxa (una línia per motiu)
+//   _TITOL   (4.7) títol d'una nota de la pestanya Notes, sempre present (buit si no en té): distingeix aquestes
+//            notes de la nota d'abans (la columna «notes» de Persones), que va sense
+// Una data d'una adreça amb qualificador («FROM ABT 1950») no és estàndard estricte, però els lectors la toleren i torna igual.
 // Les posicions del mapa no hi viatgen: van i tornen pel full.
 import { parseDate } from '../import/common';
-import type { Event, Person, Tree, Union } from '../model/types';
+import type { Event, Person, Residencia, Tree, Union } from '../model/types';
 
 const MESOS = new Set(['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']);
 const QUALIFICADORS = new Set(['ABT', 'BEF', 'AFT', 'BET', 'AND', 'EST', 'CAL', 'FROM', 'TO', 'INT']);
@@ -35,6 +40,23 @@ class Escriptor {
       });
     });
   }
+}
+
+/** Una data d'una adreça: mesos i qualificadors en majúscula, sense parèntesis (va dins «FROM … TO …»). */
+const pesa = (d: string) => d.trim().replace(/\b[A-Za-z]{2,4}\b/g, (w) => (MESOS.has(w.toUpperCase()) || QUALIFICADORS.has(w.toUpperCase()) ? w.toUpperCase() : w));
+
+/** «FROM 1950 TO 1972», «FROM 1950», «TO 1972» o res. */
+export function periodeGedcom(des?: string, fins?: string): string {
+  return [des ? `FROM ${pesa(des)}` : '', fins ? `TO ${pesa(fins)}` : ''].filter(Boolean).join(' ');
+}
+
+function residencia(w: Escriptor, a: Residencia) {
+  w.l(1, 'RESI');
+  const d = periodeGedcom(a.desDe, a.finsA);
+  if (d) w.l(2, 'DATE', d);
+  if (a.lloc) w.l(2, 'PLAC', a.lloc);
+  if (a.carrer) w.l(2, 'ADDR', a.carrer);
+  if (a.nota) w.l(2, 'NOTE', a.nota);
 }
 
 function esdeveniment(w: Escriptor, nivell: number, tag: string, e: Event | undefined, forcar = false, causa?: string) {
@@ -83,7 +105,12 @@ export function exportGedcom(tree: Tree, opcions: { fitxer?: string } = {}): str
     esdeveniment(w, 1, 'BIRT', p.naixement);
     esdeveniment(w, 1, 'DEAT', p.defuncio, !!p.defuncio.isDead, p.defuncio.causa);
     for (const o of p.professions ?? []) w.l(1, 'OCCU', o);
+    for (const a of p.adreces ?? []) residencia(w, a);
     if (p.notes) w.l(1, 'NOTE', p.notes);
+    for (const n of p.notesLlista ?? []) {
+      w.l(1, 'NOTE', n.text);
+      w.l(2, '_TITOL', n.titol ?? '');
+    }
     for (const f of p.fonts) w.l(1, 'SOUR', f);
     for (const r of p.revisar ?? []) w.l(1, '_REVISAR', r);
     for (const f of comAFill.get(p.id) ?? []) w.l(1, 'FAMC', `@${f}@`);

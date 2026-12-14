@@ -35,6 +35,11 @@ for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions',
   const n = fulls.Persones[0].indexOf('naix_lloc');
   fulls.Persones.filter((r) => r[n] === 'Caldes de Montbui').slice(0, 2).forEach((r) => (r[n] = 'Caldas de Montbuy'));
 }
+// 4.7: l'Enric té una nota a la columna «notes» (la forma d'abans): el visor la mostra com la primera de la llista.
+{
+  const P = fulls.Persones;
+  P.find((r) => r[P[0].indexOf('noms')] === 'Enric')![P[0].indexOf('notes')] = 'Pagès a Caldes, com el seu pare.';
+}
 /** Geocodificador inventat: Vic no es troba (es posa a mà); «Caldas» cau a 100 m de Caldes. */
 const GEO: Record<string, { lat: number; lon: number }> = {
   'Caldes de Montbui, Vallès Oriental': { lat: 41.6326, lon: 2.1673 },
