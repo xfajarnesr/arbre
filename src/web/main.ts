@@ -14,6 +14,7 @@ import { dadesFitxa } from '../viz/mapData';
 import { arbreDeFulls, clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
 import { Clauer, type Clau } from './clauer';
 import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
+import { creaFitxaGran, type FitxaGran } from './fitxaGran';
 import { creaFotos, type FotosUi } from './fotos';
 import { creaLlocs } from './llocs';
 import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbres';
@@ -165,6 +166,8 @@ const oberts = new Map<string, Obert>();
 const respostes = new Map<string, { codi: string; r: RespostaOk }>();
 let actiu: Obert | null = null;
 let visor: Visor | null = null;
+/** 4.8: fitxa gran de la persona (una per a tot el visor; mira l'arbre que es veu). */
+let fitxaGran: FitxaGran | null = null;
 const nomDe = (o: Obert) => (id: string) => {
   const p = o.sessio.tree.persones[id];
   return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : id;
@@ -239,7 +242,7 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
     },
     desfasat: (usuaris) => o === actiu && bandaDesfasat(usuaris, recarrega),
     // els botons de la fitxa es tornen a activar (el missatge de la fitxa el posa la mateixa fitxa en acabar)
-    lliure: () => queueMicrotask(() => o === actiu && o.fitxa.refresca()),
+    lliure: () => queueMicrotask(() => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca())),
   });
   o.anteriors = fitxesDe(o);
   o.mapa = creaMapa(o, c.decisions, avisos.posa);
@@ -248,7 +251,7 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
       o.fotosMapa = m;
       if (o === actiu) visor?.posaFotos(m);
     },
-    repinta: () => o === actiu && o.fitxa.refresca(),
+    repinta: () => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca()),
     avis: avisos.posa,
     nomDe: nomDe(o),
     actiu: () => o === actiu,
@@ -271,6 +274,7 @@ function refresca(o: Obert) {
   visor.actualitza(canviades);
   visor.posaDivorcis(divorcisDe(o));
   o.fitxa.refresca();
+  if (o === actiu) fitxaGran?.refresca();
   o.galeria.refresca();
   o.mapa.potCanviar();
   eliminades.refresca();
@@ -332,6 +336,7 @@ async function verifica(o: Obert, forca = false) {
 function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
   const t0 = performance.now();
   if (actiu && visor) actiu.vista = visor.vista();
+  fitxaGran?.tanca();
   avisos.amaga();
   document.getElementById('desfasat')?.remove();
   actiu = o;
@@ -347,6 +352,21 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
         tanca: () => actiu!.fitxa.tanca(),
       },
       fotosPoster: () => actiu!.galeria.perPoster(),
+      fitxaGran: (id, dobleToc) => {
+        fitxaGran ??= creaFitxaGran({
+          sessio: () => actiu!.sessio,
+          fotos: () => actiu!.galeria,
+          info: (x) => visor?.info(x) ?? null,
+          selecciona: (x) => visor?.obre(x),
+          edita: (x) => {
+            if (visor?.seleccionada() !== x) visor?.obre(x);
+            actiu!.fitxa.edita();
+          },
+          obreArbre: (a, p) => void canvia(a, p),
+          potArbre: (a) => !!clauer.codiPer(a),
+        });
+        fitxaGran.obre(id, dobleToc);
+      },
       // 4.5: còpia de les dades de l'arbre que es veu, feta al navegador amb la còpia de la pestanya.
       exportacions: [
         {

@@ -8,9 +8,10 @@ import { creaVentall } from './ventall';
 import { muntaMenuMobil } from './menuMobil';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
+import { anysEtiqueta, etiquetesGeneracions, peuEtiqueta } from '../viz/generacions';
 import { amagats, blocsPlegables, linkKey, posicions, snapshot, traca } from '../viz/refold';
 import {
-  anysBanda, anysPersona, bandColor, cardMid, cardNear, esc, genNom, linkColor, meta, nomComplet,
+  anysPersona, bandColor, cardMid, cardNear, esc, genNom, linkColor, meta, nomComplet,
   ESTIL, PALETTE, roundPath, runs, textEdat, textOn, type Measure,
 } from '../viz/theme';
 
@@ -32,6 +33,20 @@ export interface OpcionsVisor {
   fotosPoster?: () => Promise<Map<string, string>>;
   /** 4.5: altres descàrregues del menú Exporta (còpia de les dades). */
   exportacions?: { titol: string; desc: string; fes(): void | Promise<void> }[];
+  /** 4.8: fitxa gran de la persona (botó «Fitxa» del panell i doble clic a la fitxa del mapa). */
+  fitxaGran?: (id: string, dobleToc?: boolean) => void;
+}
+
+/** 4.8: el que el mapa sap d'una persona (generació, llinatge, color) per a la fitxa gran. */
+export interface InfoPersona {
+  /** Generació comptada des de baix (1 = la fila més jove) i nom relatiu a l'arrel. */
+  num: number;
+  gen: string;
+  epoca?: string;
+  llinatge: string;
+  color: string;
+  anys: string;
+  avantpassat: boolean;
 }
 
 /** El que el visor deixa fer servir a la fitxa completa. */
@@ -84,6 +99,8 @@ export interface Visor {
   canviaArbre(md: MapData, o: { titol: string; vista?: Vista }): void;
   /** On mira ara el mapa (per tornar-hi en tornar a l'arbre). */
   vista(): Vista;
+  /** 4.8: generació, llinatge i color d'una persona del mapa. */
+  info(id: string): InfoPersona | null;
 }
 export interface Vista {
   x: number;
@@ -322,6 +339,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const ptrs = new Map<number, { x: number; y: number }>();
   let gest: { x: number; y: number; t: number; mogut: boolean; d?: number; en?: Element } | null = null;
   let darrerTap = 0;
+  let darrerId: string | undefined;
   /** Fitxa que s'està arrossegant (editor, 3.3): només la seleccionada, i només en horitzontal. */
   let arr: { id: string; x0: number; cx: number; x: number; mogut: boolean } | null = null;
   wrap.addEventListener('pointerdown', (e) => {
@@ -404,9 +422,14 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (ptrs.size === 0 && gest && !gest.mogut && performance.now() - gest.t < 500) {
       const ara = performance.now();
       const r = wrap.getBoundingClientRect();
-      if (ara - darrerTap < 300) zoomA(view.k * 2, e.clientX - r.left, e.clientY - r.top);
-      else toc(gest.en ?? (e.target as Element));
+      const en = gest.en ?? (e.target as Element);
+      const pid = (en.closest('.p') as SVGGElement | null)?.dataset.id;
+      // 4.8: doble clic (o doble toc) a una fitxa → fitxa gran; a fora, zoom com sempre
+      if (ara - darrerTap < 300 && pid && pid === darrerId && opts.fitxaGran) opts.fitxaGran(byId.get(pid)?.pr ?? pid, true);
+      else if (ara - darrerTap < 300) zoomA(view.k * 2, e.clientX - r.left, e.clientY - r.top);
+      else toc(en);
       darrerTap = ara;
+      darrerId = pid;
     }
     if (ptrs.size === 0) gest = null;
     else if (ptrs.size === 1) {
@@ -444,8 +467,14 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const gens = $<HTMLDivElement>('#gens');
   let genEls: HTMLElement[] = [];
   function etiquetesGen() {
-    gens.innerHTML = md.bands
-      .map((b) => `<div class="gen" data-g="${b.g}" style="background:${bandColor(md, b.g)}"><b>${esc(genNom(b.g))}</b><span>${esc(anysBanda(b))}</span></div>`)
+    const ets = etiquetesGeneracions(md);
+    gens.innerHTML = ets
+      .map((e) => {
+        const peu = peuEtiqueta(e, ESTIL.columna);
+        const rars = e.rars.map((r) => `${nomComplet(byId.get(r.id)!)} ${r.any}`).join('; ');
+        const titol = `Generació ${e.num} (${e.relatiu}) · ${e.n} ${e.n === 1 ? 'persona' : 'persones'}${e.epoca ? ` · ${e.epoca}` : ''}`;
+        return `<div class="gen" data-g="${e.g}" data-num="${e.num}"${rars ? ` data-rars="${esc(rars)}"` : ''} aria-label="${esc(titol)}" style="background:${bandColor(md, e.g)}"><span class="gnum">${e.num}</span><span class="gtxt"><span class="ganys">${esc(anysEtiqueta(e)).replace('–', '–<wbr>')}</span><span class="gpeu">${esc(peu)}</span></span></div>`;
+      })
       .join('');
     genEls = [...gens.children] as HTMLElement[];
   }
@@ -602,7 +631,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     cos.innerHTML =
       `<div class="fitxa" style="--c:${PALETTE[p.ll]};--t:${textOn(PALETTE[p.ll])}"><h2>${esc(p.n || '?')}</h2><p class="cog">${esc([p.c1, p.c2].filter(Boolean).join(' ') || 'Cognoms desconeguts')}</p>` +
       `<p>${esc(meta(p) || 'Sense dates ni lloc')}</p><p class="gn">${esc(genNom(p.g))}, llinatge ${esc(ll?.nom ?? '')}${p.col ? ', avantpassat directe' : ''}</p></div>` +
-      `<div class="accions"><button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button><button data-acc="ventall">Ventall</button>` +
+      `<div class="accions">${opts.fitxaGran ? '<button data-acc="fitxagran" class="principal" title="Fitxa gran: fotos, cases, família i llocs">Fitxa</button>' : ''}<button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button><button data-acc="ventall">Ventall</button>` +
       (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}" title="${plegats.has(bl.id) ? 'Torna a mostrar' : 'Amaga'} els descendents d’aquesta branca (queda un «+N»)">${plegats.has(bl.id) ? 'Mostra' : 'Amaga'} la branca ${esc(bl.nom)}</button>` : '') +
       `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
       (opts.detall ? '<div id="detall"></div>' : llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real)));
@@ -647,6 +676,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     }
     if (acc === 'centra' && focus) encaixa([focus]);
     if (acc === 'ventall' && focus) ventall.obre(focus);
+    if (acc === 'fitxagran' && focus) opts.fitxaGran?.(focus);
     if (acc === 'plega') plega((t.closest('[data-acc]') as HTMLElement).dataset.bl!, true);
     if (acc === 'inverteix' && parentiu) mostraParentiu(parentiu.b, parentiu.a);
     if (acc === 'centra-cami' && parentiu) encaixa(parentiu.k.cami);
@@ -876,6 +906,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   // ---- Configuració de l'aparell (4.1): colors i edat ----------------------------------------
   function repinta() {
     fitxesFetes.clear();
+    etiquetesGen();
+    etiquetes();
     construeix();
     actualitzaPlegats();
     aplica();
@@ -1157,6 +1189,15 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     substitueix,
     canviaArbre,
     vista: () => ({ ...view }),
+    info(id) {
+      const p = byId.get(id);
+      if (!p) return null;
+      const e = etiquetesGeneracions(md).find((x) => x.g === p.g);
+      return {
+        num: e?.num ?? 0, gen: genNom(p.g), ...(e?.epoca ? { epoca: e.epoca } : {}), llinatge: md.llinatges[p.ll]?.nom ?? '', color: PALETTE[p.ll] ?? '#888',
+        anys: anysPersona(p), avantpassat: !!p.col,
+      };
+    },
     posaPlegats(pl) {
       md.plegats = pl;
     },

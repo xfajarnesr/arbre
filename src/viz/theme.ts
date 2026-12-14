@@ -18,7 +18,7 @@ export const BAND_OLD = '#CEC5E2';
  * PALETTE (el mateix vector) i els de les bandes, aquí. `edat` = edat a la franja del nom de les fitxes de prop.
  */
 export const PALETTE_ORIGINAL = [...PALETTE];
-export const ESTIL = { bandaJove: BAND_YOUNG, bandaVella: BAND_OLD, edat: true };
+export const ESTIL = { bandaJove: BAND_YOUNG, bandaVella: BAND_OLD, edat: true, columna: 'epoca' as 'epoca' | 'parentiu' };
 export const BAND_INK = '#2E2744';
 /** Rampa del mode focus (distància 0, 1, 2, 3…). */
 export const FOCUS = ['#111111', '#5B2BB5', '#8E6AD8', '#B9A6EA', '#D6CCF2'];

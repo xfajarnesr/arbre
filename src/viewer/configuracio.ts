@@ -25,6 +25,8 @@ interface Preferencies {
   colors?: string[];
   bandes?: string;
   edat?: boolean;
+  /** 4.8: línia de sota de la columna de generacions. */
+  columna?: 'epoca' | 'parentiu';
 }
 const esColor = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
@@ -51,6 +53,7 @@ export function aplicaPreferencies(p: Preferencies = llegeix()) {
   ESTIL.bandaJove = b.jove;
   ESTIL.bandaVella = b.vella;
   ESTIL.edat = p.edat !== false;
+  ESTIL.columna = p.columna === 'parentiu' ? 'parentiu' : 'epoca';
 }
 aplicaPreferencies();
 
@@ -109,6 +112,11 @@ export function muntaConfiguracio(o: { llinatges: () => string[]; repinta: () =>
           `<button data-banda="${b.id}" aria-pressed="${b.id === bandaActual}"><span class="degradat" style="background:linear-gradient(90deg,${b.jove},${mix(b.jove, b.vella, 0.5)},${b.vella})"></span>${esc(b.nom)}</button>`,
       ).join('') +
       `</div><h3>Fitxes</h3><label class="marca"><input type="checkbox" data-edat${ESTIL.edat ? ' checked' : ''}> Mostra l’edat a la franja del nom<small>De prop: l’edat d’avui, o «† 82» si va morir als 82 anys («c.» si alguna data és aproximada). «†» sol si no se sap l’edat (o si tindria més de 100 anys).</small></label>` +
+      `<h3>Columna de generacions</h3><p class="nota">Sota el número i els anys de cada generació:</p><div class="jocs columna">` +
+      ([['epoca', 'Època', 'Restauració, Franquisme…'], ['parentiu', 'Parentiu', 'Pares, Avis, Besavis…']] as const)
+        .map(([id, nom, ex]) => `<button data-columna="${id}" aria-pressed="${ESTIL.columna === id}">${nom}<small>${ex}</small></button>`)
+        .join('') +
+      `</div>` +
       `<div class="accions"><button data-restableix>Torna als colors originals</button><button class="principal" data-tanca>Fet</button></div>`;
   }
 
@@ -133,6 +141,7 @@ export function muntaConfiguracio(o: { llinatges: () => string[]; repinta: () =>
     if (t.hasAttribute('data-tanca')) return tanca();
     if (t.dataset.joc) return canvia({ colors: [...JOCS.find((j) => j.id === t.dataset.joc)!.colors] });
     if (t.dataset.banda) return canvia({ bandes: t.dataset.banda });
+    if (t.dataset.columna) return canvia({ columna: t.dataset.columna as 'epoca' | 'parentiu' });
     if (t.hasAttribute('data-restableix')) return canvia({ colors: undefined, bandes: undefined });
   });
   // El selector de color avisa sovint mentre s'arrossega: es repinta en deixar-lo (change), no a cada pas.

@@ -108,6 +108,8 @@ export interface Fitxa extends Detall {
   esborrany(): Esborrany | undefined;
   /** Reobre una edició a mitges sobre les dades actuals. */
   recupera(e: Esborrany): void;
+  /** 4.8: obre la finestra d'edició gran de la persona del panell (des de la fitxa gran). */
+  edita(): void;
 }
 
 export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id: string) => string, accions: AccionsFitxa): Fitxa {
@@ -1034,6 +1036,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     },
     refresca() {
       if (!edicio) pinta();
+    },
+    edita() {
+      if (persona && !edicio && sessio.editor && sessio.dadesEditables(persona) && !sessio.desant) comencaEdicio();
     },
     esborrany: () =>
       brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous, ...(edicio!.afegeix ? { afegeix: edicio!.afegeix } : {}), ...(edicio!.unio ? { unio: edicio!.unio } : {}) } : undefined,

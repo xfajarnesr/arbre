@@ -1,7 +1,8 @@
 // Pòster (sessió 0.5): el mapa sencer a nivell de fitxa, amb bandes, títol i llegenda, en un SVG autònom.
 // Funciona igual al navegador (botó del visor) i a Node (npm run poster, que també en fa el PDF).
 import type { MapData } from './mapData';
-import { anysBanda, bandColor, BAND_INK, cardNear, esc, FONT, genNom, INK, linkColor, PALETTE, roundPath, type Measure } from './theme';
+import { bandColor, BAND_INK, cardNear, esc, ESTIL, FONT, INK, linkColor, PALETTE, roundPath, type Measure } from './theme';
+import { anysEtiqueta, etiquetesGeneracions, peuEtiqueta } from './generacions';
 
 export interface PosterOptions {
   /** Persones i unions amagades (blocs plegats al visor). */
@@ -58,11 +59,14 @@ export function posterSvg(md: MapData, m: Measure, o: PosterOptions = {}): Poste
   out.push(`<text x="${W - MARGE}" y="${MARGE + 200}" text-anchor="end" font-family="${FONT}" font-weight="300" font-size="40" fill="${INK}">Color: llinatge de cada besavi o besàvia. Quadrat, home; arrodonit, dona.</text>`);
   // Bandes i etiquetes
   out.push(`<g transform="translate(${ox},${oy})">`);
+  const ets = new Map(etiquetesGeneracions(md).map((e) => [e.g, e]));
   for (const b of md.bands) {
     out.push(`<rect x="${B.x0 - ETIQ}" y="${b.y0}" width="${mapW + ETIQ}" height="${b.y1 - b.y0}" fill="${bandColor(md, b.g)}"/>`);
-    const yc = (b.y0 + b.y1) / 2;
-    out.push(`<text x="${B.x0 - ETIQ + 24}" y="${yc - 6}" font-family="${FONT}" font-weight="700" font-size="26" fill="${BAND_INK}">${esc(genNom(b.g))}</text>`);
-    out.push(`<text x="${B.x0 - ETIQ + 24}" y="${yc + 34}" font-family="${FONT}" font-weight="300" font-size="34" fill="${BAND_INK}">${esc(anysBanda(b))}</text>`);
+    const yc = (b.y0 + b.y1) / 2, e = ets.get(b.g)!, x = B.x0 - ETIQ + 24;
+    // 4.8: número gros (1 = la fila de sota), anys del primer i l'últim naixement, i època o parentiu.
+    out.push(`<text x="${x + 44}" y="${yc + 30}" text-anchor="middle" font-family="${FONT}" font-weight="300" font-size="88" fill="${BAND_INK}">${e.num}</text>`);
+    out.push(`<text x="${x + 106}" y="${yc - 6}" font-family="${FONT}" font-weight="700" font-size="32" fill="${BAND_INK}">${esc(anysEtiqueta(e))}</text>`);
+    out.push(`<text x="${x + 106}" y="${yc + 30}" font-family="${FONT}" font-style="italic" font-weight="400" font-size="24" fill="${BAND_INK}">${esc(peuEtiqueta(e, ESTIL.columna))} · ${e.n}</text>`);
   }
   // Línies
   out.push(`<g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2">`);

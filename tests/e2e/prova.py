@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos, (4.6) la pantalla «Llocs» i (4.7) adreces, notes múltiples i 3 + 3 fotos. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -266,6 +266,89 @@ with sync_playwright() as p:
     ok(compte('repetits') == 1, 'desfer la fusió torna els dos llocs')
     pg.click('#llocs [data-tanca]')
     ok(not pg.is_visible('#llocs'), 'la pantalla es tanca')
+
+    # ── 4.8: columna de generacions (número des de baix, anys, època o parentiu) i fitxa gran ─────────
+    gens = pg.evaluate("[...document.querySelectorAll('#gens .gen')].map(e => ({g: +e.dataset.g, num: +e.dataset.num, txt: e.innerText.replace(/\\s+/g, ' ')}))")
+    jove = max(gens, key=lambda x: x['g'])
+    ok(len(gens) >= 4 and jove['num'] == 1 and min(gens, key=lambda x: x['g'])['num'] == len(gens), f'columna: {len(gens)} generacions numerades des de baix (la més jove és la 1)')
+    epoques = ['Restauració', 'Franquisme', 'Democràcia', 'Isabel II', 'República', 'Sexenni', 'Antic Règim', 'Primo', 'Ferran VII', 'Francès']
+    ok(any(any(e in x['txt'] for e in epoques) for x in gens), 'columna: època dels naixements a sota (' + ' | '.join(x['txt'] for x in gens[:3]) + ')')
+    ok(all(not x['txt'] or __import__('re').search(r'\d{4}', x['txt']) for x in gens), 'columna: anys del primer i l’últim naixement')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-columna.png', clip={'x': 0, 'y': 0, 'width': 200 if mobil else 420, 'height': 800 if mobil else 850})
+    if mobil: pg.click('#menumes summary'); pg.locator('#menumes .opcions button', has_text='Configuració').click()
+    else: pg.click('#obreconfig')
+    pg.click('[data-columna=parentiu]'); pg.click('#configuracio [data-tanca] >> nth=0'); pg.wait_for_timeout(200)
+    txt = pg.inner_text('#gens')
+    ok('Pares' in txt or 'Avis' in txt or 'Besavis' in txt, 'configuració: «Parentiu» posa Pares, Avis… a la columna')
+    if mobil: pg.click('#menumes summary'); pg.locator('#menumes .opcions button', has_text='Configuració').click()
+    else: pg.click('#obreconfig')
+    pg.click('[data-columna=epoca]'); pg.click('#configuracio [data-tanca] >> nth=0'); pg.wait_for_timeout(200)
+
+    obre('Enric')
+    ok(pg.locator('#panelcos [data-acc=fitxagran]').count() == 1, 'botó «Fitxa» al panell')
+    pg.click('#panelcos [data-acc=fitxagran]')
+    pg.wait_for_selector('#fitxagran .caixa', timeout=5000)
+    fg = pg.inner_text('#fitxagran')
+    fgl = fg.lower()
+    bb = pg.locator('#fitxagran .caixa').bounding_box()
+    ok(bb['width'] >= (380 if mobil else 1000), f'fitxa gran ({int(bb["width"])}×{int(bb["height"])})')
+    ok('Enric' in pg.inner_text('#fitxagran h2') and 'Generació' in fg and 'Llinatge' in fg, 'capçalera: nom, generació i llinatge')
+    ok('cases on ha viscut' in fgl and 'c/ Major, 3' in fg and 'des de cap a 1980' in fg, 'fitxa gran: cases on ha viscut')
+    ok('teixidor' in fg and 'Accident' in fg and 'Pagès a Caldes' in fg, 'fitxa gran: professions, causa de la mort i notes')
+    ok('Divorciats el 1985' in fg and 'família' in fgl and 'xifres' in fgl, 'fitxa gran: parelles amb el divorci, família i xifres')
+    ok(pg.locator('#fitxagran .bl-familia .chip').count() >= 3, f'relacions clicables ({pg.locator("#fitxagran .bl-familia .chip").count()})')
+    try:
+        pg.wait_for_selector('#fitxagran .minimapa.leaflet-container', timeout=10000)
+        ok(pg.locator('#fitxagran .leaflet-interactive').count() >= 1, f'minimapa amb els seus llocs ({pg.locator("#fitxagran .leaflet-interactive").count()} punts)')
+    except Exception:
+        ok(False, 'minimapa amb els seus llocs')
+    if mobil:
+        ordre = pg.evaluate("['bl-xifres','bl-vida','bl-familia','bl-cases','bl-llocs','bl-notes'].map(c => document.querySelector('#fitxagran .' + c)?.getBoundingClientRect().top ?? -1)")
+        ok(all(a < b for a, b in zip([o for o in ordre if o >= 0], [o for o in ordre if o >= 0][1:])), 'al mòbil, una columna: xifres, vida, família, cases, llocs, notes')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran.png')
+    pg.locator('#fitxagran .caixa .cosg').evaluate('e => e.scrollTo(0, e.scrollHeight)'); pg.wait_for_timeout(300)
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran-baix.png')
+    pare = pg.locator('#fitxagran .bl-familia .rel', has_text='Pares').locator('.chip').first
+    nom_pare = pare.inner_text().split('\n')[0]
+    pare.click(); pg.wait_for_timeout(500)
+    ok(nom_pare.split(' ')[0] in pg.inner_text('#fitxagran h2'), f'una relació porta a la seva fitxa gran ({nom_pare})')
+    ok(nom_pare.split(' ')[0] in pg.inner_text('#panelcos'), 'i el mapa (panell) la segueix')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    ok(not pg.is_visible('#fitxagran'), 'Esc tanca la fitxa gran')
+
+    # doble clic (o doble toc) a la fitxa del mapa
+    obre('Laia'); pg.wait_for_timeout(300)
+    if mobil and pg.is_visible('#tancapanel'): pg.click('#tancapanel'); pg.wait_for_timeout(400)
+    carta = pg.locator('#map .p', has_text='Laia').first
+    cb = carta.bounding_box()
+    cx, cy = cb['x'] + cb['width'] / 2, cb['y'] + cb['height'] / 2
+    if mobil:
+        pg.touchscreen.tap(cx, cy); pg.wait_for_timeout(80); pg.touchscreen.tap(cx, cy)
+    else:
+        pg.mouse.dblclick(cx, cy)
+    try:
+        pg.wait_for_selector('#fitxagran .caixa', timeout=4000)
+        ok('Laia' in pg.inner_text('#fitxagran h2'), 'doble ' + ('toc' if mobil else 'clic') + ' a la fitxa del mapa obre la fitxa gran')
+    except Exception:
+        ok(False, 'doble ' + ('toc' if mobil else 'clic') + ' a la fitxa del mapa obre la fitxa gran')
+        obre('Laia'); pg.click('#panelcos [data-acc=fitxagran]'); pg.wait_for_selector('#fitxagran .caixa', timeout=5000)
+    pg.wait_for_timeout(600)
+    tira = pg.inner_text('#fitxagran .bl-fotos')
+    ok(pg.locator('#fitxagran .tira figure').count() == 4 and '30 anys · ~2017' in tira and pg.locator('#fitxagran .tira figure.principal').count() == 1, 'fitxa gran: les 4 fotos amb l’edat o l’any i la principal')
+    ok(pg.locator('#fitxagran .retrat img').count() == 1, 'capçalera amb la foto principal')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran-fotos.png')
+    pg.locator('#fitxagran .tira figure.cos button').click(); pg.wait_for_selector('#visorfoto', timeout=5000)
+    ok('Cos sencer' in pg.inner_text('#visorfoto'), 'una foto s’obre a pantalla sencera')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    ok(not pg.is_visible('#visorfoto') and pg.is_visible('#fitxagran'), 'Esc tanca la foto i la fitxa gran es queda')
+    pg.click('#fitxagran [data-fga=edita]'); pg.wait_for_timeout(400)
+    ok(pg.is_visible('#editor') and 'Laia' in pg.input_value('#editor input[data-k=noms]'), '«Edita» obre la finestra d’edició gran a sobre')
+    pg.fill('#editor input[data-k=professio]', 'Infermera')
+    desa()
+    pg.wait_for_timeout(300)
+    ok(pg.is_visible('#fitxagran') and 'Infermera' in pg.inner_text('#fitxagran'), 'en desar, la fitxa gran es refà amb les dades noves')
+    pg.click('#fitxagran [data-fga=tanca]'); pg.wait_for_timeout(200)
+    ok(not pg.is_visible('#fitxagran'), '× tanca la fitxa gran')
     b.close()
 
 print(f'\n{len(fets)} correctes, {len(errors)} errors')

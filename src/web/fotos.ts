@@ -21,6 +21,21 @@ export interface FotosUi {
   refresca(): void;
   /** Miniatures en data URL per persona, per al pòster. */
   perPoster(): Promise<Map<string, string>>;
+  /** 4.8: les fotos d'una persona per a la fitxa gran (la gran si ja és aquí; si no, la miniatura, i es baixa la gran). */
+  vistes(persona: string): VistaFoto[];
+  /** 4.8: obre una foto a pantalla sencera. */
+  mostra(persona: string, id: string): void;
+}
+
+export interface VistaFoto {
+  id: string;
+  tipus: 'carnet' | 'cos';
+  principal: boolean;
+  src?: string;
+  /** Només hi ha la miniatura (es veu borrosa mentre arriba la gran). */
+  borrosa: boolean;
+  /** Peu, data i edat o any («1955 · ~23 anys»). */
+  text: string;
 }
 
 interface Opcions {
@@ -496,6 +511,20 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
     html: (p) => ((actual = () => p), html(p)),
     enllaca,
     carrega: assegura,
+    vistes(persona) {
+      if (!sessio.ambFotos) return [];
+      return ordreGaleria(sessio.fotosDe(persona)).map((f) => {
+        const g = granDesada(f.id);
+        if (!g && !grans.get(f.id)) queueMicrotask(() => carregaGran(f.id));
+        const m = mini(f);
+        return { id: f.id, tipus: f.tipus, principal: f.principal, ...(g || m ? { src: g ?? m!.url } : {}), borrosa: !g && !!m, text: textFoto(persona, f) };
+      });
+    },
+    mostra(persona, id) {
+      const fs = ordreGaleria(sessio.fotosDe(persona));
+      const i = fs.findIndex((f) => f.id === id);
+      if (i >= 0) pantallaSencera(persona, i);
+    },
     refresca() {
       pintaMapa();
       assegura();
