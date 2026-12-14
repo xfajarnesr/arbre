@@ -198,8 +198,9 @@ Per a cada projecte (primer el de proves, després el bo):
 5. Executa `provaLector`.
 6. Quan el Xavi vulgui (no és obligatori: el visor llegeix les dues formes), executa `migraNotes`: la nota de
    cada fitxa (columna «notes» de Persones) passa a la pestanya Notes com una nota sense títol i la columna es buida.
-   Va per lots de 25 persones; cada lot és una operació de Canvis (usuari «migraNotes») i queda a la propietat
-   `NOTES_OPS`. No toca les persones eliminades ni les còpies de persones compartides d'un altre arbre.
+   Va per lots de 25 persones (uns 35 s cadascun al bo); cada lot és una operació de Canvis (usuari «migraNotes») i
+   queda a la propietat `NOTES_OPS`. Passats 4 minuts no comença cap lot més i el registre diu «Temps esgotat»:
+   torna-la a executar i continua on s'ha quedat. No toca les persones eliminades ni les còpies de persones compartides d'un altre arbre.
 7. Si el resultat no agrada: `desfesMigracioNotes` les desfà totes (de la més nova a la més vella). Cada nota
    també es pot corregir o treure des del visor.
 
