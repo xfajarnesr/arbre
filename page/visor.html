@@ -573,6 +573,70 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
   #llocs .camps .camp:first-child { grid-column:1 / -1; }
 }
 
+/* 4.9: pantalla «Mapa» (per sota de la fitxa gran, que s'hi obre a sobre) */
+#mapagran { position:fixed; inset:0; z-index:74; background:#F7F6FB; display:flex; flex-direction:column; }
+#mapagran[hidden] { display:none; }
+#mapagran .cap { display:flex; align-items:center; gap:12px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--rule); }
+#mapagran .cap h2 { margin:0; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#mapagran .cap .compte { margin:0; flex:1; font-size:14px; color:var(--soft); white-space:nowrap; }
+#mapagran .cos { flex:1; min-height:0; display:grid; grid-template-columns:272px minmax(0,1fr); }
+#mapagran .filtresm { overflow:auto; background:#fff; border-right:1px solid var(--rule); padding:10px 12px 20px; }
+#mapagran .capfull { display:none; }
+#mapagran fieldset { border:0; padding:0; margin:0 0 14px; }
+#mapagran legend { font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--lila); padding:0; margin-bottom:6px; }
+#mapagran .xips { display:flex; flex-wrap:wrap; gap:4px; }
+#mapagran .xm { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:0 9px; border:1px solid #9b98a8; background:#fff; border-radius:16px; font-size:13px; }
+#mapagran .xm.actiu { background:var(--ink); border-color:var(--ink); color:#fff; }
+#mapagran .xm i { width:11px; height:11px; border-radius:50%; border:1px solid rgba(0,0,0,.35); flex:none; }
+#mapagran .segment { display:grid; grid-template-columns:1fr 1fr; }
+#mapagran .segment .xm { justify-content:center; border-radius:0; border:2px solid var(--ink); font-weight:700; }
+#mapagran .avant .marca { display:block; font-size:14px; min-height:32px; cursor:pointer; }
+#mapagran input[type=search] { width:100%; height:38px; margin-top:6px; border:1px solid #9b98a8; border-radius:19px; padding:0 12px; font-size:16px; }
+#mapagran .sugg button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 8px; min-height:36px; font-size:14px; }
+#mapagran .sugg button:hover { background:#EFEBF8; }
+#mapagran .neteja { border:0; background:none; padding:6px 0; color:var(--lila); text-decoration:underline; font-size:14px; }
+#mapagran .sense { margin-top:8px; font-size:14px; } #mapagran .sense summary { cursor:pointer; font-weight:700; min-height:32px; }
+#mapagran .sense ul { margin:4px 0; padding-left:18px; } #mapagran .filtresm .nota { font-size:13px; color:var(--soft); }
+#mapagran .zona { position:relative; min-height:0; overflow:hidden; }
+#mapagran .mapa { position:absolute; inset:0; background:#EEF0F2; z-index:0; }
+#mapagran .mapa .carregant { padding:16px; }
+#mapagran .fonsclar { filter:grayscale(1) brightness(1.07) contrast(.82); }
+#mapagran .puntm { background:none; border:0; display:grid; place-items:center; }
+#mapagran .puntm svg { display:block; overflow:visible; filter:drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+#mapagran .puntm.triat svg { filter:drop-shadow(0 0 3px #111) drop-shadow(0 0 6px #5B2BB5); }
+#mapagran .xippersona { position:absolute; left:56px; top:10px; z-index:2; max-width:calc(100% - 68px); display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#fff; border:2px solid var(--ink); padding:4px 6px 4px 12px; font-size:14px; }
+#mapagran .xippersona[hidden] { display:none; }
+#mapagran .xippersona button { border:0; background:#EFEBF8; min-height:36px; padding:0 10px; font-weight:700; }
+#mapagran .obrefiltres { display:none; }
+#mapagran .panellm { position:absolute; top:0; right:0; bottom:0; width:min(360px, 100%); z-index:3; overflow:auto; background:#fff; border-left:2px solid var(--ink); padding:4px 14px 20px; }
+#mapagran .panellm[hidden] { display:none; }
+#mapagran .tancap { float:right; width:40px; height:40px; border:0; background:none; font-size:26px; line-height:1; }
+#mapagran .panellm h3 { margin:12px 0 0; font-size:17px; } #mapagran .panellm .nota { margin:2px 0 8px; font-size:13px; color:var(--soft); }
+#mapagran .perrev { color:#9A3412; font-weight:700; }
+#mapagran .panellm ul { list-style:none; margin:0; padding:0; }
+#mapagran .panellm li { display:flex; gap:8px; padding:9px 0; border-top:1px solid var(--rule); }
+#mapagran .panellm li > i { width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,.35); flex:none; margin-top:5px; }
+#mapagran .panellm li > div { display:grid; gap:1px; flex:1; } #mapagran .panellm li span { font-size:14px; }
+#mapagran .panellm li p { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; }
+#mapagran .panellm li button { min-height:36px; padding:0 10px; border:1px solid var(--ink); background:#fff; font-size:13px; font-weight:700; }
+#fitxagran .accionsg { margin:10px 0 0; }
+@media (max-width: 760px) {
+  #mapagran .cap { flex-wrap:wrap; padding:6px 10px; gap:4px 8px; }
+  #mapagran .cap h2 { font-size:17px; flex:1 1 0; }
+  #mapagran .cap .compte { order:3; flex:1 1 100%; font-size:13px; }
+  #mapagran .cos { display:flex; flex-direction:column; position:relative; }
+  #mapagran .zona { flex:1; }
+  #mapagran .filtresm { display:none; position:absolute; left:0; right:0; bottom:0; max-height:80%; z-index:5; border-right:0; border-top:2px solid var(--ink); box-shadow:0 -10px 30px rgba(20,10,40,.25); padding-top:0; }
+  #mapagran.ambfiltres .filtresm { display:block; }
+  #mapagran .capfull { display:flex; position:sticky; top:0; z-index:1; background:#fff; justify-content:space-between; align-items:center; padding:8px 0; }
+  #mapagran .capfull h3 { margin:0; font-size:17px; }
+  #mapagran .xm { min-height:38px; }
+  #mapagran .obrefiltres { display:block; position:absolute; left:10px; bottom:22px; z-index:2; box-shadow:0 4px 14px rgba(20,10,40,.25); }
+  #mapagran .obrefiltres b { margin-left:4px; padding:0 7px; border-radius:10px; background:var(--lila); color:#fff; }
+  #mapagran .panellm { top:auto; left:0; width:auto; max-height:58%; border-left:0; border-top:2px solid var(--ink); box-shadow:0 -10px 30px rgba(20,10,40,.25); }
+  #mapagran.ambpanell .obrefiltres { display:none; }
+}
+
 /* Capçalera compacta (4.5): en pantalles estretes, menú «⋯» */
 details.menu.mes { display:none; }
 details.menu .opcions .capopc { margin:6px 10px 2px; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--soft); }

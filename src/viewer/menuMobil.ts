@@ -26,6 +26,8 @@ export function muntaMenuMobil() {
       h.push(`<button data-i="${destins.length - 1}">${esc(titol)}${desc ? `<small>${esc(desc)}</small>` : ''}</button>`);
     };
     const pl = document.getElementById('plegatots');
+    // 4.9: pantalla «Mapa»; a l'ordinador té botó propi a la capçalera.
+    if (estret) posa(document.getElementById('botmapa'), 'Mapa', 'On van néixer, viure i morir');
     if (estret) posa(pl, pl?.textContent?.trim() || 'Compacta', pl?.title ?? '');
     if (estret) posa(document.getElementById('obreconfig'), 'Configuració', 'Colors i edat, en aquest aparell');
     const el = document.getElementById('boteliminades');

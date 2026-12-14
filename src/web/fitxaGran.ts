@@ -19,6 +19,8 @@ export interface OpcionsFitxaGran {
   /** Canvia a l'arbre de la fitxa principal (persones compartides). */
   obreArbre?(arbre: string, persona: string): void;
   potArbre?(arbre: string): boolean;
+  /** 4.9: «Obre al mapa», amb els llocs de la persona. */
+  obreMapa?(id: string): void;
 }
 
 export interface FitxaGran {
@@ -169,6 +171,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
       'Llocs',
       (d.llocs.length ? `<div class="minimapa" role="img" aria-label="Mapa dels llocs de ${esc(d.noms)}"></div><p class="llegendag">${tipus.map((t) => `<span><i style="background:${COLOR_LLOC[t]}"></i>${NOM_LLOC[t]}</span>`).join('')}</p>` : '') +
         `<ul class="llistallocs">${d.llocs.map((l) => `<li><b>${esc(l.nom)}</b> ${l.fets.map((f) => esc(f.text)).join(' · ')}</li>`).join('')}</ul>` +
+        (d.llocs.length && o.obreMapa ? '<p class="accionsg"><button class="boto" data-fga="mapa">Obre al mapa</button></p>' : '') +
         (d.senseCoordenades.length ? `<p class="nota">Sense coordenades: ${d.senseCoordenades.map(esc).join(', ')}.</p>` : ''),
     );
   }
@@ -275,6 +278,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     const a = t.closest<HTMLElement>('[data-fga]')?.dataset;
     if (!a) return;
     if (a.fga === 'tanca') tanca();
+    if (a.fga === 'mapa' && persona) return o.obreMapa?.(persona);
     if (a.fga === 'edita' && persona) o.edita(persona);
     if (a.fga === 'altrearbre') {
       tanca();

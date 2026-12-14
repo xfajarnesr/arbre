@@ -1,7 +1,7 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
-import sys, zipfile, io
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, i (4.9) la pantalla «Mapa». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+import sys, re, zipfile, io
 from playwright.sync_api import sync_playwright
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'ordinador'
@@ -19,6 +19,8 @@ with sync_playwright() as p:
     mobil = MODE == 'mobil'
     ctx = b.new_context(viewport={'width': 390, 'height': 800} if mobil else {'width': 1300, 'height': 850}, has_touch=mobil, is_mobile=mobil, accept_downloads=True)
     pg = ctx.new_page()
+    fallades = []
+    pg.on('pageerror', lambda e: fallades.append(str(e)))
     pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
     pg.goto(URL)
     pg.fill('#codi', 'edi'); pg.click('#entra')
@@ -348,6 +350,82 @@ with sync_playwright() as p:
     ok(pg.is_visible('#fitxagran') and 'Infermera' in pg.inner_text('#fitxagran'), 'en desar, la fitxa gran es refà amb les dades noves')
     pg.click('#fitxagran [data-fga=tanca]'); pg.wait_for_timeout(200)
     ok(not pg.is_visible('#fitxagran'), '× tanca la fitxa gran')
+    # 4.9: pantalla «Mapa»
+    pg.goto(URL); pg.wait_for_selector('body.llest', timeout=30000); pg.wait_for_timeout(800)
+    if mobil:
+        ok(not pg.is_visible('#botmapa'), 'mapa: al mòbil el botó és al menú ⋯')
+        pg.click('#menumes summary'); pg.locator('#menumes .opcions button', has_text=re.compile('^Mapa')).click()
+    else:
+        ok(pg.is_visible('#botmapa'), 'mapa: botó «Mapa» a la capçalera')
+        pg.click('#botmapa')
+    pg.wait_for_selector('#mapagran .puntm', timeout=10000); pg.wait_for_timeout(500)
+    compte = pg.inner_text('#mapagran .compte')
+    ok('persones' in compte and 'lloc' in compte, f'mapa: comptador ({compte})')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa.png')
+    ok(pg.locator('#mapagran .puntm').count() >= 1, f'mapa: punts ({pg.locator("#mapagran .puntm").count()})')
+    # tocar un grup fa zoom fins que se separa
+    for _ in range(4):
+        g = pg.locator('#mapagran .puntm.grup')
+        if not g.count(): break
+        g.first.click(); pg.wait_for_timeout(900)
+        if pg.is_visible('#mapagran .panellm'): break
+    if not pg.is_visible('#mapagran .panellm'):
+        pg.locator('#mapagran .puntm[title^="Sabadell"]').click(); pg.wait_for_timeout(500)
+    ok(pg.is_visible('#mapagran .panellm') and pg.locator('#mapagran .panellm li').count() > 0, 'mapa: tocar un punt obre la llista')
+    li = pg.locator('#mapagran .panellm li').first.inner_text()
+    ok('Generació' in li and 'Fitxa' in li and 'Mostra-la a l’arbre' in li, 'mapa: cada persona amb generació, fets i botons')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa-panell.png')
+    pg.locator('#mapagran .panellm [data-fitxa]').first.click(); pg.wait_for_selector('#fitxagran .caixa', timeout=5000)
+    ok(pg.is_visible('#fitxagran'), 'mapa: «Fitxa» obre la fitxa gran a sobre')
+    pg.click('#fitxagran [data-fga=tanca]'); pg.wait_for_timeout(200)
+    ok(pg.is_visible('#mapagran'), 'en tancar la fitxa es torna al mapa')
+    pg.click('#mapagran [data-tancapanell]'); pg.wait_for_timeout(200)
+    # filtres
+    def obre_filtres():
+        if mobil and not pg.is_visible('#mapagran .filtresm'): pg.click('#mapagran .obrefiltres'); pg.wait_for_timeout(200)
+    def n_persones():
+        return int(pg.inner_text('#mapagran .compte').split()[0])
+    obre_filtres()
+    tot = n_persones()
+    pg.click('#mapagran [data-tipus=naixement]'); pg.wait_for_timeout(300)
+    ok(n_persones() <= tot and pg.get_attribute('#mapagran [data-tipus=naixement]', 'aria-pressed') == 'false', f'filtre de tipus ({n_persones()} de {tot})')
+    pg.click('#mapagran [data-neteja]'); pg.wait_for_timeout(200)
+    pg.click('#mapagran [data-gen="2"]'); pg.wait_for_timeout(300)
+    ok(0 < n_persones() < tot, f'filtre de generació ({n_persones()})')
+    pg.click('#mapagran [data-gen="2"]'); pg.wait_for_timeout(200)
+    pg.click('#mapagran [data-ll="0"]'); pg.wait_for_timeout(300)
+    ok(n_persones() < tot, f'filtre de llinatge ({n_persones()})')
+    pg.click('#mapagran [data-neteja]'); pg.wait_for_timeout(200)
+    pg.check('#mapagran [data-avant]'); pg.wait_for_timeout(300)
+    ok(0 < n_persones() < tot and 'Xavier' in pg.inner_text('#mapagran .avant'), f'només els avantpassats de l’arrel ({n_persones()})')
+    pg.fill('#mapagran [data-cercade]', 'enri'); pg.wait_for_timeout(200)
+    pg.locator('#mapagran .sugg button', has_text='Enric').first.click(); pg.wait_for_timeout(300)
+    ok('Enric' in pg.inner_text('#mapagran .avant .marca'), 'avantpassats d’una altra persona')
+    pg.click('#mapagran [data-neteja]'); pg.wait_for_timeout(200)
+    pg.click('#mapagran [data-color=generacio]'); pg.wait_for_timeout(300)
+    ok(pg.locator('#mapagran [data-gen] i').count() > 0 and pg.locator('#mapagran [data-ll] i').count() == 0, 'color per generació')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa-filtres.png')
+    pg.click('#mapagran [data-color=llinatge]')
+    if mobil:
+        pg.click('#mapagran [data-tancafiltres]'); pg.wait_for_timeout(200)
+        ok(not pg.is_visible('#mapagran .filtresm'), 'mòbil: «Fet» plega els filtres')
+    # «Mostra-la a l'arbre»
+    for _ in range(4):
+        if pg.is_visible('#mapagran .panellm'): break
+        pg.locator('#mapagran .puntm').first.click(); pg.wait_for_timeout(900)
+    nom = pg.locator('#mapagran .panellm li b').first.inner_text()
+    pg.locator('#mapagran .panellm [data-arbre]').first.click(); pg.wait_for_timeout(700)
+    ok(not pg.is_visible('#mapagran') and nom.split()[0] in pg.inner_text('#panelcos'), f'«Mostra-la a l’arbre» ({nom})')
+    # «Obre al mapa» des de la fitxa gran
+    pg.click('#panelcos [data-acc=fitxagran]'); pg.wait_for_selector('#fitxagran .caixa', timeout=5000)
+    pg.click('#fitxagran [data-fga=mapa]'); pg.wait_for_timeout(900)
+    ok(pg.is_visible('#mapagran') and not pg.is_visible('#fitxagran') and nom.split()[0] in pg.inner_text('#mapagran .xippersona') and pg.inner_text('#mapagran .compte').startswith('1 persona'), '«Obre al mapa»: només els llocs d’aquesta persona')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa-persona.png')
+    pg.click('#mapagran [data-tothom]'); pg.wait_for_timeout(300)
+    ok(not pg.is_visible('#mapagran .xippersona') and n_persones() == tot, '«Mostra’ls tots»')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    ok(not pg.is_visible('#mapagran'), 'Esc tanca el mapa')
+    ok(not fallades, f'cap error de JavaScript {fallades[:2]}')
     b.close()
 
 print(f'\n{len(fets)} correctes, {len(errors)} errors')
