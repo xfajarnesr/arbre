@@ -190,21 +190,21 @@ describe('4.2 al visor (sense DOM)', () => {
     expect(k.parentiu('A2', 'A1').nom).toBe('exparella');
     expect(k.parentiu('A1', 'A3').nom).toBe('muller');
   });
-  it('estadístiques: professions més freqüents; causes només si n’hi ha prou', () => {
+  it('estadístiques: professions més freqüents; causes de la mort', () => {
     const a = t();
     a.persones.A2.professions = ['Pagès', 'modista'];
     a.persones.A3.professions = ['modista'];
     a.persones.A2.defuncio = { causa: 'tifus' };
     const gen = { A1: 0, A2: 0, A3: 0, A4: 1 };
     const s = estadistiques({ tree: a, gen, arrel: 'A4' });
-    expect(s.professions).toEqual([{ nom: 'modista', n: 2 }, { nom: 'pagès', n: 2 }]);
+    expect(s.professions.map(({ nom, n }) => ({ nom, n }))).toEqual([{ nom: 'modista', n: 2 }, { nom: 'pagès', n: 2 }]);
     expect(s.ambProfessio).toBe(3);
-    expect(s.causes).toEqual([]);
+    expect(s.causes).toEqual([{ nom: 'tifus', n: 1, ids: ['A2'] }]);
     for (const id of ['A1', 'A3', 'A4']) a.persones[id].defuncio = { causa: 'Tifus' };
     a.persones.A1.defuncio = { causa: 'tifus' };
     const extra = { ...a, persones: { ...a.persones, A5: { ...P('A5', 'X', 'M'), defuncio: { causa: 'Accident' } } } };
     const s2 = estadistiques({ tree: extra, gen: { ...gen, A5: 1 }, arrel: 'A4' });
-    expect(s2.causes[0]).toEqual({ nom: 'tifus', n: 4 });
+    expect(s2.causes[0]).toMatchObject({ nom: 'tifus', n: 4 });
   });
   it('GEDCOM d’anada i tornada amb els camps nous', () => {
     const a = t();

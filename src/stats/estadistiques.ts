@@ -16,11 +16,22 @@ export interface EntradaStats {
   gen: Record<string, number>;
   arrel: string;
   llocs?: LlocTaula[];
+  /** 4.13b: llinatge (índex de color) de cada persona i noms dels llinatges, com al mapa. */
+  ll?: Record<string, number>;
+  llinatges?: string[];
+  /** 4.13b: número de cada generació (1 = la més jove) i any típic, com a la columna del mapa. */
+  gens?: { g: number; num: number; med?: number; est?: boolean }[];
   avui?: Date;
 }
 export interface Compte {
   nom: string;
   n: number;
+  /** Qui hi ha darrere (4.13b), per ordre de naixement. */
+  ids: string[];
+}
+export interface Valor {
+  id: string;
+  v: number;
 }
 export interface Mitjana {
   n: number;
@@ -33,6 +44,8 @@ export interface PerSegle {
   tots: Mitjana;
   homes?: Mitjana;
   dones?: Mitjana;
+  /** 4.13b: el valor de cada persona, de més petit a més gran. */
+  persones: Valor[];
 }
 export interface Estadistiques {
   resum: {
@@ -53,11 +66,21 @@ export interface Estadistiques {
   /** De la generació més antiga a la més jove. `avantpassats` = ascendents directes de l'arrel coneguts. */
   perGeneracio: { g: number; n: number; avantpassats?: number; possibles?: number }[];
   /** 4.11: km entre el lloc de naixement del pare o la mare i el del fill, per generació del fill (la més antiga primer). */
-  distancies: { g: number; n: number; m: number; mediana: number }[];
+  distancies: { g: number; n: number; m: number; mediana: number; enllacos: { fill: string; pare: string; km: number }[] }[];
   cognoms: Compte[];
   llocsNaixement: Compte[];
   llocsDefuncio: Compte[];
   ambits: Compte[];
+  /** 4.13b: comarques (o, si el lloc no en té, el lloc) amb els pobles de cada una. */
+  comarques: (Compte & { llocs: (Compte & { fets?: Record<string, string> })[] })[];
+  /** 4.13b: el riu. Per generació (la més antiga primer), les persones de cada llinatge. */
+  riu: { g: number; num: number; med?: number; est?: boolean; per: string[][] }[];
+  llinatges: string[];
+  /** 4.13b: avantpassats de l'arrel per la seva casella: k = generacions amunt, pos = 0…2^k − 1 (pare, mare). */
+  ventall: { k: number; celes: { pos: number; id: string }[] }[];
+  /** 4.13b: qui no té cada dada. */
+  falta: { any: string[]; lloc: string[]; mort: string[] };
+  sexes: { homes: string[]; dones: string[]; altres: string[] };
   /** Edat de la mort per segle de naixement. */
   vida: PerSegle[];
   /** Edat en casar-se (data de la unió) per segle de naixement. */
@@ -65,14 +88,15 @@ export interface Estadistiques {
   /** Edat en tenir el primer fill, per segle de naixement: homes = pares, dones = mares. */
   primerFill: PerSegle[];
   /** Fills per família (unions amb algun fill), per segle de naixement del primer fill. */
-  fills: { segle: number; unions: number; m: number; max: number }[];
+  fills: { segle: number; unions: number; m: number; max: number; families: { parella: string[]; n: number }[] }[];
   mesos: number[];
+  mesosQui: string[][];
   nomsHomes: Compte[];
   nomsDones: Compte[];
   /** 4.2: professions més freqüents i quantes persones en tenen alguna. */
   professions: Compte[];
   ambProfessio: number;
-  /** 4.2: causes de la mort (buit si n'hi ha poques: menys de MIN_CAUSES persones). */
+  /** 4.2: causes de la mort. */
   causes: Compte[];
   ambCausa: number;
   records: {
@@ -91,32 +115,38 @@ export function roma(n: number) {
   return s;
 }
 
-const compta = (xs: string[], maxim = 15): Compte[] => {
-  const m = new Map<string, number>();
-  for (const x of xs) if (x) m.set(x, (m.get(x) ?? 0) + 1);
-  return [...m.entries()]
-    .map(([nom, n]) => ({ nom, n }))
+type Parell = [text: string, id: string];
+const ordena = (xs: Iterable<[string, Set<string>]>, maxim: number): Compte[] =>
+  [...xs]
+    .map(([nom, q]) => ({ nom, n: q.size, ids: [...q] }))
     .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'ca'))
     .slice(0, maxim);
+/** Agrupa per text; cada persona compta un sol cop per grup. */
+const compta = (xs: Parell[], maxim = 15): Compte[] => {
+  const m = new Map<string, Set<string>>();
+  for (const [x, id] of xs) if (x) m.set(x, (m.get(x) ?? new Set()).add(id));
+  return ordena(m, maxim);
 };
-/** Causes de la mort: la llista només surt si n'hi ha prou per dir alguna cosa. */
-export const MIN_CAUSES = 5;
 /** Compta sense mirar majúscules ni espais («Pagès» i «pagès» són la mateixa); es mostra la forma més habitual. */
-const comptaText = (xs: string[], maxim = 15): Compte[] => {
-  const formes = new Map<string, Map<string, number>>();
-  for (const x0 of xs) {
+const comptaText = (xs: Parell[], maxim = 15): Compte[] => {
+  const formes = new Map<string, { f: Map<string, number>; ids: Set<string> }>();
+  for (const [x0, id] of xs) {
     const x = x0.trim().replace(/\s+/g, ' ');
     if (!x) continue;
     const k = x.toLocaleLowerCase('ca');
-    const f = formes.get(k) ?? new Map<string, number>();
-    f.set(x, (f.get(x) ?? 0) + 1);
-    formes.set(k, f);
+    const e = formes.get(k) ?? { f: new Map<string, number>(), ids: new Set<string>() };
+    e.f.set(x, (e.f.get(x) ?? 0) + 1);
+    e.ids.add(id);
+    formes.set(k, e);
   }
-  return [...formes.values()]
-    .map((f) => ({ nom: [...f.entries()].sort((a, b) => b[1] - a[1])[0][0], n: [...f.values()].reduce((a, b) => a + b, 0) }))
-    .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'ca'))
-    .slice(0, maxim);
+  return ordena([...formes.values()].map((e): [string, Set<string>] => [[...e.f.entries()].sort((a, b) => b[1] - a[1])[0][0], e.ids]), maxim);
 };
+/**
+ * 4.13b (decisió del Xavi): professions i causes de la mort surten en una llista petita fins que n'hi ha prou per
+ * fer-ne un gràfic: PROU persones amb la dada i alguna de repetida 3 cops o més.
+ */
+export const PROU = 10;
+export const nHiHaProu = (xs: Compte[], amb: number) => amb >= PROU && (xs[0]?.n ?? 0) >= 3;
 const anysEntre = (k1: number, k2: number) => {
   let n = Math.floor(k2 / 10000) - Math.floor(k1 / 10000);
   if (k1 % 10000 >= 100 && k2 % 10000 >= 100 && k2 % 10000 < k1 % 10000) n--;
@@ -125,11 +155,12 @@ const anysEntre = (k1: number, k2: number) => {
 const clau = (e: { year?: number; sortKey?: number }) => (e.year ? (e.sortKey && Math.floor(e.sortKey / 10000) === e.year ? e.sortKey : e.year * 10000) : undefined);
 
 class Acumula {
-  private m = new Map<number, { tots: number[]; M: number[]; F: number[] }>();
-  posa(segle: number, sexe: Person['sexe'], v: number) {
+  private m = new Map<number, { tots: number[]; M: number[]; F: number[]; qui: Valor[] }>();
+  posa(segle: number, id: string, sexe: Person['sexe'], v: number) {
     let x = this.m.get(segle);
-    if (!x) this.m.set(segle, (x = { tots: [], M: [], F: [] }));
+    if (!x) this.m.set(segle, (x = { tots: [], M: [], F: [], qui: [] }));
     x.tots.push(v);
+    x.qui.push({ id, v });
     if (sexe === 'M' || sexe === 'F') x[sexe].push(v);
   }
   surt(minim = 3): PerSegle[] {
@@ -137,14 +168,16 @@ class Acumula {
     return [...this.m.entries()]
       .filter(([, x]) => x.tots.length >= minim)
       .sort((a, b) => a[0] - b[0])
-      .map(([segle, x]) => ({ segle, tots: mit(x.tots)!, ...(x.M.length ? { homes: mit(x.M) } : {}), ...(x.F.length ? { dones: mit(x.F) } : {}) }));
+      .map(([segle, x]) => ({ segle, tots: mit(x.tots)!, ...(x.M.length ? { homes: mit(x.M) } : {}), ...(x.F.length ? { dones: mit(x.F) } : {}), persones: [...x.qui].sort((a, b) => a.v - b.v) }));
   }
 }
 
 export function estadistiques(e: EntradaStats): Estadistiques {
   const avui = e.avui ?? new Date();
   const kAvui = avui.getFullYear() * 10000 + (avui.getMonth() + 1) * 100 + avui.getDate();
-  const ids = Object.keys(e.gen).filter((id) => e.tree.persones[id]);
+  // Per ordre de naixement (sense any, al final): així surten totes les llistes de persones.
+  const naix = (id: string) => clau(e.tree.persones[id].naixement) ?? Infinity;
+  const ids = Object.keys(e.gen).filter((id) => e.tree.persones[id]).sort((a, b) => (naix(a) === naix(b) ? 0 : naix(a) - naix(b)));
   const P = ids.map((id) => e.tree.persones[id]);
   const dins = new Set(ids);
   const unions = Object.values(e.tree.unions).filter((u) => u.parella.some((p) => dins.has(p)) || u.fills.some((f) => dins.has(f)));
@@ -179,7 +212,7 @@ export function estadistiques(e: EntradaStats): Estadistiques {
     if (!k1 || !k2) continue;
     const n = anysEntre(k1, k2);
     if (n < 0 || n > 115) continue;
-    vida.posa(segleDe(p.naixement.year!), p.sexe, n);
+    vida.posa(segleDe(p.naixement.year!), p.id, p.sexe, n);
     if (!longeva || n > longeva.anys) longeva = { id: p.id, anys: n };
   }
   const fillsPer = new Map<string, Set<string>>();
@@ -191,7 +224,7 @@ export function estadistiques(e: EntradaStats): Estadistiques {
       const k1 = clau(p.naixement);
       if (k1 && kU) {
         const n = anysEntre(k1, kU);
-        if (n >= 12 && n <= 85) casament.posa(segleDe(p.naixement.year!), p.sexe, n);
+        if (n >= 12 && n <= 85) casament.posa(segleDe(p.naixement.year!), pid, p.sexe, n);
       }
       let s = fillsPer.get(pid);
       if (!s) fillsPer.set(pid, (s = new Set()));
@@ -205,11 +238,11 @@ export function estadistiques(e: EntradaStats): Estadistiques {
     const ks = [...fs].map((f) => e.tree.persones[f] && clau(e.tree.persones[f].naixement)).filter((k): k is number => !!k);
     if (!ks.length) continue;
     const n = anysEntre(k1, Math.min(...ks));
-    if (n >= 12 && n <= (p.sexe === 'F' ? 55 : 90)) primer.posa(segleDe(p.naixement.year!), p.sexe, n);
+    if (n >= 12 && n <= (p.sexe === 'F' ? 55 : 90)) primer.posa(segleDe(p.naixement.year!), pid, p.sexe, n);
   }
 
   // ---- Fills per família
-  const perSegleFills = new Map<number, number[]>();
+  const perSegleFills = new Map<number, { parella: string[]; n: number }[]>();
   let familia: Estadistiques['records']['familia'];
   for (const u of unions) {
     if (!u.fills.length) continue;
@@ -217,7 +250,7 @@ export function estadistiques(e: EntradaStats): Estadistiques {
     const ys = u.fills.map((f) => e.tree.persones[f]?.naixement.year).filter((y): y is number => !!y);
     if (!ys.length) continue;
     const s = segleDe(Math.min(...ys));
-    perSegleFills.set(s, [...(perSegleFills.get(s) ?? []), u.fills.length]);
+    perSegleFills.set(s, [...(perSegleFills.get(s) ?? []), { parella: u.parella.filter((p) => dins.has(p)), n: u.fills.length }]);
   }
 
   // ---- Descendents (rècord): qui en té més dins l'arbre
@@ -238,30 +271,74 @@ export function estadistiques(e: EntradaStats): Estadistiques {
 
   // ---- Distància entre pares i fills (4.11): només enllaços directes amb els dos llocs i les coordenades
   const coords = new Map((e.llocs ?? []).filter((l) => l.lat !== undefined && l.lon !== undefined).map((l) => [l.nom, { lat: l.lat!, lon: l.lon! }]));
-  const perGenKm = new Map<number, Map<string, number>>();
+  const perGenKm = new Map<number, Map<string, { fill: string; pare: string; km: number }>>();
   for (const u of unions)
     for (const f of u.fills)
       for (const p of u.parella) {
         if (!dins.has(f) || !dins.has(p)) continue;
         const a = coords.get(e.tree.persones[p].naixement.place ?? ''), b = coords.get(e.tree.persones[f].naixement.place ?? '');
         if (!a || !b) continue;
-        const m = perGenKm.get(e.gen[f]) ?? new Map<string, number>();
-        perGenKm.set(e.gen[f], m.set(`${p}|${f}`, distanciaKm(a, b)));
+        const m = perGenKm.get(e.gen[f]) ?? new Map<string, { fill: string; pare: string; km: number }>();
+        perGenKm.set(e.gen[f], m.set(`${p}|${f}`, { fill: f, pare: p, km: distanciaKm(a, b) }));
       }
   const distancies = [...perGenKm]
     .sort((a, b) => a[0] - b[0])
     .map(([g, m]) => {
-      const xs = [...m.values()].sort((a, b) => a - b), k = xs.length >> 1;
-      return { g, n: xs.length, m: xs.reduce((a, b) => a + b, 0) / xs.length, mediana: xs.length % 2 ? xs[k] : (xs[k - 1] + xs[k]) / 2 };
+      const enllacos = [...m.values()].sort((a, b) => b.km - a.km), xs = enllacos.map((x) => x.km).reverse(), k = xs.length >> 1;
+      return { g, n: xs.length, m: xs.reduce((a, b) => a + b, 0) / xs.length, mediana: xs.length % 2 ? xs[k] : (xs[k - 1] + xs[k]) / 2, enllacos };
     });
 
   // ---- Mesos de naixement
-  const mesos = Array(12).fill(0);
+  const mesosQui: string[][] = Array.from({ length: 12 }, () => []);
   for (const p of P) {
     const k = clau(p.naixement);
     const mes = k ? Math.floor((k % 10000) / 100) : 0;
-    if (mes >= 1 && mes <= 12) mesos[mes - 1]++;
+    if (mes >= 1 && mes <= 12) mesosQui[mes - 1].push(p.id);
   }
+
+  // ---- 4.13b: riu (generació × llinatge), ventall (caselles dels avantpassats) i comarques amb els pobles
+  const nll = Math.max(e.llinatges?.length ?? 0, 1);
+  const infoGen = new Map((e.gens ?? []).map((g) => [g.g, g]));
+  const riu = gens.map((g, i) => {
+    const per: string[][] = Array.from({ length: nll }, () => []);
+    for (const id of ids) if (e.gen[id] === g) per[Math.min(nll - 1, Math.max(0, e.ll?.[id] ?? 0))].push(id);
+    const x = infoGen.get(g);
+    return { g, num: x?.num ?? gens.length - i, ...(x?.med !== undefined ? { med: x.med } : {}), ...(x?.est ? { est: true } : {}), per };
+  });
+  const ventall: Estadistiques['ventall'] = [];
+  for (let k = 1, files = [{ pos: 0, id: e.arrel }]; k < 40; k++) {
+    const seg: { pos: number; id: string }[] = [];
+    for (const { pos, id } of files) {
+      const pares = (origen.get(id) ?? []).filter((p) => dins.has(p));
+      // El pare a l'esquerra i la mare a la dreta; si no se'n sap el sexe, l'ordre de la parella.
+      const mare = pares.find((p) => e.tree.persones[p].sexe === 'F'), pare = pares.find((p) => p !== mare && e.tree.persones[p].sexe !== 'F');
+      const segona = mare ?? pares.find((p) => p !== pare);
+      const primera = pare ?? pares.find((p) => p !== segona);
+      if (primera) seg.push({ pos: pos * 2, id: primera });
+      if (segona) seg.push({ pos: pos * 2 + 1, id: segona });
+    }
+    if (!seg.length) break;
+    ventall.push({ k, celes: seg });
+    files = seg;
+  }
+  const local = new Map((e.llocs ?? []).map((l) => [l.nom, l.nomLocal || l.nom]));
+  const fetsA = (poble: string, p: Person) => {
+    const es = (l?: string) => !!l && (local.get(l) || l) === poble;
+    return es(p.naixement.place) && es(p.defuncio.place) ? 'hi va néixer i morir' : es(p.naixement.place) ? 'hi va néixer' : 'hi va morir';
+  };
+  const perComarca = new Map<string, Parell[]>();
+  for (const p of P)
+    for (const l of new Set([p.naixement.place, p.defuncio.place])) {
+      if (!l) continue;
+      const c = ambit.get(l) || local.get(l) || l;
+      perComarca.set(c, [...(perComarca.get(c) ?? []), [local.get(l) || l, p.id]]);
+    }
+  const comarques = [...perComarca]
+    .map(([nom, xs]) => {
+      const qui = [...new Set(xs.map(([, id]) => id))];
+      return { nom, n: qui.length, ids: qui, llocs: compta(xs, Infinity).map((l) => ({ ...l, fets: Object.fromEntries(l.ids.map((id) => [id, fetsA(l.nom, e.tree.persones[id])])) })) };
+    })
+    .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'ca'));
 
   const antic = P.filter((p) => p.naixement.year).sort((a, b) => a.naixement.year! - b.naixement.year!)[0];
   const primerNom = (p: Person) => (p.noms || '').trim().split(/\s+/)[0];
@@ -288,23 +365,30 @@ export function estadistiques(e: EntradaStats): Estadistiques {
       return k < 0 ? { g, n, avantpassats: a?.size ?? 0, possibles: 2 ** -k } : { g, n };
     }),
     distancies,
-    cognoms: compta(P.flatMap(cognomsDe)),
-    llocsNaixement: compta(P.map((p) => p.naixement.place ?? '')),
-    llocsDefuncio: compta(P.map((p) => p.defuncio.place ?? '')),
-    ambits: compta(P.flatMap((p) => [...new Set([p.naixement.place, p.defuncio.place].filter(Boolean).map((l) => ambit.get(l!) || ''))])),
+    comarques,
+    riu,
+    llinatges: e.llinatges ?? [],
+    ventall,
+    falta: { any: P.filter((p) => !p.naixement.year).map((p) => p.id), lloc: P.filter((p) => !p.naixement.place).map((p) => p.id), mort: P.filter((p) => !morta(p)).map((p) => p.id) },
+    sexes: { homes: P.filter((p) => p.sexe === 'M').map((p) => p.id), dones: P.filter((p) => p.sexe === 'F').map((p) => p.id), altres: P.filter((p) => p.sexe !== 'M' && p.sexe !== 'F').map((p) => p.id) },
+    cognoms: compta(P.flatMap((p) => cognomsDe(p).map((c): Parell => [c!, p.id]))),
+    llocsNaixement: compta(P.map((p) => [p.naixement.place ?? '', p.id])),
+    llocsDefuncio: compta(P.map((p) => [p.defuncio.place ?? '', p.id])),
+    ambits: compta(P.flatMap((p) => [p.naixement.place, p.defuncio.place].map((l): Parell => [(l && ambit.get(l)) || '', p.id]))),
     vida: vida.surt(),
     casament: casament.surt(),
     primerFill: primer.surt(),
     fills: [...perSegleFills.entries()]
       .filter(([, v]) => v.length >= 2)
       .sort((a, b) => a[0] - b[0])
-      .map(([segle, v]) => ({ segle, unions: v.length, m: Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10, max: Math.max(...v) })),
-    mesos,
-    nomsHomes: compta(P.filter((p) => p.sexe === 'M').map(primerNom), 10),
-    nomsDones: compta(P.filter((p) => p.sexe === 'F').map(primerNom), 10),
-    professions: comptaText(P.flatMap((p) => [...new Set((p.professions ?? []).map((x) => x.trim().toLocaleLowerCase('ca')))].map((k) => p.professions!.find((x) => x.trim().toLocaleLowerCase('ca') === k)!)), 12),
+      .map(([segle, v]) => ({ segle, unions: v.length, m: Math.round((v.reduce((a, b) => a + b.n, 0) / v.length) * 10) / 10, max: Math.max(...v.map((f) => f.n)), families: v.sort((a, b) => b.n - a.n) })),
+    mesos: mesosQui.map((m) => m.length),
+    mesosQui,
+    nomsHomes: compta(P.filter((p) => p.sexe === 'M').map((p) => [primerNom(p), p.id]), 10),
+    nomsDones: compta(P.filter((p) => p.sexe === 'F').map((p) => [primerNom(p), p.id]), 10),
+    professions: comptaText(P.flatMap((p) => (p.professions ?? []).map((x): Parell => [x, p.id])), 12),
     ambProfessio: P.filter((p) => p.professions?.length).length,
-    causes: P.filter((p) => p.defuncio.causa).length >= MIN_CAUSES ? comptaText(P.map((p) => p.defuncio.causa ?? ''), 10) : [],
+    causes: comptaText(P.map((p) => [p.defuncio.causa ?? '', p.id]), 15),
     ambCausa: P.filter((p) => p.defuncio.causa).length,
     records: {
       ...(longeva ? { longeva } : {}),

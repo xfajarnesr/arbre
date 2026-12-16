@@ -33,8 +33,8 @@ describe('estadístiques', () => {
     expect(s.perGeneracio.find((g) => g.g === -3)).toMatchObject({ n: 2, avantpassats: 2, possibles: 8 });
   });
   it('cognoms, llocs i àmbits', () => {
-    expect(s.cognoms[0]).toEqual({ nom: 'Vila', n: 5 });
-    expect(s.llocsNaixement[0]).toEqual({ nom: 'Caldes', n: 2 });
+    expect(s.cognoms[0]).toEqual({ nom: 'Vila', n: 5, ids: ['A', 'C', 'D', 'F', 'G'] });
+    expect(s.llocsNaixement[0]).toEqual({ nom: 'Caldes', n: 2, ids: ['A', 'B'] });
     expect(s.ambits.map((a) => a.nom)).toEqual(['Vallès Oriental', 'Vallès Occidental']);
   });
   it('edats per segle (calen 3 persones)', () => {

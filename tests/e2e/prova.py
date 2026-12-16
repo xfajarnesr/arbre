@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, (4.9) la pantalla «Mapa», (4.10) la vista «Migracions» i (4.11) la vista «Metro» i la distància per generació. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, (4.9) la pantalla «Mapa», (4.10) la vista «Migracions» i (4.11) la vista «Metro» i la distància per generació, i (4.13b) les estadístiques noves. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, re, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -166,7 +166,7 @@ with sync_playwright() as p:
     # estadístiques: professions
     pg.click('#obreestad'); pg.wait_for_timeout(300)
     est = pg.inner_text('#estadistiques')
-    ok('Professions més freqüents' in est and 'teixidor' in est, 'estadístiques: professions')
+    ok('També en sabem' in est and 'teixidor' in est, 'estadístiques: professions, en llista petita mentre n’hi ha poques')
     pg.click('#estadistiques [data-tanca]')
 
     # descàrregues (des del menú «⋯» al mòbil, des d'Exporta a l'ordinador)
@@ -195,13 +195,55 @@ with sync_playwright() as p:
 
     # estadístiques
     pg.click('#obreestad'); pg.wait_for_timeout(300)
-    ok(pg.locator('#estadistiques .tile').count() == 6, 'estadístiques: 6 xifres')
-    ok('de 8' in pg.inner_text('#estadistiques'), 'estadístiques: avantpassats coneguts')
-    dist = pg.locator('#estadistiques .targeta', has_text='Distància per generació').inner_text()
-    ok('km' in dist and 'mediana' in dist and 'enlla' in dist, 'estadístiques: distància per generació')
-    pg.locator('#estadistiques .targeta', has_text='Distància per generació').screenshot(path=f'{OUT}/e2e-{MODE}-distancia.png')
-    pg.screenshot(path=f'{OUT}/e2e-{MODE}-estadistiques.png', full_page=True); pg.wait_for_timeout(300)
-    pg.click('#estadistiques [data-tanca]')
+    E = '#estadistiques '
+    toca = (lambda l: l.tap()) if mobil else (lambda l: l.click())
+    ok(pg.locator(E + '.xifra').count() == 5, 'estadístiques: 5 xifres')
+    # 4.13b: el riu, primer, amb els colors dels llinatges del mapa
+    ok(pg.locator(E + '.targeta').first.get_attribute('data-t') == 'riu', 'estadístiques: el riu és el protagonista')
+    cols = pg.evaluate("[...new Set([...document.querySelectorAll('#estadistiques .corrent path')].map(p => p.style.fill))].length")
+    ok(cols == 8 and pg.locator(E + '.llegendall button').count() == 8, f'estadístiques: riu i llegenda amb els 8 llinatges ({cols})')
+    tots = pg.evaluate("[...document.querySelectorAll('#estadistiques .riu .total')].reduce((a, t) => a + +t.textContent, 0)")
+    ok(str(tots) == pg.locator(E + '.xifra b').first.inner_text(), f'estadístiques: el riu porta tothom ({tots})')
+    pg.wait_for_timeout(900); pg.screenshot(path=f'{OUT}/e2e-{MODE}-estadistiques.png')
+    # cada gràfic, amb el seu equivalent en text i sense cap valor estrany
+    ok(pg.evaluate("[...document.querySelectorAll('#estadistiques .graf')].every(g => g.parentElement.querySelector('details table tbody tr') && g.querySelector('svg[aria-label]') && !/NaN|undefined|Infinity/.test(g.innerHTML))"), 'estadístiques: cada gràfic té nom i taula en text')
+    pg.locator(E + '[data-t=ventall] summary').click(); ok('Besavis' in pg.inner_text(E + '[data-t=ventall] table') and '8' in pg.inner_text(E + '[data-t=ventall] table'), 'estadístiques: avantpassats coneguts en text')
+    pg.locator(E + '[data-t=ventall] summary').click()
+    dist = pg.locator(E + '[data-t=distancia]'); dist.locator('summary').click()
+    ok('km' in dist.inner_text() and 'Mediana' in dist.inner_text() and 'Enllaços' in dist.inner_text(), 'estadístiques: distància per generació')
+    dist.locator('summary').click()
+    # cap forat: les targetes de cada fila omplen l'amplada
+    forats = pg.evaluate("""() => [...document.querySelectorAll('#estadistiques .targetes, #estadistiques .records')].filter(t => { const w = t.getBoundingClientRect(), fs = {}; for (const c of t.children) { const r = c.getBoundingClientRect(); (fs[Math.round(r.top)] ??= []).push(r); } return Object.values(fs).some(f => Math.abs(Math.max(...f.map(r => r.right)) - w.right) > 2 || Math.max(...f.map(r => r.height)) - Math.min(...f.map(r => r.height)) > 2); }).length""")
+    ok(forats == 0, 'estadístiques: cap forat a la graella')
+    ok(pg.evaluate("(() => { const c = document.querySelector('#estadistiques .cos'); return c.scrollWidth <= c.clientWidth })()"), 'estadístiques: res no surt de costat')
+    # tocar una dada: qui hi ha darrere → fitxa gran → arbre
+    toca(pg.locator(E + "[data-t=comarques] .fila").first); pg.wait_for_selector(E + '.quie:not([hidden])')
+    ok(pg.locator(E + '.quie li').count() > 5 and pg.locator(E + '.quie h4').count() >= 1, 'estadístiques: tocar una comarca ensenya els pobles i la gent')
+    pg.wait_for_timeout(900); pg.screenshot(path=f'{OUT}/e2e-{MODE}-estad-qui.png')
+    ok(pg.evaluate("(() => { const t = document.querySelector('#estadistiques .triada').getBoundingClientRect(), q = document.querySelector('#estadistiques .quie').getBoundingClientRect(); return t.bottom <= q.top || t.left < q.left - 40 })()") and 'hi va néixer' in pg.inner_text(E + '.quie') and pg.is_visible(E + '.cap [data-tanca]'), 'estadístiques: la llista no tapa la dada triada ni la capçalera')
+    toca(pg.locator(E + '.quie [data-fitxa]').first); pg.wait_for_selector('#fitxagran:not([hidden]) .caixa'); pg.wait_for_timeout(300)
+    ok(pg.evaluate("document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('#fitxagran') !== null"), 'estadístiques: la fitxa gran s’obre a sobre')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    ok(pg.is_visible('#estadistiques') and pg.is_visible(E + '.quie'), 'estadístiques: en tancar la fitxa, la llista encara hi és')
+    pg.keyboard.press('Escape'); ok(not pg.is_visible(E + '.quie') and pg.is_visible('#estadistiques'), 'estadístiques: Esc tanca la llista, no la pantalla')
+    # un punt petit de l'edat de la mort (a prop també val)
+    pt = pg.locator(E + '[data-t=vida] circle.punt').first; pt.scroll_into_view_if_needed(); pg.wait_for_timeout(600); bb = pt.bounding_box()
+    (pg.touchscreen.tap if mobil else pg.mouse.click)(bb['x'] + bb['width'] / 2, bb['y'] - 6); pg.wait_for_timeout(200)
+    ok('Va viure' in pg.inner_text(E + '.quie') and pg.locator(E + '.quie li').count() == 1, 'estadístiques: tocar a prop d’un punt n’ensenya la persona')
+    pg.keyboard.press('Escape')
+    # amb el teclat: un sol tabulador per gràfic, fletxes a dins i Retorn
+    ok(pg.evaluate("[...document.querySelectorAll('#estadistiques .graf')].every(g => g.querySelectorAll('[tabindex=\"0\"]').length === 1)"), 'estadístiques: un sol punt de tabulació per gràfic')
+    pg.evaluate("document.querySelector('#estadistiques .riu [tabindex=\"0\"]').focus()"); k0 = pg.evaluate('document.activeElement.dataset.q')
+    pg.keyboard.press('ArrowRight'); pg.keyboard.press('ArrowRight'); k1 = pg.evaluate('document.activeElement.dataset.q'); pg.keyboard.press('Enter'); pg.wait_for_timeout(200)
+    ok(k0 != k1 and pg.evaluate("document.activeElement.id") == 'quititol', f'estadístiques: fletxes i Retorn amb el teclat ({k0} → {k1})')
+    pg.keyboard.press('Escape'); ok(pg.evaluate('document.activeElement.dataset.q') == k1, 'estadístiques: en tancar la llista, el focus torna a la dada')
+    # «menys moviment»: res no s'espera ni es mou
+    pg.click(E + '[data-tanca]'); pg.emulate_media(reduced_motion='reduce'); pg.click('#obreestad')
+    ok(pg.locator(E + '.espera').count() == 0 and pg.evaluate("getComputedStyle(document.querySelector('#estadistiques .corrent')).clipPath") == 'none', 'estadístiques: amb «menys moviment», tot hi és de seguida')
+    pg.emulate_media(reduced_motion='no-preference')
+    pg.locator(E + '.record').first.click(); nom_r = pg.inner_text(E + '.quie li b')
+    pg.locator(E + '.quie [data-arbre]').first.click(); pg.wait_for_timeout(700)
+    ok(not pg.is_visible('#estadistiques') and nom_r.split()[0] in pg.inner_text('#panelcos'), f'estadístiques: «Mostra-la a l’arbre» ({nom_r})')
 
     # ventall de l'arrel
     pg.fill('#cerca', 'Xavier'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)

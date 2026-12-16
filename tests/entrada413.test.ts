@@ -59,7 +59,7 @@ describe('guia visual: contrast', () => {
     const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     return (x + 0.05) / (y + 0.05);
   };
-  it.each([['ink', 'lila-2'], ['soft', 'paper'], ['soft', 'fons'], ['soft', 'lila-2'], ['lila', 'paper'], ['lila', 'lila-2'], ['paper', 'lila'], ['paper', 'lila-fosc'], ['paper', 'ink'], ['error', 'paper'], ['error', 'error-1'], ['be', 'be-1'], ['atencio', 'atencio-1']])('text %s sobre %s: 4,5 o més', (a, b) => {
+  it.each([['ink', 'lila-2'], ['soft', 'paper'], ['soft', 'fons'], ['soft', 'lila-2'], ['lila', 'paper'], ['lila', 'lila-2'], ['paper', 'lila'], ['paper', 'lila-fosc'], ['paper', 'ink'], ['paper', 'graf'], ['ink', 'graf-1'], ['ink', 'lila-3'], ['error', 'paper'], ['error', 'error-1'], ['be', 'be-1'], ['atencio', 'atencio-1']])('text %s sobre %s: 4,5 o més', (a, b) => {
     expect(contrast(v(a), v(b))).toBeGreaterThanOrEqual(4.5);
   });
   it('la vora dels camps i dels botons es veu (3 o més)', () => expect(contrast(v('vora'), v('paper'))).toBeGreaterThanOrEqual(3));

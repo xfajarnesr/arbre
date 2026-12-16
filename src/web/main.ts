@@ -15,6 +15,7 @@ import { dadesFitxa } from '../viz/mapData';
 import { arbreDeFulls, clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
 import { Clauer, type Clau } from './clauer';
 import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
+import { anysVida } from './fitxaGranDades';
 import { creaFitxaGran, type FitxaGran } from './fitxaGran';
 import { creaFotos, type FotosUi } from './fotos';
 import { creaLlocs } from './llocs';
@@ -158,6 +159,7 @@ let visor: Visor | null = null;
 /** 4.8: fitxa gran de la persona (una per a tot el visor; mira l'arbre que es veu). */
 let fitxaGran: FitxaGran | null = null;
 let mapaGran: PantallaMapa | null = null;
+let estad: ReturnType<typeof muntaEstadistiques>;
 const nomDe = (o: Obert) => (id: string) => {
   const p = o.sessio.tree.persones[id];
   return p ? [p.noms || '?', p.cognom1].filter(Boolean).join(' ') : id;
@@ -232,7 +234,7 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
     },
     desfasat: (usuaris) => o === actiu && bandaDesfasat(usuaris, recarrega),
     // els botons de la fitxa es tornen a activar (el missatge de la fitxa el posa la mateixa fitxa en acabar)
-    lliure: () => queueMicrotask(() => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca(), mapaGran?.refresca())),
+    lliure: () => queueMicrotask(() => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca(), mapaGran?.refresca(), estad?.refresca())),
   });
   o.anteriors = fitxesDe(o);
   o.mapa = creaMapa(o, c.decisions, avisos.posa);
@@ -264,7 +266,7 @@ function refresca(o: Obert) {
   visor.actualitza(canviades);
   visor.posaDivorcis(divorcisDe(o));
   o.fitxa.refresca();
-  if (o === actiu) fitxaGran?.refresca(), mapaGran?.refresca();
+  if (o === actiu) fitxaGran?.refresca(), mapaGran?.refresca(), estad?.refresca();
   o.galeria.refresca();
   o.mapa.potCanviar();
   eliminades.refresca();
@@ -328,6 +330,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
   if (actiu && visor) actiu.vista = visor.vista();
   fitxaGran?.tanca();
   mapaGran?.tanca();
+  estad?.tanca();
   avisos.amaga();
   document.getElementById('desfasat')?.remove();
   actiu = o;
@@ -369,16 +372,21 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
       ],
     });
     // 4.3: estadístiques de l'arbre que es veu, calculades en obrir-les.
-    muntaEstadistiques({
+    estad = muntaEstadistiques({
       dades: () => ({
         tree: actiu!.sessio.tree,
         gen: Object.fromEntries(actiu!.md.persones.filter((p) => !p.pr).map((p) => [p.id, p.g])),
         arrel: actiu!.md.arrel,
+        ll: Object.fromEntries(actiu!.md.persones.filter((p) => !p.pr).map((p) => [p.id, p.ll])),
+        llinatges: actiu!.md.llinatges.map((l) => l.nom),
+        gens: etiquetesGeneracions(actiu!.md),
         llocs: actiu!.sessio.llocs,
         titol: actiu!.titol,
       }),
       nom: (id) => nomDe(actiu!)(id),
+      anys: (id) => (actiu!.sessio.tree.persones[id] ? anysVida(actiu!.sessio.tree.persones[id]) : ''),
       obre: (id) => visor?.obre(id),
+      fitxa: (id) => obreFitxaGran(id),
     });
     // 4.9: pantalla «Mapa» de l'arbre que es veu.
     mapaGran = creaMapaGran({
@@ -453,6 +461,7 @@ function obreFitxaGran(id: string, dobleToc?: boolean) {
     // 4.9: la pantalla «Mapa» amb només els llocs d'aquesta persona
     obreMapa: (x) => {
       fitxaGran?.tanca();
+      estad?.tanca();
       mapaGran?.obre(x);
     },
   });

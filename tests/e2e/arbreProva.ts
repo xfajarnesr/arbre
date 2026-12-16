@@ -62,3 +62,55 @@ export function arbreProva(id = 'prova', nom = 'Prova'): TreeFile {
   const g = computeGenerations(r.tree, idArrel);
   return { ...r.tree, id, nom, arrel: g.arrel, generacio: g.gen };
 }
+
+/**
+ * 4.13b: arbres inventats d'altres mides per a les estadístiques. «gran»: unes 450 persones en 11 generacions (una sola
+ * branca a les més antigues, dades que falten). «petit»: 4 generacions, gairebé sense dates.
+ */
+export function arbreMida(mida: 'gran' | 'petit', id = 'prova', nom = 'Prova'): TreeFile {
+  let llavor = 7, n = 0, f = 0;
+  const rn = () => (llavor = (llavor * 9301 + 49297) % 233280) / 233280;
+  const un = <T>(xs: T[]) => xs[Math.floor(rn() * rn() * xs.length)];
+  const L: string[] = ['0 HEAD', '1 CHAR UTF-8'], gran = mida === 'gran';
+  const H = ['Josep', 'Joan', 'Antoni', 'Jaume', 'Francesc', 'Manel', 'Pere', 'Jordi', 'Ramon', 'Lluís', 'Miquel', 'Marc'], D = ['Maria', 'Isabel', 'Marta', 'Rosa', 'Teresa', 'Anna', 'Antònia', 'Carme', 'Eulàlia', 'Laia', 'Núria'];
+  const MES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const ind = (c: string, s: 'M' | 'F', any: number, lloc: number, arrel = false) => {
+    const x = `@I${++n}@`, sap = arrel || rn() < (gran ? (any < 1850 ? 0.25 : 0.62) : 0.35);
+    L.push(`0 ${x} INDI`, `1 NAME ${arrel ? 'Xavier' : un(s === 'M' ? H : D)} /${c}/`, `1 SEX ${s}`);
+    if (sap) L.push('1 BIRT', `2 DATE ${rn() < 0.7 ? `${1 + Math.floor(rn() * 28)} ${MES[Math.floor(rn() * 12)]} ` : ''}${any}`, ...(rn() < 0.72 ? [`2 PLAC ${LLOCS[lloc % LLOCS.length].nom}`] : []));
+    if (any < 1945 && rn() < (gran ? 0.6 : 0.2)) L.push('1 DEAT', `2 DATE ${any + Math.round(rn() < 0.15 ? rn() * 40 : 48 + rn() * 46)}`);
+    return x;
+  };
+  const fam = (h: string, w: string, fills: string[], any?: number) => (L.push(`0 @F${++f}@ FAM`, `1 HUSB ${h}`, `1 WIFE ${w}`, ...fills.map((c) => `1 CHIL ${c}`)), any && rn() < 0.6 && L.push('1 MARR', `2 DATE ${any}`));
+  const avall = (x: string, sexe: 'M' | 'F', c: string, any: number, lloc: number, files: number) => {
+    if (files <= 0 || rn() < 0.4) return;
+    const s2 = sexe === 'M' ? 'F' : 'M', p = ind(un(COGNOMS), s2, any + 2, lloc), fills: string[] = [];
+    for (let i = 0, m = 1 + Math.floor(rn() * 2.6); i < m; i++) {
+      const s = rn() < 0.52 ? 'M' : 'F', a = any + 26 + i * 3, l = rn() < 0.8 ? lloc : lloc + 1, y = ind(c, s, a, l);
+      fills.push(y);
+      avall(y, s, c, a, l, files - 1);
+    }
+    fam(sexe === 'M' ? x : p, sexe === 'M' ? p : x, fills, any + 24);
+  };
+  const amunt = (x: string, c: string, any: number, k: number, pos: number) => {
+    const maxim = gran ? (pos >> Math.max(0, k - 3) === 5 || k < 3 ? 9 : 5) : 3;
+    if (k >= maxim || (k > 3 && rn() < 0.3 && maxim < 9)) return;
+    const lloc = k >= 2 ? pos >> Math.max(0, k - 2) : pos, c2 = COGNOMS[(pos * 2 + k * 3 + 1) % 16];
+    const pa = ind(c, 'M', any - 29, lloc), ma = ind(c2, 'F', any - 27, lloc + (k < 2 ? 1 : 0)), fills = [x];
+    if (k && k < 6) for (let i = 0, m = Math.floor(rn() * (gran ? 4 : 1.6)); i < m; i++) {
+      const s = rn() < 0.5 ? 'M' : 'F', y = ind(c, s, any + 2 + i * 3, lloc);
+      fills.push(y);
+      avall(y, s, c, any + 2 + i * 3, lloc, Math.min(gran ? 3 : 1, k));
+    }
+    fam(pa, ma, fills, any - 2);
+    amunt(pa, c, any - 29, k + 1, pos * 2);
+    if (k < 4 || maxim < 9 || rn() < 0.75) amunt(ma, c2, any - 27, k + 1, pos * 2 + 1);
+  };
+  const arrel = ind('Vidal', 'M', 1985, 0, true);
+  avall(arrel, 'M', 'Vidal', 1985, 0, 1);
+  amunt(arrel, 'Vidal', 1985, 0, 0);
+  L.push('0 TRLR');
+  const r = importGedcom(new TextEncoder().encode(L.join('\n')), { id, nom, fitxer: `${id}.ged`, layoutNom: 'prova' });
+  const g = computeGenerations(r.tree, Object.keys(r.tree.persones).find((k) => r.tree.persones[k].noms === 'Xavier')!);
+  return { ...r.tree, id, nom, arrel: g.arrel, generacio: g.gen };
+}

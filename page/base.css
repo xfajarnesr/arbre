@@ -12,6 +12,8 @@
   --vora:#8F87A8;            /* vora de camps i botons (3:1 sobre blanc) */
   /* lila: accions, selecció i focus */
   --lila:#5B2BB5; --lila-fosc:#45208C; --lila-1:#F3F0FA; --lila-2:#E6DFF5; --lila-3:#CEC5E2;
+  /* gràfics d'una sola dada (4.13b): marca i part buida. Els colors dels llinatges, sempre de PALETTE. */
+  --graf:#7B57C8; --graf-1:#EAE4F5;
   /* estats: text · fons */
   --error:#B3261E; --error-1:#FDF0EF; --be:#11703D; --be-1:#EAF7F0; --atencio:#8A5300; --atencio-1:#FFF5DE; --atencio-2:#E09B12;
   /* lletra: una sola família (Overpass) i sis mides */

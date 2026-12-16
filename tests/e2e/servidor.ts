@@ -8,12 +8,14 @@ import { extname, join, resolve } from 'node:path';
 import { carregaGas } from '../../src/node/gas';
 import type { Cell } from '../../src/sheet/schema';
 import { buildTabs } from '../../src/sheet/toSheet';
-import { arbreProva, LLOCS } from './arbreProva';
+import { arbreMida, arbreProva, LLOCS } from './arbreProva';
 
 const PORT = +(process.env.PORT ?? 8766);
 const RETARD = +(process.env.RETARD ?? 0);
 const DIST = resolve(import.meta.dirname, '../../dist');
-const t = arbreProva();
+/** MIDA=gran|petit: només per mirar les estadístiques (4.13b); prova.py fa servir l'arbre de sempre. */
+const MIDA = process.env.MIDA as 'gran' | 'petit' | undefined;
+const t = MIDA ? arbreMida(MIDA) : arbreProva();
 const fulls = buildTabs({
   arbres: [{ id: t.id, arrel: t.arrel, tree: t }],
   layouts: [],
@@ -38,12 +40,12 @@ for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions',
 // 4.7: l'Enric té una nota a la columna «notes» (la forma d'abans): el visor la mostra com la primera de la llista.
 {
   const P = fulls.Persones;
-  P.find((r) => r[P[0].indexOf('noms')] === 'Enric')![P[0].indexOf('notes')] = 'Pagès a Caldes, com el seu pare.';
+  if (!MIDA) P.find((r) => r[P[0].indexOf('noms')] === 'Enric')![P[0].indexOf('notes')] = 'Pagès a Caldes, com el seu pare.';
 }
 // 4.11: de l'àvia Maria no se'n sap el lloc, però del seu pare sí: estació buida al plànol de metro.
 {
   const P = fulls.Persones, c = (n: string) => P[0].indexOf(n);
-  P.find((r) => r[c('noms')] === 'Maria' && r[c('naix_any')] === 1915)![c('naix_lloc')] = null;
+  if (!MIDA) P.find((r) => r[c('noms')] === 'Maria' && r[c('naix_any')] === 1915)![c('naix_lloc')] = null;
 }
 /** Geocodificador inventat: Vic no es troba (es posa a mà); «Caldas» cau a 100 m de Caldes. */
 const GEO: Record<string, { lat: number; lon: number }> = {
