@@ -57,6 +57,8 @@ export interface Pagina {
   detalls: Map<string, () => Detall>;
 }
 
+/** «?» sol no diu res: és una persona de qui no sabem el nom. */
+const ambNom = (n: string) => (n.trim() === '?' ? 'Sense nom conegut' : n);
 const tx = (x: number, y: number, s: string | number, cl = '', anc = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}"${cl ? ` class="${cl}"` : ''}${anc ? ` text-anchor="${anc}"` : ''}>${esc(String(s))}</text>`;
 const color = (k: number | undefined) => PALETTE[k ?? -1] ?? 'var(--vora)';
 
@@ -209,8 +211,10 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
   let completa = 0;
   for (const f of ascend) if (f.celes.length === 2 ** f.k && f.k === completa + 1) completa = f.k;
   const dibuixaVentall = (w0: number) => {
-    const w = Math.min(w0, 520), n = ascend.length, cx = w / 2, r0 = Math.max(13, w * 0.05), dr = Math.min(46, (w / 2 - r0 - 2) / n), R = r0 + dr * n;
-    const y = R + 4;
+    const w = Math.min(w0, 520), n = ascend.length, cx = w / 2, r0 = Math.max(13, w * 0.05), dr = Math.min(46, (w / 2 - r0 - 2) / n);
+    // Només l'alçada que fan servir les caselles que es dibuixen (de vegades les més llunyanes són totes a un costat)
+    const puja = (p: number, t: number, r: number) => r * (p < t / 2 && p + 1 > t / 2 ? 1 : Math.max(Math.sin((p * Math.PI) / t), Math.sin(((p + 1) * Math.PI) / t)));
+    const y = Math.max(...ascend.map((f) => (f.k <= 6 ? r0 + f.k * dr : Math.max(...f.celes.map((c) => puja(c.pos, 2 ** f.k, r0 + f.k * dr)))))) + 4;
     let h = `<path class="arrelv" d="${sector(cx, y, 0, r0 - 3, -Math.PI, 0)}"/>`;
     for (const f of ascend) {
       const t = 2 ** f.k, m = new Map(f.celes.map((c) => [c.pos, c.id])), a = r0 + (f.k - 1) * dr;
@@ -219,7 +223,7 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
       if (f.k <= 6) for (let p = 0; p < t; p++) if (!m.has(p)) h += `<path class="buida" d="${cela(p)}"/>`;
       for (const [p, id] of m) {
         const et = `${nom(id)}, ${genNom(-f.k)}`;
-        h += `<path class="${f.k > 6 ? 'fina' : ''}" ${marca(`vent|${f.k}|${p}`, et, () => ({ titol: genNom(-f.k), nota: `${num(m.size)} de ${num(t)} coneguts`, grups: [{ persones: [{ id }] }] }))} d="${cela(p)}" style="fill:${color(ambLl ? ll[id] : 0)}"><title>${esc(et)}</title></path>`;
+        h += `<path class="${(Math.PI * a) / t < 3 ? 'fina' : ''}" ${marca(`vent|${f.k}|${p}`, et, () => ({ titol: genNom(-f.k), nota: `${num(m.size)} de ${num(t)} coneguts`, grups: [{ persones: [{ id }] }] }))} d="${cela(p)}" style="fill:${color(ambLl ? ll[id] : 0)}"><title>${esc(et)}</title></path>`;
       }
     }
     return svg(w, y + 2, 'Avantpassats coneguts de l’arrel', h, 'ventallet');
@@ -286,7 +290,7 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
       ...(s.distancies.length
         ? {
             grafic: (w: number) => {
-              const mx = Math.max(10, ...s.distancies.map((d) => Math.max(d.m, d.mediana))), x0 = w < 360 ? 112 : 126, K2 = (v: number) => x0 + (v / mx) * (w - x0 - 58), alt = 30;
+              const mx = Math.max(10, ...s.distancies.map((d) => Math.max(d.m, d.mediana))), x0 = w < 360 ? 116 : 136, K2 = (v: number) => x0 + (v / mx) * (w - x0 - 58), alt = 30;
               return svg(
                 w, s.distancies.length * alt + 4, 'Distància entre pares i fills per generació',
                 s.distancies
@@ -413,7 +417,7 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
   // ── Rècords i el que encara és poc ────────────────────────────────────────
   const rec = s.records;
   const record = (id: string, n: string, t: string, qui: string[]) =>
-    `<button class="record" ${botoQ(`rec|${id}`, () => ({ titol: t, nota: n, grups: soles(qui) }))}><b>${n}</b><span>${t}</span><em>${qui.map((p) => esc(nom(p))).join(' i ')}</em></button>`;
+    `<button class="record" ${botoQ(`rec|${id}`, () => ({ titol: t, nota: n, grups: soles(qui) }))}><b>${n}</b><span>${t}</span><em>${qui.map((p) => esc(ambNom(nom(p)))).join(' i ')}</em></button>`;
   const recs = [
     rec.longeva && record('vida', quants(rec.longeva.anys, 'any', 'anys'), 'La vida més llarga', [rec.longeva.id]),
     rec.familia && record('familia', quants(rec.familia.fills, 'fill', 'fills'), 'La família més nombrosa', rec.familia.parella),
@@ -547,7 +551,7 @@ export function muntaEstadistiques(o: OpcionsEstadistiques) {
             (g.titol ? `<h4>${esc(g.titol)} <small>${num(g.persones.length)}</small></h4>` : '') +
             `<ul>${xs
               .map((x) => {
-                const nom = o.nom(x.id), anys = o.anys(x.id);
+                const nom = ambNom(o.nom(x.id)), anys = o.anys(x.id);
                 return `<li><i style="background:${color(ll[x.id])}"></i><div><b>${esc(nom)}</b>${anys || x.extra ? `<span>${esc([anys, x.extra].filter(Boolean).join(' · '))}</span>` : ''}<p><button data-arbre="${esc(x.id)}" aria-label="Mostra ${esc(nom)} a l’arbre">Mostra-la a l’arbre</button><button data-fitxa="${esc(x.id)}" aria-label="Fitxa de ${esc(nom)}">Fitxa</button></p></div></li>`;
               })
               .join('')}</ul>`
