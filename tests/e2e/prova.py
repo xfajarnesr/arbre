@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, i (4.9) la pantalla «Mapa». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, (4.9) la pantalla «Mapa» i (4.10) la vista «Migracions». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, re, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -423,6 +423,66 @@ with sync_playwright() as p:
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa-persona.png')
     pg.click('#mapagran [data-tothom]'); pg.wait_for_timeout(300)
     ok(not pg.is_visible('#mapagran .xippersona') and n_persones() == tot, '«Mostra’ls tots»')
+    # 4.10: vista «Migracions» (mateixos filtres)
+    ok(not pg.is_visible('#mapagran .temps'), 'a «Llocs» no hi ha línia del temps')
+    pg.click('#mapagran [data-vista=migracions]'); pg.wait_for_timeout(500)
+    ok(pg.get_attribute('#mapagran .vistes [data-vista=migracions]', 'aria-pressed') == 'true' and 'altre poble' in pg.inner_text('#mapagran .compte'), f'migracions: vista i comptador ({pg.inner_text("#mapagran .compte")})')
+    for _ in range(4):
+        if pg.locator('#mapagran .toc').count() >= 2: break
+        pg.click('#mapagran .leaflet-control-zoom-in'); pg.wait_for_timeout(600)
+    ok(pg.locator('#mapagran .toc').count() >= 2, f'migracions: fletxes ({pg.locator("#mapagran .toc").count()})')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-migracions.png')
+    def mogudes():
+        return int(re.search(r'els pares: (\d+)', pg.inner_text('#mapagran .compte')).group(1))
+    mog = mogudes()
+    # tocar de debò una fletxa, al mig de l'arc
+    def toca_fletxa():
+        pts = pg.evaluate("""() => [...document.querySelectorAll('#mapagran .toc')].map(e => { const q = e.getPointAtLength(e.getTotalLength() * .5), m = e.getScreenCTM(); return [q.x * m.a + m.e, q.y * m.d + m.f] })""")
+        for x, y in pts:
+            if not pg.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('.toc')", [x, y]): continue
+            if mobil: pg.touchscreen.tap(x, y)
+            else: pg.mouse.click(x, y)
+            pg.wait_for_timeout(400)
+            return True
+        return False
+    ok(toca_fletxa() and pg.is_visible('#mapagran .panellm'), 'migracions: tocar una fletxa obre el panell')
+    pg.wait_for_timeout(400)
+    vis = pg.evaluate("() => { const e = document.querySelector('#mapagran .fletxa.triada path:not(.halo)').getBoundingClientRect(), p = document.querySelector('#mapagran .panellm').getBoundingClientRect(); const x = (e.left + e.right) / 2, y = (e.top + e.bottom) / 2; return !(x > p.left && y > p.top) && x > 0 && y > 0 }")
+    ok(vis, 'migracions: el panell no tapa la fletxa triada')
+    txt = pg.inner_text('#mapagran .panellm')
+    ok('→' in txt and 'km en línia recta' in txt and 'De ' in txt and 'Fitxa' in txt, 'migracions: llocs, distància, qui va arribar i de qui venia')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-migracions-panell.png')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    ok(pg.is_visible('#mapagran') and not pg.is_visible('#mapagran .panellm'), 'Esc tanca la llista, no el mapa')
+    # línia del temps
+    ok(pg.inner_text('#mapagran .temps output') == 'Tot', 'línia del temps: de sortida, tot')
+    pg.click('#mapagran [data-play]'); pg.wait_for_timeout(200)
+    d0, n0 = pg.inner_text('#mapagran .temps output'), mogudes()
+    ok(re.match(r'\d{4}–\d\d$', d0) is not None and n0 < mog, f'▶ comença per la primera dècada ({d0}, {n0} de {mog})')
+    pg.click('#mapagran [data-rapid]'); pg.wait_for_timeout(1700)
+    d1 = pg.inner_text('#mapagran .temps output')
+    ok(int(d1[:4]) - int(d0[:4]) >= 20, f'×2: avança ({d1})')
+    pg.click('#mapagran [data-play]'); d2 = pg.inner_text('#mapagran .temps output'); pg.wait_for_timeout(1300)
+    ok(pg.inner_text('#mapagran .temps output') == d2, 'pausa')
+    pg.locator('#mapagran .temps input').evaluate("e => { e.value = 1960; e.dispatchEvent(new Event('input', { bubbles: true })) }"); pg.wait_for_timeout(300)
+    ok(pg.inner_text('#mapagran .temps output') == '1960–69' and n0 <= mogudes() <= mog, f'lliscador ({mogudes()} el 1960)')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-migracions-1960.png')
+    pg.locator('#mapagran .temps input').evaluate("e => { e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })) }"); pg.wait_for_timeout(300)
+    ok(pg.inner_text('#mapagran .temps output') == 'Tot' and mogudes() == mog, 'al final, tot')
+    # filtres i trasllats d'una vida
+    obre_filtres()
+    ok(pg.locator('#mapagran [data-tipus]').count() == 0 and pg.locator('#mapagran [data-mov]').count() == 2, 'migracions: filtre de moviments')
+    pg.click('#mapagran [data-gen="2"]'); pg.wait_for_timeout(300)
+    ok(mogudes() < mog, f'migracions: filtre de generació ({mogudes()} de {mog})')
+    pg.click('#mapagran [data-gen="2"]'); pg.check('#mapagran [data-avant]'); pg.wait_for_timeout(300)
+    ok(0 < mogudes() < mog, f'migracions: només els avantpassats ({mogudes()})')
+    pg.click('#mapagran [data-neteja]'); pg.click('#mapagran [data-mov=vida]'); pg.wait_for_timeout(300)
+    ok('es van traslladar' in pg.inner_text('#mapagran .compte'), f'trasllats dins d’una vida ({pg.inner_text("#mapagran .compte")})')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-migracions-filtres.png')
+    pg.click('#mapagran [data-neteja]')
+    if mobil: pg.click('#mapagran [data-tancafiltres]')
+    pg.click('#mapagran [data-vista=llocs]'); pg.wait_for_timeout(300)
+    ok(n_persones() == tot and pg.locator('#mapagran .toc').count() == 0, 'tornar a «Llocs»: tot com abans')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     ok(not pg.is_visible('#mapagran'), 'Esc tanca el mapa')
     ok(not fallades, f'cap error de JavaScript {fallades[:2]}')

@@ -150,6 +150,9 @@ export function dadesMapa(
 /** Radi en píxels: l'àrea creix amb les persones. */
 export const radi = (n: number) => Math.min(24, Math.max(8, 4.6 * Math.sqrt(n)));
 
+/** 4.10: a «Migracions» els punts són més petits perquè manin les fletxes. */
+export const radiMigracions = (n: number) => Math.min(13, 4 + 1.5 * Math.sqrt(n));
+
 /** Projecció Web Mercator (la de Leaflet), en píxels al zoom `z`. */
 export function projecta(lat: number, lon: number, z: number): [number, number] {
   const m = 256 * 2 ** z;
@@ -169,11 +172,11 @@ export interface Grup {
 }
 
 /** Fon en un sol cercle els llocs que al zoom `z` es taparien (els punts arriben de més gran a més petit). */
-export function agrupa(punts: Punt[], z: number): Grup[] {
+export function agrupa(punts: Punt[], z: number, mida = radi, minim = 15): Grup[] {
   const grups: { x: number; y: number; r: number; punts: Punt[] }[] = [];
   for (const p of punts) {
     const [x, y] = projecta(p.lat, p.lon, z);
-    const r = radi(p.persones.length);
+    const r = mida(p.persones.length);
     const g = grups.find((q) => Math.hypot(q.x - x, q.y - y) < q.r + r);
     if (g) g.punts.push(p);
     else grups.push({ x, y, r, punts: [p] });
@@ -188,7 +191,7 @@ export function agrupa(punts: Punt[], z: number): Grup[] {
       persones,
       punts: g.punts,
       // un grup porta el nombre a dins: una mica més gran perquè s'hi llegeixi
-      r: g.punts.length > 1 ? Math.max(15, radi(persones.length)) : g.r,
+      r: g.punts.length > 1 ? Math.max(minim, mida(persones.length)) : g.r,
       perRevisar: g.punts.some((p) => p.perRevisar),
     };
   });

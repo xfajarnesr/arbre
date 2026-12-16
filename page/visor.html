@@ -604,6 +604,25 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #mapagran .puntm { background:none; border:0; display:grid; place-items:center; }
 #mapagran .puntm svg { display:block; overflow:visible; filter:drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
 #mapagran .puntm.triat svg { filter:drop-shadow(0 0 3px #111) drop-shadow(0 0 6px #5B2BB5); }
+#mapagran .vistes { display:inline-flex; flex:none; border:2px solid var(--ink); } /* 4.10 */
+#mapagran .vistes button { min-height:34px; padding:0 12px; border:0; background:#fff; font-size:14px; font-weight:700; }
+#mapagran .vistes button[aria-pressed=true] { background:var(--ink); color:#fff; }
+#mapagran .leaflet-fletxes-pane { pointer-events:none; }
+#mapagran .fletxes { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
+#mapagran .fletxes path:not(.punta) { fill:none; }
+#mapagran .fletxes .halo { stroke:#fff; opacity:.75; }
+#mapagran .fletxes .punta { stroke:#fff; stroke-width:.8; }
+#mapagran .fletxes .toc { stroke:transparent; stroke-width:18; pointer-events:stroke; cursor:pointer; outline:none; }
+#mapagran .fletxes .toc:focus-visible { stroke:rgba(91,43,181,.35); }
+#mapagran .temps { position:absolute; left:50%; bottom:26px; transform:translateX(-50%); z-index:2; width:min(620px, calc(100% - 32px)); display:flex; align-items:center; gap:10px; background:#fff; border:2px solid var(--ink); padding:4px 8px; }
+@media (min-width:761px) { #mapagran.ambpanell .temps { left:16px; right:376px; width:auto; max-width:620px; transform:none; } }
+#mapagran .temps[hidden] { display:none; }
+#mapagran .temps button { flex:none; min-width:40px; height:40px; border:0; background:#EFEBF8; display:grid; place-items:center; font-weight:700; }
+#mapagran .temps button[aria-pressed=true] { background:var(--ink); color:#fff; }
+#mapagran .temps input { flex:1; min-width:0; height:40px; accent-color:#5B2BB5; }
+#mapagran .temps output { flex:none; width:70px; white-space:nowrap; text-align:center; font-weight:700; font-variant-numeric:tabular-nums; }
+#mapagran .llegenda { list-style:none; margin:8px 0 0; padding:0; font-size:13px; color:var(--soft); } #mapagran .llegenda li { display:flex; gap:8px; align-items:center; min-height:22px; }
+#mapagran .panellm .parts { display:flex; flex-wrap:wrap; gap:4px 12px; margin:12px 44px 0 0; font-size:14px; } #mapagran .panellm .parts i { display:inline-block; width:11px; height:11px; border-radius:50%; border:1px solid rgba(0,0,0,.35); margin-right:5px; }
 #mapagran .xippersona { position:absolute; left:56px; top:10px; z-index:2; max-width:calc(100% - 68px); display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#fff; border:2px solid var(--ink); padding:4px 6px 4px 12px; font-size:14px; }
 #mapagran .xippersona[hidden] { display:none; }
 #mapagran .xippersona button { border:0; background:#EFEBF8; min-height:36px; padding:0 10px; font-weight:700; }
@@ -623,7 +642,9 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 @media (max-width: 760px) {
   #mapagran .cap { flex-wrap:wrap; padding:6px 10px; gap:4px 8px; }
   #mapagran .cap h2 { font-size:17px; flex:1 1 0; }
-  #mapagran .cap .compte { order:3; flex:1 1 100%; font-size:13px; }
+  #mapagran .vistes { order:1; } #mapagran .cap [data-tanca] { order:2; } #mapagran .vistes button { padding:0 9px; font-size:13px; } #mapagran[data-vista=migracions] .obrefiltres { bottom:94px; }
+  #mapagran.ambpanell .temps { display:none; }
+  #mapagran .cap .compte { white-space:normal; order:3; flex:1 1 100%; font-size:13px; }
   #mapagran .cos { display:flex; flex-direction:column; position:relative; }
   #mapagran .zona { flex:1; }
   #mapagran .filtresm { display:none; position:absolute; left:0; right:0; bottom:0; max-height:80%; z-index:5; border-right:0; border-top:2px solid var(--ink); box-shadow:0 -10px 30px rgba(20,10,40,.25); padding-top:0; }
