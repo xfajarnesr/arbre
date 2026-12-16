@@ -56,7 +56,10 @@ export function posterSvg(md: MapData, m: Measure, o: PosterOptions = {}): Poste
     out.push(`<rect x="${lx}" y="${MARGE + 70}" width="54" height="54" rx="${l.sub ? 27 : 0}" fill="${PALETTE[l.i]}"/>`);
     out.push(`<text x="${lx + 70}" y="${MARGE + 113}" font-family="${FONT}" font-weight="700" font-size="44" fill="${INK}">${esc(l.nom)}</text>`);
   }
-  out.push(`<text x="${W - MARGE}" y="${MARGE + 200}" text-anchor="end" font-family="${FONT}" font-weight="300" font-size="40" fill="${INK}">Color: llinatge de cada besavi o besàvia. Quadrat, home; arrodonit, dona.</text>`);
+  // En un arbre petit la nota no hi cap al costat del subtítol: va a sota (4.13).
+  const nota = 'Color: llinatge de cada besavi o besàvia. Quadrat, home; arrodonit, dona.';
+  const cap = m(o.subtitol ?? '', `300 56px ${FONT}`) + m(nota, `300 40px ${FONT}`) + 60 <= W - 2 * MARGE;
+  out.push(`<text x="${cap ? W - MARGE : MARGE}" y="${MARGE + (cap ? 200 : 262)}"${cap ? ' text-anchor="end"' : ''} font-family="${FONT}" font-weight="300" font-size="40" fill="${INK}">${nota}</text>`);
   // Bandes i etiquetes
   out.push(`<g transform="translate(${ox},${oy})">`);
   const ets = new Map(etiquetesGeneracions(md).map((e) => [e.g, e]));
