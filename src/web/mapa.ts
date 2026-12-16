@@ -2,6 +2,7 @@
 // (color per llinatge o per generació), agrupats quan es taparien; filtres a la columna de l'esquerra (al mòbil, un
 // full des de baix) i la gent d'un lloc en un panell a la dreta (al mòbil, a baix). Només llegeix.
 // 4.10: segona vista, «Migracions» (mateixos filtres): fletxes de pares a fills, trasllats d'una vida i línia del temps.
+// 4.11: tercera vista, «Metro»: el plànol dels orígens d'una persona (metroDades.ts i metro.ts), sense Leaflet.
 // Leaflet (mapa.js) es baixa en obrir-la, com a «Llocs».
 import type * as Lf from 'leaflet';
 import type { Tree } from '../model/types';
@@ -15,6 +16,8 @@ import {
   anysNaixement, arc, decades, fletxes, gruix, migracions, opacitat, parts, visibles,
   type Enllac, type Fletxa, type Migracions, type Moviment,
 } from './migracionsDades';
+import { dibuixaMetro, nomColumna } from './metro';
+import { camins, metro, type Metro } from './metroDades';
 import { distanciaKm } from '../edit/llocs';
 import type { TipusLloc } from './fitxaGranDades';
 
@@ -22,7 +25,7 @@ type L = typeof Lf;
 
 export interface EntradaMapa {
   tree: Tree;
-  llocs: { nom: string; lat?: number; lon?: number; perRevisar?: boolean }[];
+  llocs: { nom: string; nomLocal?: string; ambit?: string; pais?: string; lat?: number; lon?: number; perRevisar?: boolean }[];
   posicio: Map<string, PosicioPersona>;
   /** Per número de generació: la generació relativa a l'arrel (per al nom: Pares, Avis…). */
   gens: { num: number; g: number }[];
@@ -51,7 +54,7 @@ const ATRIBUCIO = '&copy; <a href="https://www.openstreetmap.org/copyright" targ
 const ICONA =
   '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
 const MAX_ZOOM_GRUP = 13;
-type Vista = 'llocs' | 'migracions';
+type Vista = 'llocs' | 'migracions' | 'metro';
 const NOM_MOV: Record<Moviment, string> = { pares: 'De pares a fills', vida: 'Dins d’una vida' };
 /** Mil·lisegons per dècada de la línia del temps. */
 const PAS = 1000;
@@ -88,9 +91,9 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
   capa.setAttribute('aria-modal', 'true');
   capa.setAttribute('aria-labelledby', 'mgtitol');
   capa.innerHTML =
-    `<div class="cap"><h2 id="mgtitol">Mapa</h2><div class="vistes" role="group" aria-label="Vista"><button data-vista="llocs">Llocs</button><button data-vista="migracions">Migracions</button></div><p class="compte" aria-live="polite"></p><button class="boto" data-tanca>Tanca</button></div>` +
+    `<div class="cap"><h2 id="mgtitol">Mapa</h2><div class="vistes" role="group" aria-label="Vista"><button data-vista="llocs">Llocs</button><button data-vista="migracions">Migracions</button><button data-vista="metro">Metro</button></div><p class="compte" aria-live="polite"></p><button class="boto" data-tanca>Tanca</button></div>` +
     `<div class="cos"><aside class="filtresm" aria-label="Filtres"></aside>` +
-    `<div class="zona"><div class="mapa"><p class="carregant">Carregant el mapa…</p></div><div class="xippersona" hidden></div>` +
+    `<div class="zona"><div class="mapa"><p class="carregant">Carregant el mapa…</p></div><div class="metro" hidden tabindex="0" aria-label="Plànol: es desplaça de costat i amunt i avall"></div><div class="xippersona" hidden></div>` +
     `<div class="temps" role="group" aria-label="Línia del temps" hidden><button data-play aria-label="Reprodueix">${PLAY}</button><input type="range" step="10" aria-label="Dècada"><output></output><button data-rapid aria-pressed="false" title="El doble de ràpid">×2</button></div>` +
     `<button class="boto obrefiltres" aria-expanded="false">Filtres</button><aside class="panellm" hidden></aside></div></div>`;
   document.body.append(capa);
@@ -131,8 +134,19 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
   let svgFletxes: SVGSVGElement | null = null;
   const tempsEl = $('.temps');
   const lliscador = $<HTMLInputElement>('.temps input');
+  // 4.11: metro
+  let pla11: Metro | null = null;
+  /** Línies triades d'una persona que no és l'arrel (els seus besavis no són els llinatges de l'arbre). */
+  const liniesAltres = new Set<number>();
+  /** Estació (clau) o línia (índex) oberta al panell. */
+  let selMetro: { estacio: string } | { linia: number } | null = null;
+  /** Cal ensenyar la persona (a la dreta) en pintar. */
+  let aLaDreta = true;
+  const metroEl = $('.metro');
+  const esArrel = () => de === entrada.arrel;
+  const liniesTriades = () => (esArrel() ? f.llinatges : liniesAltres);
   const clauEnllac = (e: Enllac) => `${e.tipus}|${e.de}|${e.a}`;
-  const buidaSel = () => ((sel = []), selFletxa.clear());
+  const buidaSel = () => ((sel = []), selFletxa.clear(), (selMetro = null));
 
   const nomDe = (id: string) => {
     const p = entrada.tree.persones[id];
@@ -148,6 +162,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       `<button class="xm${actiu ? ' actiu' : ''}" data-${grup}="${k}" aria-pressed="${actiu}"${titol ? ` title="${esc(titol)}"` : ''}>${mostra ? `<i style="background:${mostra}"></i>` : ''}${esc(text)}</button>`;
     const nTriats = [f.gens.size, f.llinatges.size, (vista === 'llocs' ? f.tipus.size < TIPUS_FET.length : mov.size !== 1 || !mov.has('pares')) ? 1 : 0, f.avantpassatsDe ? 1 : 0].filter(Boolean).length;
     obreFiltres.innerHTML = nTriats ? `Filtres <b>${nTriats}</b>` : 'Filtres';
+    if (vista === 'metro') return pintaFiltresMetro(xip);
     const sense = vista === 'llocs' ? dades.sense : mig.sense;
     const detObert = filtresEl.querySelector('details')?.open;
     const ara = document.activeElement instanceof HTMLElement && filtresEl.contains(document.activeElement) ? document.activeElement : null;
@@ -178,6 +193,31 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     if (focus) filtresEl.querySelector<HTMLElement>(`[data-${focus[0]}="${focus[1]}"]`)?.focus({ preventScroll: true });
   }
 
+  /** 4.11: al plànol només tenen sentit la persona i les línies; el color, els moviments i la generació no hi surten. */
+  function pintaFiltresMetro(xip: (grup: string, k: string | number, text: string, actiu: boolean, mostra?: string, titol?: string) => string) {
+    const m = pla11!, triades = liniesTriades();
+    const n = [!esArrel(), triades.size].filter(Boolean).length;
+    obreFiltres.innerHTML = n ? `Filtres <b>${n}</b>` : 'Filtres';
+    const mostra = (cos: string) => `<svg width="34" height="14" aria-hidden="true">${cos}</svg>`;
+    const falten = [
+      m.sense.length ? `No sabem cap lloc de ${m.sense.length === 1 ? 'la branca' : 'les branques'} ${m.sense.map(esc).join(', ')}.` : '',
+      m.besavisFora ? `${m.besavisFora} ${m.besavisFora === 1 ? 'besavi no és' : 'besavis no són'} a l’arbre.` : '',
+    ].filter(Boolean);
+    const ara = document.activeElement instanceof HTMLElement && filtresEl.contains(document.activeElement) ? Object.entries(document.activeElement.dataset)[0] : undefined;
+    filtresEl.innerHTML =
+      `<div class="capfull"><h3>Filtres</h3><button class="boto" data-tancafiltres>Fet</button></div>` +
+      `<fieldset class="avant"><legend>Avantpassats de</legend><p class="qui"><b>${esc(de ? nomDe(de) : '—')}</b></p>` +
+      `<input type="search" data-cercade placeholder="Tria una altra persona" aria-label="Tria de qui mostrar els orígens" autocomplete="off"><div class="sugg"></div>` +
+      (esArrel() ? '' : `<button class="neteja" data-de="${esc(entrada.arrel)}">Torna a ${esc(nomDe(entrada.arrel))}</button>`) +
+      `</fieldset>` +
+      (m.totes.length ? `<fieldset><legend>Llinatge</legend><div class="xips">${m.totes.map((l) => xip('ll', l.ll, l.nom, triades.has(l.ll), PALETTE[l.ll] ?? '#888888')).join('')}</div></fieldset>` : '') +
+      `<ul class="llegenda"><li>${mostra('<path d="M1 7H33" stroke="#555" stroke-width="4"/><rect x="11.5" y="1.5" width="11" height="11" rx="5.5" fill="#fff" stroke="#222" stroke-width="2"/>')}Un poble en una generació</li>` +
+      `<li>${mostra('<path d="M1 7H33" stroke="#555" stroke-width="4" stroke-dasharray="5 4"/><rect x="11.5" y="1.5" width="11" height="11" rx="5.5" fill="#fff" stroke="#767385" stroke-width="1.5" stroke-dasharray="2.5 2"/>')}No en sabem el lloc</li></ul>` +
+      (n ? `<button class="neteja" data-neteja>Treu els filtres</button>` : '') +
+      falten.map((t) => `<p class="nota">${t}</p>`).join('');
+    if (ara) filtresEl.querySelector<HTMLElement>(`[data-${ara[0]}="${ara[1]}"]`)?.focus({ preventScroll: true });
+  }
+
   function suggereix(q: string) {
     const el = filtresEl.querySelector('.sugg');
     if (!el) return;
@@ -189,7 +229,9 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
   // ── Mapa ────────────────────────────────────────────────────────────────
   function calcula() {
     entrada = o.dades();
-    if (vista === 'llocs') dades = dadesMapa(entrada.tree, entrada.llocs, entrada.posicio, f);
+    if (!de || !entrada.tree.persones[de]) de = entrada.arrel;
+    if (vista === 'metro') calculaMetro();
+    else if (vista === 'llocs') dades = dadesMapa(entrada.tree, entrada.llocs, entrada.posicio, f);
     else {
       mig = migracions(entrada.tree, entrada.llocs, entrada.posicio, f, mov);
       rang = decades(mig);
@@ -201,10 +243,95 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     tempsEl.hidden = vista !== 'migracions' || !rang;
     $('#mgtitol').textContent = `Mapa — ${entrada.titol}`;
     if (vista === 'llocs') $('.compte').textContent = `${persones(dades.persones)} · ${llocsN(dades.punts.length)}`;
-    xipEl.hidden = !f.persona;
+    metroEl.hidden = vista !== 'metro';
+    xipEl.hidden = !f.persona || vista === 'metro';
     xipEl.innerHTML = f.persona ? `<span>Llocs de <b>${esc(nomDe(f.persona))}</b></span><button data-tothom>Mostra’ls tots</button>` : '';
     const vius = new Set(dades.punts.map((p) => p.nom));
     sel = sel.filter((n) => vius.has(n));
+  }
+
+  // ── Metro (4.11) ────────────────────────────────────────────────────────
+  function calculaMetro() {
+    const { tree, llocs, posicio } = entrada;
+    pla11 = metro(tree, llocs, de!, liniesTriades(), esArrel() ? (id) => posicio.get(id)?.ll : undefined);
+    const s = selMetro;
+    if (s && !('estacio' in s ? pla11.estacions.some((e) => e.clau === s.estacio) : pla11.linies.some((l) => l.ll === s.linia))) selMetro = null;
+    const n = pla11.files.length;
+    $('.compte').textContent = `Orígens de ${nomDe(de!)}: ${pla11.coneguts} ${pla11.coneguts === 1 ? 'avantpassat' : 'avantpassats'} amb lloc · ${n} ${n === 1 ? 'poble' : 'pobles'}`;
+  }
+  function pintaMetro() {
+    const m = pla11!, { left, top } = { left: metroEl.scrollLeft, top: metroEl.scrollTop };
+    if (!m.linies.length) {
+      metroEl.innerHTML =
+        `<div class="senseplanol"><h3>Encara no hi ha plànol de ${esc(nomDe(de!))}</h3><p>No sabem el lloc de naixement de cap dels seus avantpassats${m.besavisFora === 8 && !m.sense.length ? ', o no en té cap a l’arbre' : ''}. Quan n’hi hagi algun a les fitxes, aquí en sortirà la línia.</p>` +
+        (esArrel() ? '' : `<button class="boto" data-de="${esc(entrada.arrel)}">Torna a ${esc(nomDe(entrada.arrel))}</button>`) +
+        `</div>`;
+      return;
+    }
+    const s = selMetro;
+    const viu = !s
+      ? null
+      : 'estacio' in s
+        ? camins(m, s.estacio)
+        : { estacions: new Set(m.estacions.filter((e) => e.linies.includes(s.linia)).map((e) => e.clau)), trams: new Set<unknown>(m.trams.filter((t) => t.ll === s.linia)) };
+    const focus = document.activeElement instanceof SVGElement && metroEl.contains(document.activeElement) ? Object.entries(document.activeElement.dataset)[0] : undefined;
+    const noms = matchMedia('(max-width: 760px)').matches ? 116 : 176;
+    metroEl.innerHTML = dibuixaMetro(m, {
+      tree: entrada.tree, persona: de!, num: entrada.posicio.get(de!)?.num ?? 1, ample: metroEl.clientWidth - noms,
+      color: (ll) => PALETTE[ll] ?? '#888888', viu, ...(s && 'estacio' in s ? { triada: s.estacio } : {}),
+    });
+    metroEl.scrollLeft = aLaDreta ? metroEl.scrollWidth : left;
+    metroEl.scrollTop = aLaDreta ? 0 : top;
+    aLaDreta = false;
+    if (focus) [...metroEl.querySelectorAll<SVGElement>(`[data-${focus[0]}]`)].find((x) => x.dataset[focus[0]] === focus[1])?.focus({ preventScroll: true });
+  }
+  function tocaMetro(el: SVGElement) {
+    selMetro = el.dataset.estacio !== undefined ? { estacio: el.dataset.estacio } : { linia: Number(el.dataset.linia) };
+    pintaPanell();
+    pintaMetro();
+    if (!('estacio' in selMetro)) return;
+    // Que el panell (o la columna de noms) no tapi l'estació
+    const e = metroEl.querySelector('.es.triada .ca')?.getBoundingClientRect(), z = metroEl.getBoundingClientRect(), p = panellEl.getBoundingClientRect();
+    if (!e) return;
+    const baix = matchMedia('(max-width: 760px)').matches;
+    const fons = baix ? p.top : z.bottom, dreta = baix ? z.right : p.left;
+    if (e.bottom > fons - 20) metroEl.scrollTop += e.bottom - fons + 60;
+    if (e.right > dreta - 20) metroEl.scrollLeft += e.right - dreta + 60;
+  }
+  /** Qui va néixer a l'estació, o el recorregut d'una línia des dels orígens fins a la persona. */
+  function blocMetro(): string {
+    const m = pla11!, s = selMetro!, { tree, posicio } = entrada;
+    const anys = anysNaixement(tree, posicio);
+    const ctx = { tree, persona: de!, num: posicio.get(de!)?.num ?? 1 };
+    const colorLl = (ll: number) => PALETTE[ll] ?? '#888888';
+    const li = (id: string, ll: number, col: number, lloc?: string) => {
+      const a = anys.get(id), [g] = nomColumna(ctx, col);
+      return (
+        `<li><i style="background:${colorLl(ll)}"></i><div><b>${esc(nomDe(id))}</b><small>${esc(col ? (col <= 4 ? `${g} · generació ${ctx.num + col}` : `Generació ${ctx.num + col}`) : `Generació ${ctx.num}`)}${a ? ` · n. ${a.est ? 'c. ' : ''}${a.any}` : ''}</small>` +
+        (lloc ? `<span>${lloc}</span>` : '') +
+        `<p><button data-arbre="${esc(id)}">Mostra-la a l’arbre</button><button data-fitxa="${esc(id)}">Fitxa</button></p></div></li>`
+      );
+    };
+    const fila = new Map(m.files.map((x) => [x.lloc, x]));
+    const perAny = (a: string, b: string) => (anys.get(a)?.any ?? 9999) - (anys.get(b)?.any ?? 9999);
+    if ('estacio' in s) {
+      const e = m.estacions.find((x) => x.clau === s.estacio)!;
+      const linia = m.linies.filter((l) => e.linies.includes(l.ll)).map((l) => `<span><i style="background:${colorLl(l.ll)}"></i>${esc(l.nom)}</span>`).join('');
+      return (
+        `<p class="parts">${linia}</p><section><h3>${esc(e.lloc ?? 'Lloc desconegut')}</h3><p class="nota">${e.lloc ? `${persones(e.ids.length)} ${e.ids.length === 1 ? 'nascuda' : 'nascudes'} en aquesta generació` : 'No en sabem el lloc de naixement'}</p>` +
+        `<ul>${[...e.ids].sort(perAny).map((id) => li(id, m.linies.find((l) => m.perLinia.get(l.ll)?.get(e.clau)?.includes(id))?.ll ?? e.linies[0], e.col)).join('')}</ul></section>`
+      );
+    }
+    const l = m.linies.find((x) => x.ll === s.linia)!;
+    const es = m.estacions.filter((e) => e.linies.includes(l.ll));
+    // Dels orígens cap a la persona; a les estacions compartides amb altres línies, només qui hi ha de baix d'aquesta
+    const pobles = [...new Set(es.filter((e) => e.lloc).map((e) => fila.get(e.lloc!)!.nom))];
+    const gent = new Set(es.filter((e) => e.col && e.lloc).flatMap((e) => m.perLinia.get(l.ll)!.get(e.clau) ?? []));
+    return (
+      `<section><h3>Línia ${esc(l.nom)}</h3><p class="nota">${gent.size} ${gent.size === 1 ? 'avantpassat' : 'avantpassats'} amb lloc · ${pobles.length} ${pobles.length === 1 ? 'poble' : 'pobles'}: ${pobles.map(esc).join(', ')}</p><ul>` +
+      es.flatMap((e) => [...(m.perLinia.get(l.ll)!.get(e.clau) ?? [])].sort(perAny).map((id) => li(id, l.ll, e.col, e.lloc ? esc(e.lloc) : '<em>Lloc desconegut</em>'))).join('') +
+      `</ul></section>`
+    );
   }
 
   // ── Línia del temps ─────────────────────────────────────────────────────
@@ -281,6 +408,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
   }
 
   function pintaPunts() {
+    if (vista === 'metro') return pintaMetro();
     if (!mapa || !Lfl || !capaPunts) return;
     capaPunts.clearLayers();
     const migra = vista === 'migracions';
@@ -374,9 +502,10 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
 
   // ── Panell ──────────────────────────────────────────────────────────────
   function pintaPanell() {
-    const ps: Punt[] = sel.map((n) => dades.punts.find((p) => p.nom === n)!).filter(Boolean);
+    const ps: Punt[] = vista === 'metro' ? [] : sel.map((n) => dades.punts.find((p) => p.nom === n)!).filter(Boolean);
     const es = vista === 'migracions' ? enllacosVis.filter((e) => selFletxa.has(clauEnllac(e))) : [];
-    panellEl.hidden = !ps.length && !es.length;
+    const ambMetro = vista === 'metro' && !!selMetro;
+    panellEl.hidden = !ps.length && !es.length && !ambMetro;
     capa.classList.toggle('ambpanell', !panellEl.hidden);
     if (panellEl.hidden) return void (panellEl.innerHTML = '');
     const bloc = (p: Punt) =>
@@ -389,8 +518,8 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
         )
         .join('')}</ul></section>`;
     const dalt = panellEl.scrollTop;
-    panellEl.innerHTML = `<button class="tancap" data-tancapanell aria-label="Tanca la llista">×</button>${es.length ? blocFletxa(es) : ps.map(bloc).join('')}`;
-    panellEl.scrollTop = dalt;
+    panellEl.innerHTML = `<button class="tancap" data-tancapanell aria-label="Tanca la llista">×</button>${ambMetro ? blocMetro() : es.length ? blocFletxa(es) : ps.map(bloc).join('')}`;
+    panellEl.scrollTop = ambMetro ? 0 : dalt;
   }
 
   /** La gent d'una fletxa, per parelles de llocs: qui va arribar i de qui venia. */
@@ -472,9 +601,8 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       if (el && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(), e.stopPropagation(), tocaFletxa(el);
     });
     mapa.setView([41.7, 1.9], 6);
-    mapa.on('zoomend viewreset', pintaPunts);
-    enquadra();
-    enquadrar = false;
+    mapa.on('zoomend viewreset', () => vista !== 'metro' && pintaPunts());
+    if (vista !== 'metro') enquadra(), (enquadrar = false);
     pintaPunts();
   }
 
@@ -485,6 +613,8 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       arbre = entrada.arbre;
       f = filtresInicials();
       de = undefined;
+      liniesAltres.clear();
+      aLaDreta = true;
       mov = new Set(['pares']);
       dec = null;
       buidaSel();
@@ -500,10 +630,14 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     pinta();
     if (mapa) {
       mapa.invalidateSize({ animate: false });
-      if (enquadrar) enquadra(), (enquadrar = false);
+      if (enquadrar && vista !== 'metro') enquadra(), (enquadrar = false);
       pintaPunts();
     } else void munta();
     $<HTMLButtonElement>('[data-tanca]').focus({ preventScroll: true });
+  }
+  function triaPersona(id: string) {
+    if (id !== de) liniesAltres.clear();
+    de = id;
   }
   function tanca() {
     if (capa.hidden) return;
@@ -518,7 +652,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     if (e.key !== 'Escape' || capa.hidden || document.getElementById('visorfoto') || document.body.classList.contains('ambeditor') || document.body.classList.contains('ambfitxagran')) return;
     e.stopPropagation();
     if (capa.classList.contains('ambfiltres')) capa.classList.remove('ambfiltres');
-    else if (sel.length || selFletxa.size) buidaSel(), pintaPanell(), pintaPunts();
+    else if (sel.length || selFletxa.size || selMetro) buidaSel(), pintaPanell(), pintaPunts();
     else tanca();
   }, true);
   capa.addEventListener('input', (e) => {
@@ -555,7 +689,11 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       atura();
       vista = d.vista as Vista;
       buidaSel();
-      return pinta();
+      // «Obre al mapa» d'una persona i després «Metro»: els seus orígens
+      if (vista === 'metro') triaPersona(f.persona ?? de!), (aLaDreta = true);
+      pinta();
+      if (vista !== 'metro' && enquadrar && mapa) enquadra(), (enquadrar = false), pintaPunts();
+      return;
     }
     if ('play' in d) {
       if (rellotge) return atura();
@@ -575,14 +713,31 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     else if (d.tipus) alterna(f.tipus, d.tipus as TipusLloc);
     else if (d.mov) alterna(mov, d.mov as Moviment);
     else if (d.gen !== undefined) alterna(f.gens, Number(d.gen));
-    else if (d.ll !== undefined) alterna(f.llinatges, Number(d.ll));
+    else if (d.ll !== undefined) alterna(vista === 'metro' ? liniesTriades() : f.llinatges, Number(d.ll));
+    else if (d.de !== undefined && vista === 'metro') buidaSel(), triaPersona(d.de), (aLaDreta = true), f.avantpassatsDe && (f.avantpassatsDe = d.de);
     else if (d.de !== undefined) (de = d.de), (f.avantpassatsDe = d.de);
-    else if ('neteja' in d) (f = filtresInicials()), (mov = new Set(['pares'])), (de = entrada.arrel);
+    else if ('neteja' in d) (f = filtresInicials()), (mov = new Set(['pares'])), triaPersona(entrada.arrel), buidaSel(), (aLaDreta = true);
     else return;
     // triar un filtre surt del mode «llocs d'una persona»
     delete f.persona;
     canvi();
   });
+
+  metroEl.addEventListener('click', (e) => {
+    const el = (e.target as Element).closest<SVGElement>('[data-estacio], [data-linia]');
+    if (el) tocaMetro(el);
+    else if (selMetro && (e.target as Element).closest('.planol')) buidaSel(), pintaPanell(), pintaMetro();
+  });
+  metroEl.addEventListener('keydown', (e) => {
+    const el = (e.target as Element).closest<SVGElement>('[data-estacio], [data-linia]');
+    if (el && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(), e.stopPropagation(), tocaMetro(el);
+  });
+  let mida = 0;
+  new ResizeObserver(() => {
+    if (capa.hidden || vista !== 'metro' || metroEl.clientWidth === mida) return;
+    mida = metroEl.clientWidth;
+    pintaMetro();
+  }).observe(metroEl);
 
   // Botó de la capçalera (a les pantalles estretes, l'opció és al menú «⋯»).
   const eines = document.querySelector('header .eines');

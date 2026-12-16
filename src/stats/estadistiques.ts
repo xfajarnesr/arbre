@@ -1,11 +1,14 @@
 // Estadístiques d'un arbre (4.3). Funció pura: rep l'arbre, les generacions del mapa i la taula de llocs, i
 // torna xifres ja agrupades perquè la pantalla només les pinti (i les proves les puguin comprovar).
+import { distanciaKm } from '../edit/llocs';
 import type { Person, Tree } from '../model/types';
 
 export interface LlocTaula {
   nom: string;
   nomLocal?: string;
   ambit?: string;
+  lat?: number;
+  lon?: number;
 }
 export interface EntradaStats {
   tree: Tree;
@@ -49,6 +52,8 @@ export interface Estadistiques {
   };
   /** De la generació més antiga a la més jove. `avantpassats` = ascendents directes de l'arrel coneguts. */
   perGeneracio: { g: number; n: number; avantpassats?: number; possibles?: number }[];
+  /** 4.11: km entre el lloc de naixement del pare o la mare i el del fill, per generació del fill (la més antiga primer). */
+  distancies: { g: number; n: number; m: number; mediana: number }[];
   cognoms: Compte[];
   llocsNaixement: Compte[];
   llocsDefuncio: Compte[];
@@ -231,6 +236,25 @@ export function estadistiques(e: EntradaStats): Estadistiques {
     if (!descendents || v.size > descendents.n) descendents = { id, n: v.size };
   }
 
+  // ---- Distància entre pares i fills (4.11): només enllaços directes amb els dos llocs i les coordenades
+  const coords = new Map((e.llocs ?? []).filter((l) => l.lat !== undefined && l.lon !== undefined).map((l) => [l.nom, { lat: l.lat!, lon: l.lon! }]));
+  const perGenKm = new Map<number, Map<string, number>>();
+  for (const u of unions)
+    for (const f of u.fills)
+      for (const p of u.parella) {
+        if (!dins.has(f) || !dins.has(p)) continue;
+        const a = coords.get(e.tree.persones[p].naixement.place ?? ''), b = coords.get(e.tree.persones[f].naixement.place ?? '');
+        if (!a || !b) continue;
+        const m = perGenKm.get(e.gen[f]) ?? new Map<string, number>();
+        perGenKm.set(e.gen[f], m.set(`${p}|${f}`, distanciaKm(a, b)));
+      }
+  const distancies = [...perGenKm]
+    .sort((a, b) => a[0] - b[0])
+    .map(([g, m]) => {
+      const xs = [...m.values()].sort((a, b) => a - b), k = xs.length >> 1;
+      return { g, n: xs.length, m: xs.reduce((a, b) => a + b, 0) / xs.length, mediana: xs.length % 2 ? xs[k] : (xs[k - 1] + xs[k]) / 2 };
+    });
+
   // ---- Mesos de naixement
   const mesos = Array(12).fill(0);
   for (const p of P) {
@@ -263,6 +287,7 @@ export function estadistiques(e: EntradaStats): Estadistiques {
       const a = avant.get(k);
       return k < 0 ? { g, n, avantpassats: a?.size ?? 0, possibles: 2 ** -k } : { g, n };
     }),
+    distancies,
     cognoms: compta(P.flatMap(cognomsDe)),
     llocsNaixement: compta(P.map((p) => p.naixement.place ?? '')),
     llocsDefuncio: compta(P.map((p) => p.defuncio.place ?? '')),

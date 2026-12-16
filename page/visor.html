@@ -627,6 +627,25 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #mapagran .xippersona[hidden] { display:none; }
 #mapagran .xippersona button { border:0; background:#EFEBF8; min-height:36px; padding:0 10px; font-weight:700; }
 #mapagran .obrefiltres { display:none; }
+#mapagran .metro { position:absolute; inset:0; overflow:auto; background:#fff; z-index:1; overscroll-behavior:contain; } /* 4.11 */
+#mapagran .metro[hidden] { display:none; } #mapagran[data-vista=metro] .mapa { visibility:hidden; }
+#mapagran .taulam { display:grid; grid-template-columns:176px max-content; width:max-content; padding-bottom:24px; }
+#mapagran .cantonada, #mapagran .noms { position:sticky; left:0; z-index:2; background:#fff; border-right:2px solid var(--ink); }
+#mapagran .cantonada { top:0; z-index:4; border-bottom:1px solid var(--rule); }
+#mapagran .capm { position:sticky; top:0; z-index:3; display:block; background:#fff; border-bottom:1px solid var(--rule); }
+#mapagran .metro text { text-anchor:middle; font-family:inherit; fill:var(--ink); }
+#mapagran .capm .cn { font-size:13px; font-weight:700; } #mapagran .capm .cg { font-size:11px; fill:var(--soft); }
+#mapagran .noms .zo { position:absolute; left:10px; right:4px; font-size:11px; line-height:18px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--lila); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#mapagran .noms .po { position:absolute; left:10px; right:6px; height:32px; display:flex; align-items:center; font-size:14px; line-height:16px; } #mapagran .noms .po span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-bottom:1px; }
+#mapagran .planol { display:block; } #mapagran .planol .gr { stroke:var(--rule); } #mapagran .planol .fr { fill:#F1EFF7; }
+#mapagran .planol .li { fill:none; stroke-width:4.5; } #mapagran .planol .li.dub { stroke-dasharray:6 4; }
+#mapagran .planol .tocl { fill:none; stroke:transparent; stroke-width:16; pointer-events:stroke; cursor:pointer; outline:none; } #mapagran .planol .tocl:focus-visible { stroke:rgba(91,43,181,.25); }
+#mapagran .planol .es { cursor:pointer; outline:none; } #mapagran .planol .area { fill:transparent; }
+#mapagran .planol .ca { fill:#fff; stroke:var(--ink); stroke-width:2.2; } #mapagran .planol .buida .ca { stroke:#767385; stroke-width:1.5; stroke-dasharray:2.5 2; }
+#mapagran .planol .es:hover .ca, #mapagran .planol .es:focus-visible .ca { stroke:var(--lila); stroke-width:3; } #mapagran .planol .triada .ca { fill:var(--lila); stroke:var(--ink); stroke-dasharray:none; }
+#mapagran .planol .an { font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; paint-order:stroke; stroke:#fff; stroke-width:3.5px; } #mapagran .planol .an.su { font-weight:400; fill:var(--soft); }
+#mapagran .senseplanol { max-width:460px; padding:24px; } #mapagran .senseplanol h3 { margin:0 0 6px; } #mapagran .filtresm .qui { margin:0; font-size:15px; }
+@media (min-width:761px) { #mapagran.ambpanell .metro { right:360px; } }
 #mapagran .panellm { position:absolute; top:0; right:0; bottom:0; width:min(360px, 100%); z-index:3; overflow:auto; background:#fff; border-left:2px solid var(--ink); padding:4px 14px 20px; }
 #mapagran .panellm[hidden] { display:none; }
 #mapagran .tancap { float:right; width:40px; height:40px; border:0; background:none; font-size:26px; line-height:1; }
@@ -652,6 +671,7 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
   #mapagran .capfull { display:flex; position:sticky; top:0; z-index:1; background:#fff; justify-content:space-between; align-items:center; padding:8px 0; }
   #mapagran .capfull h3 { margin:0; font-size:17px; }
   #mapagran .xm { min-height:38px; }
+  #mapagran .taulam { grid-template-columns:116px max-content; padding-bottom:90px; } #mapagran .noms .po { font-size:12.5px; line-height:15px; left:7px; right:3px; } #mapagran .noms .zo { left:7px; font-size:10.5px; letter-spacing:0; } #mapagran.ambpanell .taulam { padding-bottom:60vh; }
   #mapagran .obrefiltres { display:block; position:absolute; left:10px; bottom:22px; z-index:2; box-shadow:0 4px 14px rgba(20,10,40,.25); }
   #mapagran .obrefiltres b { margin-left:4px; padding:0 7px; border-radius:10px; background:var(--lila); color:#fff; }
   #mapagran .panellm { top:auto; left:0; width:auto; max-height:58%; border-left:0; border-top:2px solid var(--ink); box-shadow:0 -10px 30px rgba(20,10,40,.25); }

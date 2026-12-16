@@ -9,6 +9,9 @@ const ICONA =
 const num = (n: number) => n.toLocaleString('ca', { maximumFractionDigits: 1 });
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
+/** Quilòmetres: amb un decimal fins a 10. */
+const km = (n: number) => num(n < 10 ? n : Math.round(n));
+
 export interface OpcionsEstadistiques {
   dades(): EntradaStats & { titol: string };
   nom(id: string): string;
@@ -71,6 +74,19 @@ export function pintaEstadistiques(s: Estadistiques, nom: (id: string) => string
             .join('')
         : '<p class="buit">L’arrel no té pares a l’arbre.</p>',
       'De l’arrel cap amunt, quants avantpassats hi ha de tots els possibles. On la barra baixa, és on cal investigar.',
+    ) +
+    targeta(
+      'Distància per generació',
+      s.distancies.length
+        ? s.distancies
+            .map(
+              (d) =>
+                barra(genNom(d.g), d.m, Math.max(...s.distancies.map((x) => x.m)), `<b>${km(d.m)}</b> km`, `${genNom(d.g)}: mitjana ${km(d.m)} km, mediana ${km(d.mediana)} km, ${d.n} ${d.n === 1 ? 'enllaç' : 'enllaços'}`) +
+                `<p class="sub">mediana ${km(d.mediana)} km · ${d.n} ${d.n === 1 ? 'enllaç' : 'enllaços'}</p>`,
+            )
+            .join('')
+        : '<p class="buit">Cal saber el lloc de naixement del pare o la mare i el del fill, amb coordenades.</p>',
+      'Mitjana dels quilòmetres en línia recta entre el lloc de naixement del pare o la mare i el del fill, segons la generació del fill. Cada pare i cada mare és un enllaç.',
     ) +
     targeta('Cognoms més freqüents', llista(s.cognoms), 'Persones que el porten com a primer o segon cognom.') +
     targeta('Llocs de naixement', llista(s.llocsNaixement)) +

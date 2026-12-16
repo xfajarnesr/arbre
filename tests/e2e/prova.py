@@ -1,6 +1,6 @@
 # Prova de navegador (4.5, ampliada a la 4.2) contra tests/e2e/servidor.ts: entrar, mapa, finestra d'edició gran
 # (professió, causa de la mort, divorci, lloc sense província), estadístiques, ventall, configuració, descàrregues,
-# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, (4.9) la pantalla «Mapa» i (4.10) la vista «Migracions». Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
+# capçalera compacta, fotos, (4.6) la pantalla «Llocs», (4.7) adreces, notes múltiples i 3 + 3 fotos, i (4.8) la columna de generacions i la fitxa gran, (4.9) la pantalla «Mapa», (4.10) la vista «Migracions» i (4.11) la vista «Metro» i la distància per generació. Ús: python3 tests/e2e/prova.py [ordinador|mobil] [carpeta de captures]
 import sys, re, zipfile, io
 from playwright.sync_api import sync_playwright
 
@@ -157,6 +157,9 @@ with sync_playwright() as p:
     pg.click('#obreestad'); pg.wait_for_timeout(300)
     ok(pg.locator('#estadistiques .tile').count() == 6, 'estadístiques: 6 xifres')
     ok('de 8' in pg.inner_text('#estadistiques'), 'estadístiques: avantpassats coneguts')
+    dist = pg.locator('#estadistiques .targeta', has_text='Distància per generació').inner_text()
+    ok('km' in dist and 'mediana' in dist and 'enlla' in dist, 'estadístiques: distància per generació')
+    pg.locator('#estadistiques .targeta', has_text='Distància per generació').screenshot(path=f'{OUT}/e2e-{MODE}-distancia.png')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-estadistiques.png', full_page=True); pg.wait_for_timeout(300)
     pg.click('#estadistiques [data-tanca]')
 
@@ -483,6 +486,66 @@ with sync_playwright() as p:
     if mobil: pg.click('#mapagran [data-tancafiltres]')
     pg.click('#mapagran [data-vista=llocs]'); pg.wait_for_timeout(300)
     ok(n_persones() == tot and pg.locator('#mapagran .toc').count() == 0, 'tornar a «Llocs»: tot com abans')
+    # 4.11: vista «Metro»
+    pg.click('#mapagran [data-vista=metro]'); pg.wait_for_timeout(400)
+    cm = pg.inner_text('#mapagran .compte')
+    ok('Orígens de Xavier' in cm and 'pobles' in cm, f'metro: vista i comptador ({cm})')
+    ok(pg.is_visible('#mapagran .planol') and not pg.is_visible('#mapagran .temps') and not pg.is_visible('#mapagran .leaflet-container'), 'metro: el plànol, sense mapa ni línia del temps')
+    nl = pg.locator('#mapagran .tocl').count()
+    ok(nl >= 4 and pg.locator('#mapagran .es').count() > nl, f'metro: {nl} línies i {pg.locator("#mapagran .es").count()} estacions')
+    ok(pg.locator('#mapagran .buida').count() > 0, 'metro: estacions buides on no en sabem el lloc')
+    caixes = pg.evaluate("""() => { const r = s => document.querySelector('#mapagran ' + s).getBoundingClientRect(); const m = r('.metro'), n = r('.noms'), p = [...document.querySelectorAll('#mapagran .es')].at(-1).getBoundingClientRect(), e = document.querySelector('#mapagran .metro'); return { esq: n.left - m.left, dins: p.right <= m.right + 1 && p.left >= n.right - 1, despl: e.scrollWidth > e.clientWidth, w: m.width } }""")
+    ok(abs(caixes['esq']) < 1 and caixes['dins'], f'metro: noms a l’esquerra i la persona a la vista ({caixes})')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro.png')
+    if mobil:
+        ok(caixes['despl'], 'metro: al mòbil es desplaça de costat')
+        pg.evaluate("document.querySelector('#mapagran .metro').scrollLeft = 0"); pg.wait_for_timeout(200)
+        ok(pg.evaluate("Math.abs(document.querySelector('#mapagran .noms').getBoundingClientRect().left) < 1"), 'metro: en desplaçar-se, els noms dels pobles es queden fixos')
+        pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro-esquerra.png')
+        pg.evaluate("document.querySelector('#mapagran .metro').scrollLeft = 9999"); pg.wait_for_timeout(200)
+    def toca(x, y):
+        if mobil: pg.touchscreen.tap(x, y)
+        else: pg.mouse.click(x, y)
+        pg.wait_for_timeout(400)
+    # una estació: el punt ha de ser visible i tocable de debò
+    pt = pg.evaluate("""() => { for (const e of [...document.querySelectorAll('#mapagran .es:not(.buida)')].reverse()) { const r = e.querySelector('.ca').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (document.elementFromPoint(x, y)?.closest('.es') === e) return [x, y, e.getAttribute('aria-label')] } }""")
+    toca(pt[0], pt[1])
+    txt = pg.inner_text('#mapagran .panellm') if pg.is_visible('#mapagran .panellm') else ''
+    ok('en aquesta generació' in txt and 'Fitxa' in txt and 'Mostra-la a l’arbre' in txt, f'metro: tocar una estació n’obre la gent ({pt[2]})')
+    ok(pg.locator('#mapagran .es.triada').count() == 1, 'metro: l’estació queda marcada')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro-estacio.png')
+    pg.locator('#mapagran .panellm [data-fitxa]').first.click(); pg.wait_for_selector('#fitxagran .caixa', timeout=5000)
+    pg.click('#fitxagran [data-fga=tanca]'); pg.wait_for_timeout(200)
+    ok(pg.is_visible('#mapagran .planol'), 'metro: en tancar la fitxa es torna al plànol')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    ok(pg.is_visible('#mapagran .planol') and not pg.is_visible('#mapagran .panellm'), 'metro: Esc tanca la llista, no el mapa')
+    # una línia
+    pt = pg.evaluate("""() => { for (const e of document.querySelectorAll('#mapagran .tocl')) { const L = e.getTotalLength(), m = e.getScreenCTM(); for (let k = 1; k < 60; k++) { const q = e.getPointAtLength(L * k / 60), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (document.elementFromPoint(x, y) === e) return [x, y, e.getAttribute('aria-label')] } } }""")
+    toca(pt[0], pt[1])
+    txt = pg.inner_text('#mapagran .panellm') if pg.is_visible('#mapagran .panellm') else ''
+    ok(txt.count('Fitxa') > 1 and 'Línia ' in txt and 'avantpassat' in txt, f'metro: tocar una línia n’obre el recorregut ({pt[2]})')
+    ok(pg.locator('#mapagran .li[opacity="0.16"]').count() > 0, 'metro: les altres línies s’apaguen')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro-linia.png')
+    pg.click('#mapagran [data-tancapanell]'); pg.wait_for_timeout(200)
+    # filtres: només els que tenen sentit
+    obre_filtres()
+    ok(all(pg.locator(f'#mapagran .filtresm [data-{k}]').count() == 0 for k in ('color', 'tipus', 'mov', 'gen', 'avant')) and pg.locator('#mapagran .filtresm [data-ll]').count() == nl, 'metro: només els filtres de persona i llinatge')
+    pg.locator('#mapagran .filtresm [data-ll]').first.click(); pg.wait_for_timeout(300)
+    ok(pg.locator('#mapagran .tocl').count() == 1 and pg.locator('#mapagran .filtresm [data-ll]').count() == nl, 'metro: filtre de llinatge')
+    pg.click('#mapagran [data-neteja]'); pg.wait_for_timeout(200)
+    ok(pg.locator('#mapagran .tocl').count() == nl, 'metro: «Treu els filtres»')
+    pg.fill('#mapagran [data-cercade]', 'jordi'); pg.wait_for_timeout(200)
+    pg.locator('#mapagran .sugg button', has_text='Jordi').first.click(); pg.wait_for_timeout(300)
+    ok('Orígens de Jordi' in pg.inner_text('#mapagran .compte') and pg.locator('#mapagran .tocl').count() >= 1, f'metro: una altra persona ({pg.inner_text("#mapagran .compte")})')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro-altra.png')
+    pg.fill('#mapagran [data-cercade]', 'laia'); pg.wait_for_timeout(200)
+    pg.locator('#mapagran .sugg button', has_text='Laia').first.click(); pg.wait_for_timeout(300)
+    ok('Encara no hi ha plànol' in pg.inner_text('#mapagran .metro'), 'metro: sense avantpassats coneguts, un missatge')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro-buit.png')
+    pg.click('#mapagran .filtresm [data-neteja] >> nth=-1'); pg.wait_for_timeout(200)
+    if mobil: pg.click('#mapagran [data-tancafiltres]')
+    pg.click('#mapagran [data-vista=llocs]'); pg.wait_for_timeout(300)
+    ok(n_persones() == tot and pg.is_visible('#mapagran .leaflet-container') and not pg.is_visible('#mapagran .metro'), 'del metro a «Llocs»: tot com abans')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     ok(not pg.is_visible('#mapagran'), 'Esc tanca el mapa')
     ok(not fallades, f'cap error de JavaScript {fallades[:2]}')
