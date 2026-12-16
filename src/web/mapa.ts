@@ -277,7 +277,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     const focus = document.activeElement instanceof SVGElement && metroEl.contains(document.activeElement) ? Object.entries(document.activeElement.dataset)[0] : undefined;
     const noms = matchMedia('(max-width: 760px)').matches ? 116 : 176;
     metroEl.innerHTML = dibuixaMetro(m, {
-      tree: entrada.tree, persona: de!, num: entrada.posicio.get(de!)?.num ?? 1, ample: metroEl.clientWidth - noms,
+      tree: entrada.tree, persona: de!, num: entrada.posicio.get(de!)?.num ?? 1, ample: metroEl.clientWidth - noms - 2,
       color: (ll) => PALETTE[ll] ?? '#888888', viu, ...(s && 'estacio' in s ? { triada: s.estacio } : {}),
     });
     metroEl.scrollLeft = aLaDreta ? metroEl.scrollWidth : left;
