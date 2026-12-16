@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Person, Tree } from '../src/model/types';
-import { agrupa, filtresInicials, radiMigracions, type PosicioPersona } from '../src/web/mapaDades';
+import { agrupa, filtresInicials, projecta, radiMigracions, type PosicioPersona } from '../src/web/mapaDades';
 import { anysNaixement, arc, decades, fletxes, gruix, migracions, opacitat, parts, visibles, type Moviment } from '../src/web/migracionsDades';
 
 // Arbre inventat: besavi (Vic) → avi (sense lloc ni any) → pare (Sabadell 1900) + mare (sense lloc, sense avantpassats)
@@ -99,6 +99,15 @@ describe('4.10: fletxes', () => {
     const gs = agrupa(punts, 3, radiMigracions, 11);
     expect(gs.length).toBe(1);
     expect(fletxes(m.enllacos, gs)).toEqual({ fletxes: [], interns: [2] }); // pare i filla
+  });
+  it('cap grup no en tapa un altre, a cap zoom', () => {
+    const xy = Array.from({ length: 40 }, (_, i) => ({ ...punts[i % punts.length], nom: `l${i}`, lat: 42.4 + ((i * 7) % 13) / 60, lon: -3 + ((i * 11) % 17) / 40 }));
+    for (let z = 4; z < 13; z++) {
+      const gs = agrupa(xy, z, radiMigracions, 11, true);
+      expect(gs.flatMap((g) => g.punts).length).toBe(40);
+      const p = gs.map((g) => projecta(g.lat, g.lon, z));
+      for (let i = 0; i < gs.length; i++) for (let j = 0; j < i; j++) expect(Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1])).toBeGreaterThanOrEqual(gs[i].r + gs[j].r);
+    }
   });
   it('el gruix compta persones, no enllaços (pare i mare del mateix poble = 1)', () => {
     const t = arbre();

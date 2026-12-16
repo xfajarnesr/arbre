@@ -172,7 +172,7 @@ export interface Grup {
 }
 
 /** Fon en un sol cercle els llocs que al zoom `z` es taparien (els punts arriben de més gran a més petit). */
-export function agrupa(punts: Punt[], z: number, mida = radi, minim = 15): Grup[] {
+export function agrupa(punts: Punt[], z: number, mida = radi, minim = 15, separa = false): Grup[] {
   const grups: { x: number; y: number; r: number; punts: Punt[] }[] = [];
   for (const p of punts) {
     const [x, y] = projecta(p.lat, p.lon, z);
@@ -181,7 +181,7 @@ export function agrupa(punts: Punt[], z: number, mida = radi, minim = 15): Grup[
     if (g) g.punts.push(p);
     else grups.push({ x, y, r, punts: [p] });
   }
-  return grups.map((g) => {
+  const fes = (g: { punts: Punt[]; r: number }): Grup => {
     const m = new Map<string, PersonaPunt>();
     for (const p of g.punts) for (const x of p.persones) if (!m.has(x.id)) m.set(x.id, x);
     const persones = [...m.values()].sort((a, b) => a.num - b.num);
@@ -194,7 +194,20 @@ export function agrupa(punts: Punt[], z: number, mida = radi, minim = 15): Grup[
       r: g.punts.length > 1 ? Math.max(minim, mida(persones.length)) : g.r,
       perRevisar: g.punts.some((p) => p.perRevisar),
     };
-  });
+  };
+  const out = grups.map(fes);
+  if (!separa) return out;
+  // 4.10: en créixer, dos grups es poden tornar a tapar (i amagar la fletxa que els uneix): es fonen fins que no n'hi ha cap
+  for (let i = 0; i < out.length; i++)
+    for (let j = i + 1; j < out.length; j++) {
+      const [a, b] = [out[i], out[j]], [ax, ay] = projecta(a.lat, a.lon, z), [bx, by] = projecta(b.lat, b.lon, z);
+      if (Math.hypot(ax - bx, ay - by) >= a.r + b.r + 2) continue;
+      out[i] = fes({ punts: [...a.punts, ...b.punts], r: a.r });
+      out.splice(j, 1);
+      i = -1;
+      break;
+    }
+  return out;
 }
 
 export type ModeColor = 'llinatge' | 'generacio';

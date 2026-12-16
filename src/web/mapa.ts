@@ -284,7 +284,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     if (!mapa || !Lfl || !capaPunts) return;
     capaPunts.clearLayers();
     const migra = vista === 'migracions';
-    const gs = migra ? agrupa(dades.punts, mapa.getZoom() ?? 6, radiMigracions, 11) : agrupa(dades.punts, mapa.getZoom() ?? 6);
+    const gs = migra ? agrupa(dades.punts, mapa.getZoom() ?? 6, radiMigracions, 11, true) : agrupa(dades.punts, mapa.getZoom() ?? 6);
     const interns = pintaFletxes(gs);
     // els grans a sota perquè no tapin els petits
     for (const g of [...gs].sort((a, b) => b.r - a.r)) {
