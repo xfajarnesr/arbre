@@ -281,7 +281,9 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       color: (ll) => PALETTE[ll] ?? '#888888', viu, ...(s && 'estacio' in s ? { triada: s.estacio } : {}),
     });
     metroEl.scrollLeft = aLaDreta ? metroEl.scrollWidth : left;
-    metroEl.scrollTop = aLaDreta ? 0 : top;
+    // De sortida es veu la persona, que pot ser a les files de baix
+    const ella = m.estacions.find((e) => !e.col)!;
+    metroEl.scrollTop = aLaDreta ? ella.y1 + 60 - metroEl.clientHeight * 0.75 : top;
     aLaDreta = false;
     if (focus) [...metroEl.querySelectorAll<SVGElement>(`[data-${focus[0]}]`)].find((x) => x.dataset[focus[0]] === focus[1])?.focus({ preventScroll: true });
   }

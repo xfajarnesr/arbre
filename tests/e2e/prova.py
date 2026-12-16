@@ -494,9 +494,16 @@ with sync_playwright() as p:
     nl = pg.locator('#mapagran .tocl').count()
     ok(nl >= 4 and pg.locator('#mapagran .es').count() > nl, f'metro: {nl} línies i {pg.locator("#mapagran .es").count()} estacions')
     ok(pg.locator('#mapagran .buida').count() > 0, 'metro: estacions buides on no en sabem el lloc')
-    caixes = pg.evaluate("""() => { const r = s => document.querySelector('#mapagran ' + s).getBoundingClientRect(); const m = r('.metro'), n = r('.noms'), p = [...document.querySelectorAll('#mapagran .es')].at(-1).getBoundingClientRect(), e = document.querySelector('#mapagran .metro'); return { esq: n.left - m.left, dins: p.right <= m.right + 1 && p.left >= n.right - 1, despl: e.scrollWidth > e.clientWidth, w: m.width } }""")
+    caixes = pg.evaluate("""() => { const r = s => document.querySelector('#mapagran ' + s).getBoundingClientRect(); const m = r('.metro'), n = r('.noms'), p = [...document.querySelectorAll('#mapagran .es')].at(-1).getBoundingClientRect(), e = document.querySelector('#mapagran .metro'); return { esq: n.left - m.left, dins: p.right <= m.right + 1 && p.left >= n.right - 1 && p.bottom <= m.bottom + 1 && p.top >= m.top, despl: e.scrollWidth > e.clientWidth, w: m.width } }""")
     ok(abs(caixes['esq']) < 1 and caixes['dins'], f'metro: noms a l’esquerra i la persona a la vista ({caixes})')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-metro.png')
+    if not mobil:
+        ok(not caixes['despl'], 'metro: a l’ordinador hi cap d’ample')
+        pg.set_viewport_size({'width': 1300, 'height': 420}); pg.wait_for_timeout(300)
+        pg.click('#mapagran [data-vista=llocs]'); pg.click('#mapagran [data-vista=metro]'); pg.wait_for_timeout(400)
+        baix = pg.evaluate("""() => { const e = document.querySelector('#mapagran .metro'), m = e.getBoundingClientRect(), p = [...document.querySelectorAll('#mapagran .es')].at(-1).getBoundingClientRect(); return [e.scrollHeight > e.clientHeight, e.scrollWidth > e.clientWidth, p.bottom <= m.bottom && p.top >= m.top] }""")
+        ok(baix == [True, False, True], f'metro: en una finestra baixa, només desplaçament vertical i la persona a la vista ({baix})')
+        pg.set_viewport_size({'width': 1300, 'height': 850}); pg.wait_for_timeout(300)
     if mobil:
         ok(caixes['despl'], 'metro: al mòbil es desplaça de costat')
         pg.evaluate("document.querySelector('#mapagran .metro').scrollLeft = 0"); pg.wait_for_timeout(200)
