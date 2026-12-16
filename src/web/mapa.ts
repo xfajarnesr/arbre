@@ -91,7 +91,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
   capa.setAttribute('aria-modal', 'true');
   capa.setAttribute('aria-labelledby', 'mgtitol');
   capa.innerHTML =
-    `<div class="cap"><h2 id="mgtitol">Mapa</h2><div class="vistes" role="group" aria-label="Vista"><button data-vista="llocs">Llocs</button><button data-vista="migracions">Migracions</button><button data-vista="metro">Metro</button></div><p class="compte" aria-live="polite"></p><button class="boto" data-tanca>Tanca</button></div>` +
+    `<div class="cap"><h2 id="mgtitol">Mapa</h2><div class="vistes" role="group" aria-label="Vista"><button data-vista="llocs">Llocs</button><button data-vista="migracions">Migracions</button><button data-vista="metro">Metro</button></div><p class="compte" aria-live="polite"></p><button class="tanca" data-tanca aria-label="Tanca" title="Tanca">×</button></div>` +
     `<div class="cos"><aside class="filtresm" aria-label="Filtres"></aside>` +
     `<div class="zona"><div class="mapa"><p class="carregant">Carregant el mapa…</p></div><div class="metro" hidden tabindex="0" aria-label="Plànol: es desplaça de costat i amunt i avall"></div><div class="xippersona" hidden></div>` +
     `<div class="temps" role="group" aria-label="Línia del temps" hidden><button data-play aria-label="Reprodueix">${PLAY}</button><input type="range" step="10" aria-label="Dècada"><output></output><button data-rapid aria-pressed="false" title="El doble de ràpid">×2</button></div>` +
@@ -241,7 +241,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
     capa.dataset.vista = vista;
     for (const b of capa.querySelectorAll<HTMLElement>('[data-vista]')) if (b !== capa) b.setAttribute('aria-pressed', String(b.dataset.vista === vista));
     tempsEl.hidden = vista !== 'migracions' || !rang;
-    $('#mgtitol').textContent = `Mapa — ${entrada.titol}`;
+    $('#mgtitol').innerHTML = `Mapa <span class="de">${esc(entrada.titol)}</span>`;
     if (vista === 'llocs') $('.compte').textContent = `${persones(dades.persones)} · ${llocsN(dades.punts.length)}`;
     metroEl.hidden = vista !== 'metro';
     xipEl.hidden = !f.persona || vista === 'metro';

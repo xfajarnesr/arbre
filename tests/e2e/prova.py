@@ -22,14 +22,54 @@ with sync_playwright() as p:
     fallades = []
     pg.on('pageerror', lambda e: fallades.append(str(e)))
     pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
-    pg.goto(URL)
-    pg.fill('#codi', 'edi'); pg.click('#entra')
+    pg.goto(URL); pg.wait_for_timeout(300)
+    # ── 4.13: entrada ────────────────────────────────────────────────────────
+    ok(pg.locator('#linies .linia path').count() == 8 and 'Tota la família' in pg.inner_text('#porta'), 'entrada: vuit línies i què és l’aplicació')
+    ok(not re.search('Vidal|Roca|Prova', pg.inner_text('body')) and pg.title() == 'Arbre genealògic', 'entrada: cap nom abans del codi')
+    pg.click('#entra'); ok('Escriu el codi' in pg.inner_text('#estat') and pg.get_attribute('#codi', 'aria-invalid') == 'true', 'entrada: sense codi, ho diu')
+    pg.fill('#codi', 'dolent'); ok(pg.is_visible('#veu') and not pg.is_visible('#enganxa') and 'amagat' in pg.get_attribute('#codi', 'class'), 'entrada: el codi surt amagat, amb l’ull per veure’l')
+    pg.click('#veu'); ok('amagat' not in (pg.get_attribute('#codi', 'class') or '') and pg.get_attribute('#veu', 'aria-label') == 'Amaga el codi', 'entrada: ensenya el codi'); pg.click('#veu')
+    pg.click('#entra'); pg.wait_for_selector('#estat.error', timeout=15000)
+    ok('no és correcte' in pg.inner_text('#estat') and pg.evaluate("document.activeElement.id") == 'codi', 'entrada: codi dolent, error clar i el camp a punt')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-entrada.png')
+    pg.evaluate("() => { const d = new DataTransfer(); d.setData('text', '  edi\\n'); const i = document.querySelector('#codi'); i.select(); i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }")
+    ok(pg.input_value('#codi') == 'edi' and pg.inner_text('#estat') == '', 'entrada: enganxar treu els espais i esborra l’error')
+    pg.check('#recorda')
+    pg.evaluate("window.__T = []; new MutationObserver(() => window.__T.push(document.querySelector('#estat')?.textContent)).observe(document.querySelector('#estat'), { childList: true, characterData: true, subtree: true })")
+    pg.click('#entra')
     pg.wait_for_selector('body.llest', timeout=30000)
+    pg.wait_for_selector('#porta', state='detached', timeout=4000)
+    textos = [t for t in pg.evaluate('window.__T') if t]
+    ok('Buscant la família…' in textos and not any(re.search('disposició|full|script', t, re.I) for t in textos), f'entrada: textos per a la família {textos}')
+    # amb el codi recordat s'entra de seguida, sense veure el camp
+    pg.reload(); pg.wait_for_selector('#porta', state='attached')
+    ok(not pg.is_visible('#codi'), 'amb el codi recordat, el camp no surt')
+    pg.wait_for_selector('body.llest', timeout=30000); pg.wait_for_selector('#porta', state='detached', timeout=4000)
+    tt = pg.evaluate('window.__TEMPS__'); ok(tt['deCau'], f'codi recordat: entra amb la còpia de l’aparell ({tt})')
     ok(pg.locator('#map .p').count() > 30, 'mapa amb persones')
     ok(pg.locator('header .logo').count() == 1, 'logo a la capçalera')
     h = pg.evaluate("document.querySelector('header').offsetHeight")
-    ok(h < (120 if mobil else 80), f'capçalera de {h} px')
+    ok(h < (60 if mobil else 70), f'capçalera de {h} px')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-mapa.png')
+
+    # ── 4.13: ningú no es pot moure ni fixar ─────────────────────────────────
+    pos = "() => Object.fromEntries([...document.querySelectorAll('#map .p')].map(e => [e.dataset.id, e.style.transform]))"
+    pg.fill('#cerca', 'Enric'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    abans = pg.evaluate(pos); w0 = pg.get_attribute('#world', 'transform'); n0 = pg.evaluate("fetch('/peticions').then(r => r.text())")
+    cb = pg.locator('#map .p[data-f="0"]').bounding_box(); cx, cy = cb['x'] + cb['width'] / 2, cb['y'] + cb['height'] / 2
+    if mobil:
+        pg.evaluate("""([x, y]) => { const t = document.elementFromPoint(x, y), f = (n, dx) => t.dispatchEvent(new PointerEvent(n, { pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true, clientX: x + dx, clientY: y })); f('pointerdown', 0); for (let i = 1; i < 9; i++) f('pointermove', i * 10); f('pointerup', 80); }""", [cx, cy])
+    else:
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx + 90, cy + 5, steps=10); pg.mouse.up()
+    pg.wait_for_timeout(500)
+    ok(pg.evaluate(pos) == abans and pg.get_attribute('#world', 'transform') != w0, 'arrossegar la fitxa triada mou la vista, però cap fitxa')
+    ok(pg.locator('#fixabarra').count() == 0 and pg.locator('.agulla').count() == 0 and 'Fixa' not in pg.inner_text('body') and 'fixa-la' not in pg.inner_text('#panelcos') and pg.evaluate("fetch('/peticions').then(r => r.text())") == n0, 'ni barra «Fixa-la aquí», ni agulla, ni cap petició al full')
+    if mobil: pg.click('#tancapanel'); pg.wait_for_timeout(400)
+    # controls del mapa que no tapen fitxes (al mòbil són al peu, fora del mapa)
+    z, mw = pg.locator('.zoom').bounding_box(), pg.locator('#mapwrap').bounding_box()
+    if mobil: ok(z['y'] >= mw['y'] + mw['height'] - 1 and pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'mòbil: els botons del zoom són fora del mapa')
+    if not mobil: pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
+    k0 = pg.get_attribute('#world', 'transform'); pg.click('#zin'); pg.wait_for_timeout(200); ok(pg.get_attribute('#world', 'transform') != k0, 'el zoom funciona'); pg.click('#zout')
 
     # ── 4.2: finestra d'edició gran ──────────────────────────────────────────
     def obre(nom):
@@ -151,7 +191,7 @@ with sync_playwright() as p:
     if mobil:
         pg.click('#menumes summary'); ok(pg.locator('#menumes .opcions button', has_text='Surt').count() == 1, 'menú ⋯ amb Surt')
         pg.screenshot(path=f'{OUT}/e2e-{MODE}-menu.png')
-        pg.mouse.click(200, 500); ok(not pg.eval_on_selector('#menumes', 'd=>d.open'), 'menú ⋯ es tanca tocant fora')
+        pg.mouse.click(30, 400); ok(not pg.eval_on_selector('#menumes', 'd=>d.open'), 'menú ⋯ es tanca tocant fora')
 
     # estadístiques
     pg.click('#obreestad'); pg.wait_for_timeout(300)

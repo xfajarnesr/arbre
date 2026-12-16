@@ -1,0 +1,98 @@
+/* ── Guia visual «Confluència» (4.13) ─────────────────────────────────────────────────────────────
+   IDEA: les línies de colors dels llinatges s'ajunten. Són l'únic que crida; la resta de la pantalla calla.
+   Tot el que es repeteix (colors, lletra, espais, vores, ombres, botons, camps, finestres, moviment) es defineix
+   aquí. Les pantalles (visor.html, porta.css) només hi afegeixen la seva disposició i fan servir aquestes variables.
+   JERARQUIA: una sola acció plena (lila) per pantalla, amb la classe `principal`; la resta, vora fina; i dins de la
+   capçalera o per tancar, sense vora. Els colors dels llinatges no es fan servir mai per a botons ni estats. */
+:root {
+  color-scheme: light;
+  /* tinta i paper */
+  --ink:#2E2744; --soft:#5A5370; --paper:#fff; --fons:#F8F6FC; --bg:var(--paper);
+  --rule:#E3DDF0;            /* separadors */
+  --vora:#8F87A8;            /* vora de camps i botons (3:1 sobre blanc) */
+  /* lila: accions, selecció i focus */
+  --lila:#5B2BB5; --lila-fosc:#45208C; --lila-1:#F3F0FA; --lila-2:#E6DFF5; --lila-3:#CEC5E2;
+  /* estats: text · fons */
+  --error:#B3261E; --error-1:#FDF0EF; --be:#11703D; --be-1:#EAF7F0; --atencio:#8A5300; --atencio-1:#FFF5DE; --atencio-2:#E09B12;
+  /* lletra: una sola família (Overpass) i sis mides */
+  --t-xs:12px; --t-s:14px; --t-m:16px; --t-l:19px; --t-xl:24px; --t-xxl:32px;
+  /* espais */
+  --e-1:4px; --e-2:8px; --e-3:12px; --e-4:16px; --e-5:24px; --e-6:32px;
+  /* cantonades: control · targeta · finestra */
+  --r-s:8px; --r-m:12px; --r-l:16px; --r-p:999px;
+  /* ombres: control flotant · desplegable · finestra */
+  --omb-1:0 1px 2px rgba(46,39,68,.12), 0 3px 10px rgba(46,39,68,.12);
+  --omb-2:0 2px 6px rgba(46,39,68,.10), 0 12px 32px rgba(46,39,68,.18);
+  --omb-3:0 24px 70px rgba(46,39,68,.34);
+  --vel:rgba(46,39,68,.45);
+  /* moviment: respon a un gest i s'acaba de pressa */
+  --mov:.18s; --mov-2:.32s; --corba:cubic-bezier(.2,.7,.2,1);
+}
+* { box-sizing:border-box; min-width:0; }
+html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:var(--t-m)/1.45 'Overpass', system-ui, sans-serif; -webkit-text-size-adjust:100%; }
+h1, h2, h3, h4 { line-height:1.2; letter-spacing:-.01em; }
+:focus-visible { outline:3px solid var(--lila); outline-offset:2px; }
+[hidden] { display:none !important; }
+
+/* Botons */
+button, .boto { font:inherit; font-size:15px; font-weight:700; color:inherit; background:var(--paper); border:1px solid var(--vora); border-radius:var(--r-s); cursor:pointer;
+  transition:background-color var(--mov), border-color var(--mov), color var(--mov); -webkit-tap-highlight-color:transparent; }
+.boto { height:44px; padding:0 14px; }
+button:hover:not(:disabled), .boto:hover { background:var(--lila-1); }
+button.principal, .boto.principal { background:var(--lila); border-color:var(--lila); color:#fff; }
+button.principal:hover:not(:disabled) { background:var(--lila-fosc); border-color:var(--lila-fosc); }
+button.perill { color:var(--error); border-color:currentColor; }
+button.perill:hover:not(:disabled) { background:var(--error-1); }
+button:disabled { opacity:.5; cursor:default; }
+.boto.icona { width:44px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+.boto.amb-icona { display:inline-flex; align-items:center; gap:6px; }
+/* Tancar (×) i accions que no han de destacar */
+.tanca, .tancaf, .tancag, .tancap, #tancapanel, button.sec, [data-x], [data-tanca].tanca { border-color:transparent; background:none; }
+.tanca, .tancaf, .tancag, .tancap, #tancapanel, .cap [data-x] { flex:none; width:44px; height:44px; min-width:0; padding:0; font-size:26px; line-height:1; font-weight:400; border-radius:var(--r-p); }
+/* Opcions que es marquen (xips i segments) */
+.xip, .xm { border-radius:var(--r-p); font-weight:400; }
+.xip.actiu, .xm.actiu, .vistes button[aria-pressed=true], .temps button[aria-pressed=true] { background:var(--ink) !important; border-color:var(--ink); color:#fff; }
+.segment, .vistes { background:var(--lila-1); border-radius:10px; padding:3px; gap:2px; }
+.segment button, .segment .xm, .vistes button { border-color:transparent; background:none; border-radius:7px; }
+
+/* Camps */
+input, select, textarea { font:inherit; color:inherit; }
+input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea { background:var(--paper); border:1px solid var(--vora); border-radius:var(--r-s); transition:border-color var(--mov), box-shadow var(--mov); }
+input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]):hover, select:hover, textarea:hover { border-color:var(--ink); }
+input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]):focus-visible, select:focus-visible, textarea:focus-visible { outline:0; border-color:var(--lila); box-shadow:0 0 0 3px var(--lila-3); }
+input::placeholder, textarea::placeholder { color:#716A87; opacity:1; }
+input[type=checkbox], input[type=radio] { accent-color:var(--lila); }
+input[type=range] { accent-color:var(--lila); }
+
+/* Finestres (capes al mig), desplegables i controls flotants */
+.caixa { background:var(--paper); border-radius:var(--r-l); box-shadow:var(--omb-3); }
+.capa, #fitxagran, #editor, #configuracio, #pujafoto { background:var(--vel); }
+details.menu .opcions, #resultats, #eliminades { background:var(--paper); border-radius:var(--r-m); box-shadow:var(--omb-2); }
+.flota { background:var(--paper); border-radius:var(--r-m); box-shadow:var(--omb-1); }
+/* Capçalera de les pantalles senceres (Mapa, Llocs, Estadístiques, Ventall) */
+#mapagran .cap, #llocs .cap, #estadistiques .cap, #ventall .cap { min-height:60px; padding:8px 12px 8px 20px; background:var(--paper); border-bottom:1px solid var(--rule); }
+#mapagran .cap h2, #llocs .cap h2, #estadistiques .cap h2, #ventall .cap h2 { font-size:var(--t-l); }
+h2 .de { font-weight:400; color:var(--soft); }
+/* Controls del mapa geogràfic (Leaflet), com els del mapa de l'arbre */
+.leaflet-bar.leaflet-control-zoom { border:0; border-radius:var(--r-m); box-shadow:var(--omb-1); overflow:hidden; }
+.leaflet-bar.leaflet-control-zoom a { width:44px; height:44px; line-height:42px; font:400 24px/42px 'Overpass', sans-serif; color:var(--ink); background:var(--paper); border-bottom-color:var(--rule); }
+.leaflet-bar.leaflet-control-zoom a:hover { background:var(--lila-1); }
+/* Títols de secció dins de les finestres: del color de la tinta, sense majúscules */
+legend, .capopc, .bl > h3, .filafotos h4 { font-size:15px; font-weight:700; color:var(--ink); letter-spacing:0; text-transform:none; }
+
+/* Missatges */
+.estat { border-radius:var(--r-s); }
+p.estat:empty { display:none; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes entracapa { from { opacity:0; } }
+  @keyframes entracaixa { from { opacity:0; transform:translateY(10px); } }
+  #fitxagran:not([hidden]), #editor:not([hidden]), #configuracio:not([hidden]), #pujafoto { animation:entracapa var(--mov) both; }
+  #fitxagran:not([hidden]) > .caixa, #editor:not([hidden]) > .caixa, #configuracio:not([hidden]) > .caixa, #pujafoto > .caixa { animation:entracaixa var(--mov-2) var(--corba) both; }
+  details.menu[open] .opcions, #resultats:not([hidden]), #eliminades:not([hidden]) { animation:entracaixa var(--mov) var(--corba) both; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; } }
+@media (max-width: 760px) {
+  #fitxagran .caixa, #editor .caixa, #pujafoto .caixa { border-radius:0; }
+  #mapagran h2 .de { display:none; }
+  #mapagran .cap, #llocs .cap, #estadistiques .cap, #ventall .cap { min-height:56px; padding:6px 8px 6px 14px; }
+}

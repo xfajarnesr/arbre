@@ -87,7 +87,7 @@ export function creaLlocs(o: OpcionsLlocs) {
   capa.setAttribute('aria-modal', 'true');
   capa.setAttribute('aria-labelledby', 'llocstitol');
   capa.innerHTML =
-    `<div class="cap"><h2 id="llocstitol">Llocs</h2><button class="boto" data-tanca>Tanca</button></div>` +
+    `<div class="cap"><h2 id="llocstitol">Llocs</h2><button class="tanca" data-tanca aria-label="Tanca" title="Tanca">×</button></div>` +
     `<div class="barra"><div class="filtres" role="group" aria-label="Filtre"></div><input type="search" class="cercall" placeholder="Cerca un lloc" aria-label="Cerca un lloc" autocomplete="off"></div>` +
     `<div class="cos"><div class="llista" aria-live="polite"></div><div class="costat"><div class="mapa"><p class="carregant">Carregant el mapa…</p></div><div class="detall"></div></div></div>`;
   document.body.append(capa);
@@ -365,7 +365,7 @@ export function creaLlocs(o: OpcionsLlocs) {
     usos = ss.usosLlocs();
     if (sel && !lloc(sel)) sel = null;
     if (parella && !(lloc(parella.a) && lloc(parella.b))) parella = null;
-    capa.querySelector('h2')!.textContent = `Llocs — ${o.titol()}`;
+    capa.querySelector('h2')!.innerHTML = `Llocs <span class="de">${esc(o.titol())}</span>`;
     pintaFiltres();
     pintaLlista();
     pintaDetall();

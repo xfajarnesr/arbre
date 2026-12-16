@@ -1,8 +1,7 @@
 // Protocol de la web app d'Apps Script (apps-script/Codi.gs) i pas de la resposta al model.
 import { computeGenerations } from '../analysis/generations';
 import { readFull, type Fulls } from '../import/sheet';
-import type { Decisions, Fixades } from '../layout/columnBlocks';
-import { DISPOSICIO_VISOR } from '../sheet/schema';
+import type { Decisions } from '../layout/columnBlocks';
 import type { TreeFile } from '../model/types';
 import { VERSIO_MOTOR } from '../viz/dades';
 import { aplicaCanvis, respon } from '../edit/motor';
@@ -60,12 +59,12 @@ export function decisionsDeConfig(config: Record<string, string>, arbre: string)
 
 export const decisionsPerDesar = (d: Decisions): string => JSON.stringify({ versio: VERSIO_MOTOR, girades: d.girades, costats: d.costats });
 
-/** Resposta de l'Apps Script → arbre amb generacions (TreeFile), les decisions desades i les fitxes fixades a mà. */
-export function arbreDeResposta(r: RespostaOk): { t: TreeFile; decisions?: Decisions; fixades: Fixades; avisos: string[] } {
+/** Resposta de l'Apps Script → arbre amb generacions (TreeFile) i les decisions desades. 4.13: les fitxes fixades a mà (Posicions, «visor») ja no es llegeixen. */
+export function arbreDeResposta(r: RespostaOk): { t: TreeFile; decisions?: Decisions; avisos: string[] } {
   return arbreDeFulls(r.fulls, r.arbre);
 }
 
-export function arbreDeFulls(fulls: Fulls, arbre: string): { t: TreeFile; decisions?: Decisions; fixades: Fixades; avisos: string[] } {
+export function arbreDeFulls(fulls: Fulls, arbre: string): { t: TreeFile; decisions?: Decisions; avisos: string[] } {
   const full = readFull(fulls, { canoniques: true });
   const a = full.arbres.find((x) => x.id === arbre);
   if (!a) throw new Error(`La resposta no conté l'arbre «${arbre}»`);
@@ -74,14 +73,7 @@ export function arbreDeFulls(fulls: Fulls, arbre: string): { t: TreeFile; decisi
   const t: TreeFile = { ...a.tree, arrel: a.arrel, generacio: g.gen };
   // Avisos esperats del filtratge per arbre: les persones compartides apunten a altres arbres.
   const avisos = full.avisos.filter((x) => !x.startsWith('Compartides:'));
-  return { t, decisions: decisionsDeConfig(full.config, arbre), fixades: fixadesDe(full.fixades, arbre, t), avisos };
-}
-
-/** Fitxes fixades a mà al visor (només persones de l'arbre que es veuen al mapa; la y és la de la fila). */
-export function fixadesDe(fs: ReturnType<typeof readFull>['fixades'], arbre: string, t: TreeFile): Fixades {
-  const out: Fixades = {};
-  for (const f of fs) if (f.arbre === arbre && f.disposicio === DISPOSICIO_VISOR && f.element === 'persona' && t.generacio[f.id] !== undefined) out[f.id] = { x: f.x };
-  return out;
+  return { t, decisions: decisionsDeConfig(full.config, arbre), avisos };
 }
 
 /**

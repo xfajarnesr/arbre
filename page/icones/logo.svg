@@ -1,16 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2E2744"/>
-  <g fill="none" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 10)">
-    <path d="M217 372V262l-66-66v-58" stroke="#E09B12"/>
-    <path d="M243 372V232l-28-28v-92" stroke="#F07A8A"/>
-    <path d="M269 372V232l28-28v-92" stroke="#5FA2EE"/>
-    <path d="M295 372V262l66-66v-58" stroke="#6FC48A"/>
-  </g>
-  <g fill="#fff" stroke-width="9">
-    <circle cx="151" cy="148" r="20" stroke="#E09B12"/>
-    <circle cx="215" cy="122" r="20" stroke="#F07A8A"/>
-    <circle cx="297" cy="122" r="20" stroke="#5FA2EE"/>
-    <circle cx="361" cy="148" r="20" stroke="#6FC48A"/>
-    <rect x="190" y="364" width="132" height="40" rx="20" stroke="#fff"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#2E2744"/><path d="M11 10v10c0 14 13 9 13 22v14" stroke="#F2B632" stroke-width="5.4" fill="none"/><path d="M24.5 10v14c0 9 4.8 9 4.8 18v14" stroke="#F0637A" stroke-width="5.4" fill="none"/><path d="M39.5 10v14c0 9-4.8 9-4.8 18v14" stroke="#5FA2EE" stroke-width="5.4" fill="none"/><path d="M53 10v10c0 14-13 9-13 22v14" stroke="#5CC585" stroke-width="5.4" fill="none"/></svg>

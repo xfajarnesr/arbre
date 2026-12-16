@@ -17,6 +17,7 @@ console.log(`disposició i traçat: ${Date.now() - t0} ms`);
 const js = await build({ entryPoints: [resolve(APP, 'src/viewer/local.ts')], bundle: true, write: false, format: 'iife', target: 'es2020', minify: true });
 const fonts = fontFaces(THEME_FACES);
 const html = readFileSync(resolve(APP, 'page/visor.html'), 'utf8')
+  .replace('/*BASE*/', () => readFileSync(resolve(APP, 'page/base.css'), 'utf8'))
   .replace('/*FONTS*/', () => fonts)
   .replace('/*DATA*/null', () => JSON.stringify(md).replace(/</g, '\\u003c'))
   .replace('/*FONTCSS*/""', () => JSON.stringify(fonts))

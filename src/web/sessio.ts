@@ -4,7 +4,7 @@ import { CLAU_REVISIO } from '../edit/motor';
 import type { Acces, Canvi, Op, OperacioHistorial, Peticio, RespostaEscriptura, RespostaFoto, RespostaHistorial, RespostaMiniatures, RespostaRevisio } from '../edit/protocol';
 import { readFull, str } from '../import/sheet';
 import type { Tree } from '../model/types';
-import { COLUMNS, DISPOSICIO_VISOR, capcalera, type Cell, type TabName } from '../sheet/schema';
+import { COLUMNS, capcalera, type Cell, type TabName } from '../sheet/schema';
 import { adrecesPerPersona, notesPerPersona, type FilaAdreca, type FilaNota } from '../sheet/llistes';
 import { aplicaCanvisLocals, aplicaLocal, arbreDeFulls, demanaFoto, demanaHistorial, demanaMiniatures, demanaRevisio, envia, type RespostaError, type RespostaOk } from './api';
 import { fotosPerPersona, type Foto } from './fotosModel';
@@ -382,13 +382,7 @@ export class Sessio {
       .map((f) => ({ id: f('id'), nom: [f('noms') || '?', f('cognom1'), f('cognom2')].filter(Boolean).join(' '), anys: [f('naix_any'), f('mort_any')].some(Boolean) ? `${f('naix_any')}–${f('mort_any')}` : '' }));
   }
 
-  /** Si la fitxa d'una persona està fixada a mà al mapa. */
-  fixada(id: string): { x: number; y: number } | undefined {
-    const f = this.files('Posicions').find((f) => f('arbre') === this.arbre && f('disposicio') === DISPOSICIO_VISOR && f('element') === 'persona' && f('id') === id && Sessio.si(f('fixada')) && !Sessio.si(f('eliminada')));
-    return f ? { x: Number(f('x')), y: Number(f('y')) } : undefined;
-  }
-
-  /** L'arbre tal com el dibuixa el mapa: amb generacions, fitxes fixades i decisions desades. */
+  /** L'arbre tal com el dibuixa el mapa: amb generacions i decisions desades. */
   arbreMapa() {
     return arbreDeFulls(this.resposta.fulls, this.arbre);
   }

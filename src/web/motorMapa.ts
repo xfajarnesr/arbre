@@ -1,6 +1,6 @@
 // El motor del mapa des del fil principal (3.3): un worker per al mode incremental (ràpid, sempre viu) i un
 // altre, d'un sol ús, per a l'optimització completa (lenta: es pot aturar si l'arbre torna a canviar).
-import type { Decisions, Fixades } from '../layout/columnBlocks';
+import type { Decisions } from '../layout/columnBlocks';
 import type { Layout, TreeFile } from '../model/types';
 import type { MapData } from '../viz/mapData';
 
@@ -47,18 +47,18 @@ export class MotorMapa {
     return (this.w = w);
   }
 
-  incremental(t: TreeFile, decisions: Decisions, anterior: Layout, fixades: Fixades, reoptimitzar = true): Promise<ResultatIncremental> {
+  incremental(t: TreeFile, decisions: Decisions, anterior: Layout, reoptimitzar = true): Promise<ResultatIncremental> {
     const id = ++this.n;
     let plegatsOk!: (v: MapData['plegats']) => void;
     const plegats = new Promise<MapData['plegats']>((ok) => (plegatsOk = ok));
     return new Promise((ok, ko) => {
       this.pendents.set(id, { ok: (d) => ok({ ...(d as Omit<ResultatIncremental, 'plegats'>), plegats }), ko, plegats: { ok: plegatsOk } });
-      this.worker().postMessage({ tipus: 'incremental', id, t, decisions, anterior, fixades, reoptimitzar });
+      this.worker().postMessage({ tipus: 'incremental', id, t, decisions, anterior, reoptimitzar });
     });
   }
 
   /** Optimització completa en un worker a part. Una de nova atura l'anterior (que es rebutja amb «aturada»). */
-  optimitza(t: TreeFile, fixades: Fixades): Promise<{ decisions: Decisions; ms: number }> {
+  optimitza(t: TreeFile): Promise<{ decisions: Decisions; ms: number }> {
     this.aturaOptimitzacio();
     const w = new Worker(this.url);
     this.opt = w;
@@ -75,7 +75,7 @@ export class MotorMapa {
         w.terminate();
         if (this.opt === w) this.opt = null;
       };
-      w.postMessage({ tipus: 'optimitza', id: 0, t, fixades });
+      w.postMessage({ tipus: 'optimitza', id: 0, t });
     });
   }
 

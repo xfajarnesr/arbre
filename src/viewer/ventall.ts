@@ -157,7 +157,7 @@ export function creaVentall(o: OpcionsVentall) {
   capa.innerHTML =
     `<div class="cap"><h2 id="ventalltitol">Ventall</h2>` +
     `<label class="abast">Generacions <select data-gen>${[2, 3, 4, 5, 6, 7, 8].map((n) => `<option>${n}</option>`).join('')}</select></label>` +
-    `<button class="boto" data-svg>Descarrega SVG</button><button class="boto" data-tanca>Tanca</button></div>` +
+    `<button class="boto" data-svg>Descarrega SVG</button><button class="tanca" data-tanca aria-label="Tanca" title="Tanca">×</button></div>` +
     `<div class="lienzo"></div><p class="peu-ventall" aria-live="polite"></p>`;
   document.body.append(capa);
   const lienzo = capa.querySelector<HTMLDivElement>('.lienzo')!;

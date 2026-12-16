@@ -1,11 +1,21 @@
 <div id="porta">
-  <form id="entrada" autocomplete="off">
+  <svg id="linies" aria-hidden="true"></svg>
+  <form id="entrada" autocomplete="off" novalidate>
     <h1>Arbre genealògic</h1>
-    <p>Escriu el codi d'accés que t'han donat.</p>
-    <label for="codi">Codi d'accés</label>
-    <input id="codi" name="codi" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
-    <label class="recorda"><input id="recorda" type="checkbox"> Recorda'l en aquest aparell</label>
-    <button id="entra" class="boto" type="submit">Entra</button>
+    <p class="que">Tota la família en un sol mapa: qui som, d’on venim i com estem emparentats.</p>
+    <div class="camps">
+      <label for="codi">Codi d’accés</label>
+      <div class="campcodi">
+        <input id="codi" name="codi" type="text" class="amagat" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go" placeholder="El que t’han donat" aria-describedby="estat">
+        <button type="button" id="enganxa">Enganxa</button>
+        <button type="button" id="veu" aria-pressed="false" aria-label="Ensenya el codi" title="Ensenya el codi" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path class="ratlla" d="M4 4l16 16"/></svg></button>
+      </div>
+      <button id="entra" class="boto principal" type="submit">Entra</button>
+      <label class="recorda"><input id="recorda" type="checkbox"> Recorda’l en aquest aparell</label>
+    </div>
     <p id="estat" role="status" aria-live="polite"></p>
+    <div id="recordats" hidden></div>
+    <p class="mes">Si tens més d’un codi, entra amb un i afegeix els altres tocant el nom de l’arbre.</p>
   </form>
 </div>
+<script>try{if((localStorage.getItem('arbre.clauer')||'[]').length>2||sessionStorage.getItem('arbre.torna'))document.getElementById('entrada').classList.add('ocupat')}catch(e){}</script>

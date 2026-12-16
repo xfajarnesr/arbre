@@ -21,9 +21,11 @@ import { creaLlocs } from './llocs';
 import { creaMapaGran, type PantallaMapa } from './mapa';
 import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbres';
 import { oblidaMinis } from './memoriaFotos';
+import { camins, type Linia } from './liniesEntrada';
 import { MotorMapa } from './motorMapa';
+import { creaPorta } from './porta';
 import { Sessio, transportWeb } from './sessio';
-import { capcalera, DISPOSICIO_VISOR, TABS, type Cell, type Tabs } from '../sheet/schema';
+import { capcalera, TABS, type Cell, type Tabs } from '../sheet/schema';
 import { writeXlsx } from '../sheet/xlsxEscriu';
 import { exportGedcom } from '../export/gedcom';
 import { esc } from '../viz/theme';
@@ -66,22 +68,7 @@ const clauer = new Clauer(guarda, guardaPestanya, SUFIX);
 // El codi únic d'abans de la 3.5 passa al clauer.
 clauer.migra(params.get('api') ? `arbre.codi|${params.get('api')}` : 'arbre.codi');
 
-const form = $<HTMLFormElement>('#entrada');
-const inp = $<HTMLInputElement>('#codi');
-const recorda = $<HTMLInputElement>('#recorda');
-const estat = $<HTMLParagraphElement>('#estat');
-const boto = $<HTMLButtonElement>('#entra');
-
-function missatge(text: string, error = false) {
-  estat.textContent = text;
-  estat.classList.toggle('error', error);
-}
-
-function ocupat(si: boolean) {
-  boto.disabled = si;
-  inp.disabled = si;
-  form.classList.toggle('ocupat', si);
-}
+const porta = creaPorta();
 
 async function demana(codi: string, arbre?: string): Promise<Resposta> {
   const url = `${API}${API.includes('?') ? '&' : '?'}codi=${encodeURIComponent(codi)}${arbre ? `&arbre=${encodeURIComponent(arbre)}` : ''}`;
@@ -97,7 +84,7 @@ function calcula(resposta: RespostaOk, avis?: (t: string) => void): Promise<{ md
     const locals = guarda.get(clau);
     w.onmessage = (e) => {
       const d = e.data;
-      if (d.tipus === 'optimitzant') avis?.("Primer cop en aquest aparell: s'està calculant la disposició (pot trigar un minut)…");
+      if (d.tipus === 'optimitzant') avis?.('És el primer cop que s’obre aquí: posem tothom al seu lloc. Pot trigar un minut…');
       else if (d.tipus === 'error') (w.terminate(), ko(new Error(d.missatge)));
       else if (d.tipus === 'fet') {
         w.terminate();
@@ -349,7 +336,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
     visor = iniciaVisor(o.md, {
       fontCss: window.__FONTCSS__,
       titol: o.titol,
-      // El visor és un de sol: la fitxa, les fotos del pòster i arrossegar van a l'arbre que es veu.
+      // El visor és un de sol: la fitxa, i les fotos del pòster van a l'arbre que es veu.
       detall: {
         potSortir: () => actiu!.fitxa.potSortir(),
         pinta: (c, id, e) => actiu!.fitxa.pinta(c, id, e),
@@ -380,16 +367,6 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
           },
         },
       ],
-      arrossega: {
-        pot: () => !!actiu?.sessio.editor && !actiu.sessio.desant,
-        fixa: async (id, x, y) => {
-          const a = actiu!;
-          a.mapa.ancora(id);
-          const res = await a.sessio.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id, x, y }]);
-          if (res.ok) avisos.posa(`Fitxa de ${nomDe(a)(id)} fixada en aquest lloc.`, res.op);
-          else avisos.posa(res.missatge, undefined, true);
-        },
-      },
     });
     // 4.3: estadístiques de l'arbre que es veu, calculades en obrir-les.
     muntaEstadistiques({
@@ -535,9 +512,9 @@ addEventListener('beforeunload', (e) => recarregant && e.stopImmediatePropagatio
 
 /** Primera entrada: un codi (escrit o recordat) i, si se sap, l'arbre. Mentrestant es veu la pantalla d'entrada. */
 async function entra(codi: string, o: { arbre?: string; nou?: boolean; fresc?: boolean; torna?: Tornada } = {}) {
-  if (!API) return missatge("Aquesta còpia del visor no sap on és l'Apps Script (falta ARBRE_API).", true);
-  ocupat(true);
-  missatge('Connectant amb el full…');
+  if (!API) return porta.missatge('Aquesta còpia de l’aplicació no sap d’on ha de llegir les dades (falta ARBRE_API).', true);
+  porta.ocupat(true);
+  porta.missatge('Buscant la família…');
   const t0 = performance.now();
   try {
     const arbre = params.get('arbre') || o.arbre;
@@ -550,18 +527,19 @@ async function entra(codi: string, o: { arbre?: string; nou?: boolean; fresc?: b
       else throw e;
     }
     const t1 = performance.now();
-    missatge('Dibuixant el mapa…');
-    const ob = await creaObert(codi, rr.r, rr.deCau, (t) => missatge(t));
+    porta.missatge('Ajuntant les branques…');
+    const ob = await creaObert(codi, rr.r, rr.deCau, porta.missatge);
     const temps = { xarxa: Math.round(t1 - t0), total: Math.round(performance.now() - t0), deCau: rr.deCau };
     (window as unknown as { __TEMPS__: unknown }).__TEMPS__ = temps;
     console.info('Arbre: entrada (ms)', temps);
-    form.closest('#porta')!.remove();
-    document.body.classList.remove('entrada');
     activa(ob, o.torna?.persona, o.torna?.esborrany);
+    // 4.13: el mapa ja és a sota; les línies de l'entrada van a parar sobre els avantpassats.
+    await visor!.llest;
+    porta.obre(camins(ob.md).map((c) => c.map((id) => visor!.aPantalla(id)) as Linia));
     if (rr.deCau) verifica(ob, true);
     if (ob.versio === 2) vigila();
   } catch (err) {
-    ocupat(false);
+    porta.ocupat(false);
     console.error(err);
     if (err instanceof ErrorResposta) {
       if (err.codi === 'codi') {
@@ -569,19 +547,21 @@ async function entra(codi: string, o: { arbre?: string; nou?: boolean; fresc?: b
         // Si hi ha més codis recordats, es prova el següent.
         const seg = clauer.inici();
         if (seg && !o.nou) return entra(seg.codi, { arbre: seg.arbre });
+        if (!o.nou) porta.posa('', false);
+        return porta.errorCodi(o.nou ? 'Aquest codi no és correcte. Mira que no hi falti cap lletra i torna-ho a provar.' : 'El codi que recordava aquest aparell ja no serveix. Escriu-ne un de nou.');
       }
-      missatge(err.message, true);
-      inp.select();
-      return;
+      return porta.errorCodi(err.message);
     }
-    missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : "No s'ha pogut carregar l'arbre. Torna-ho a provar d'aquí a una estona.", true);
+    porta.missatge(navigator.onLine === false ? 'No hi ha connexió a internet.' : 'No s’ha pogut obrir l’arbre. Torna-ho a provar d’aquí a una estona.', true);
+    const cs = clauer.llista();
+    porta.reintents(cs.length, (i) => void entra(cs[i].codi, { arbre: cs[i].arbres[0]?.id }));
   }
 }
 /** Un codi escrit a mà: es baixa l'arbre (el primer del codi) i, si va bé, entra al clauer. */
 async function nova(codi: string): Promise<{ r: RespostaOk; deCau: boolean }> {
   const r = await demana(codi, params.get('arbre') || undefined);
   if (!r.ok) throw new ErrorResposta(r.error, r.missatge);
-  clauer.posa(clauDe(codi, r), recorda.checked);
+  clauer.posa(clauDe(codi, r), porta.recorda());
   desaAparell(codi, r);
   return { r, deCau: false };
 }
@@ -712,9 +692,9 @@ function creaSelector() {
   return { munta, pinta };
 }
 
-/** El que el mapa ha de dibuixar: persones visibles, parentius i fitxes fixades (si no canvia, no cal recol·locar). */
-function firmaDe({ t, fixades }: ReturnType<Sessio['arbreMapa']>): string {
-  return JSON.stringify([Object.keys(t.generacio).sort(), Object.values(t.unions).map((u) => [u.id, u.parella, u.fills]), fixades]);
+/** El que el mapa ha de dibuixar: persones visibles i parentius (si no canvia, no cal recol·locar). */
+function firmaDe({ t }: ReturnType<Sessio['arbreMapa']>): string {
+  return JSON.stringify([Object.keys(t.generacio).sort(), Object.values(t.unions).map((u) => [u.id, u.parella, u.fills])]);
 }
 /** La forma del mapa per a l'optimitzador: columna i blocs. Si canvia, les decisions s'han de tornar a calcular. */
 const formaDe = (m: MapData) => JSON.stringify([m.persones.filter((p) => p.col).map((p) => p.id).sort(), m.blocs.map((b) => b.id).sort()]);
@@ -741,12 +721,12 @@ function creaMapa(o: Obert, decisions0: Decisions, avis: (t: string, op?: string
     if (!esVeu()) return void (o.pendent = true);
     const k = ++n;
     const t00 = performance.now();
-    const { t, fixades } = arbre;
+    const { t } = arbre;
     const a = ancora ?? visor().seleccionada() ?? undefined;
     const ind = setTimeout(() => indicador.mostra('mapa', 'Recol·locant el mapa…'), 250);
     const t0 = performance.now();
     try {
-      const res = await motor.incremental(t, decisions, visor().disposicio(), fixades, reoptimitzar);
+      const res = await motor.incremental(t, decisions, visor().disposicio(), reoptimitzar);
       if (k !== n) return;
       const t1 = performance.now();
       const forma = formaDe(md());
@@ -776,10 +756,10 @@ function creaMapa(o: Obert, decisions0: Decisions, avis: (t: string, op?: string
   }
   async function optimitza() {
     const f0 = firma;
-    const { t, fixades } = sessio.arbreMapa();
+    const { t } = sessio.arbreMapa();
     indicador.mostra('opt', 'Reordenant el mapa per als altres aparells…');
     try {
-      const r = await motor.optimitza(t, fixades);
+      const r = await motor.optimitza(t);
       console.info(`Arbre: optimització completa ${r.ms} ms`);
       if (f0 !== firma) return; // l'arbre ha tornat a canviar: ja se'n farà una altra
       if (JSON.stringify(r.decisions) !== JSON.stringify(decisions)) {
@@ -849,7 +829,7 @@ function creaIndicador() {
   };
 }
 
-/** Avisos a baix de tot (eliminar, fixar, recuperar…), amb «Desfés» quan es pot. */
+/** Avisos a baix de tot (eliminar, recuperar…), amb «Desfés» quan es pot. */
 function creaAvisos(sessioDe: () => Sessio | undefined) {
   const el = document.createElement('div');
   el.id = 'avisos';
@@ -1026,11 +1006,11 @@ const eliminades = creaEliminades(() => actiu?.sessio, avisos.posa, (id) => viso
 // 4.6: pantalla «Llocs» (editors, des del menú ⋯).
 const llocsUi = creaLlocs({ sessio: () => actiu?.sessio, titol: () => actiu?.titol ?? '', avis: avisos.posa, obre: (id) => visor?.obre(id), amagaAvis: () => avisos.amaga() });
 
-form.addEventListener('submit', (e) => {
+porta.form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const codi = inp.value.trim();
+  const codi = porta.codi();
   if (codi) entra(codi, { nou: true });
-  else missatge('Escriu el codi.', true);
+  else porta.errorCodi('Escriu el codi que t’han donat.');
 });
 
 // «Surt»: oblida tots els codis d'aquest aparell i les còpies desades dels arbres i de les fotos.
@@ -1044,10 +1024,12 @@ $('#surt').addEventListener('click', async () => {
 const torna = llegeixTornada();
 const inici = clauer.inici();
 if (torna) {
-  inp.value = torna.codi;
-  recorda.checked = clauer.recordat(torna.codi);
+  porta.posa(torna.codi, clauer.recordat(torna.codi));
   entra(torna.codi, { arbre: torna.arbre, fresc: true, torna });
 } else if (inici) {
-  recorda.checked = clauer.recordat(inici.codi);
+  porta.posa('', clauer.recordat(inici.codi));
   entra(inici.codi, { arbre: inici.arbre });
-} else inp.focus();
+} else {
+  porta.ocupat(false);
+  porta.enfoca();
+}

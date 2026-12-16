@@ -9,7 +9,7 @@ import { readXlsx } from '../src/node/xlsx';
 import { DISPOSICIO_VISOR, type Cell } from '../src/sheet/schema';
 import { buildTabs } from '../src/sheet/toSheet';
 import { mapDataDe, mapDataIncremental } from '../src/viz/dades';
-import { arbreDeFulls, type RespostaOk } from '../src/web/api';
+import type { RespostaOk } from '../src/web/api';
 import { analitzaEliminacio, analitzaConnexio, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill } from '../src/web/familia';
 import { Sessio, type Transport } from '../src/web/sessio';
 
@@ -196,20 +196,19 @@ describe('anada i tornada: una família de 3 generacions', () => {
   });
 });
 
-describe('fixar una fitxa', () => {
-  it('Posicions «visor» arriba al visor i es pot desfixar', async () => {
+describe('fixacions velles (4.13)', () => {
+  it('una fitxa fixada a Posicions es conserva al full, però el mapa no la fa servir', async () => {
     const s = obre();
+    const abans = mapDataDe(s.arbreMapa().t, s.arbreMapa().decisions, false);
     expect((await s.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id: 'A7', x: 333, y: 0 }])).ok).toBe(true);
-    expect(s.fixada('A7')).toEqual({ x: 333, y: 0 });
-    // una disposició de GenoPro no arriba al visor
-    gas.post({ codi: 'x', arbre: 'aa', revisio: s.revisio, ops: [{ tipus: 'fixaPosicio', disposicio: 'A', element: 'persona', id: 'A6', x: 1, y: 1 }] });
-    const s2 = obre();
-    expect(s2.fixada('A7')).toEqual({ x: 333, y: 0 });
-    expect(arbreDeFulls((s2 as unknown as { resposta: RespostaOk }).resposta.fulls, 'aa').fixades).toEqual({ A7: { x: 333 } });
     const posicions = gas.get({ codi: 'x' }).fulls.Posicions as Cell[][];
     expect(posicions.slice(1).map((r) => r[1])).toEqual([DISPOSICIO_VISOR]);
-    await s2.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id: 'A7', x: 333, y: 0, fixada: false }]);
-    expect(s2.fixada('A7')).toBeUndefined();
+    const m = obre().arbreMapa();
+    expect(m).not.toHaveProperty('fixades');
+    const ara = mapDataDe(m.t, abans.decisions, false);
+    const x = (i: typeof ara) => i.md.persones.map((p) => [p.id, p.x]);
+    expect(x(ara)).toEqual(x(mapDataDe(m.t, abans.decisions, false)));
+    expect(ara.md.persones.find((p) => p.id === 'A7')!.x).toBe(abans.md.persones.find((p) => p.id === 'A7')!.x);
   });
 });
 

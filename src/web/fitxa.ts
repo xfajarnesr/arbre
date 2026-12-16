@@ -2,7 +2,6 @@
 import { gedcomACa, parseDataCa, precisioCa } from '../edit/datesCa';
 import type { CampsPersona, OperacioHistorial } from '../edit/protocol';
 import { indexTree } from '../analysis/graph';
-import { DISPOSICIO_VISOR } from '../sheet/schema';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
@@ -172,7 +171,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       bloc('Cases on ha viscut', adrecesHtml(p.adreces ?? [])) +
       bloc('Notes', notesHtml(p.notes, p.notesLlista ?? [])) +
       bloc('Fonts', p.fonts.length ? `<ul class="fonts">${p.fonts.map((f) => `<li>${esc(sessio.font(f))}</li>`).join('')}</ul>` : '') +
-      (sessio.editor ? mapaHtml() + historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
+      (sessio.editor ? historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
     );
   }
 
@@ -277,12 +276,6 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     return `<div class="accions afegir" aria-label="Afegeix"><span>Afegeix:</span>${rs
       .map((r) => `<button data-d="afegeix" data-rel="${r.rel}"${r.motiu || sessio.desant ? ' disabled' : ''}${r.motiu ? ` title="${esc(r.motiu)}"` : ''}>${esc(NOM_RELACIO[r.rel])}</button>`)
       .join('')}</div>`;
-  }
-  function mapaHtml(): string {
-    const f = sessio.fixada(persona);
-    return f
-      ? `<h3>Al mapa</h3><p class="nota">La fitxa està fixada a mà en aquest lloc de la fila.</p><div class="accions"><button data-d="desfixa"${sessio.desant ? ' disabled' : ''}>Desfixa-la</button></div>`
-      : `<h3>Al mapa</h3><p class="nota">Per moure la fitxa dins de la seva fila, arrossega-la al mapa i fixa-la.</p>`;
   }
   const llistaNoms = (ids: string[], max = 8) => {
     const ns = ids.map(nomDe);
@@ -827,19 +820,6 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     el?.closest('#panelcos')?.scrollTo({ top: 0 });
   }
 
-  async function desfixa() {
-    const f = sessio.fixada(persona);
-    if (!f || sessio.desant) return;
-    const qui = persona;
-    accions.ancora(qui);
-    estat = { persona: qui, tipus: 'desant', text: 'Desfixant…' };
-    const p = sessio.desa([{ tipus: 'fixaPosicio', disposicio: DISPOSICIO_VISOR, element: 'persona', id: qui, x: f.x, y: f.y, fixada: false }]);
-    pinta();
-    const r = await p;
-    estat = r.ok ? { persona: qui, tipus: 'fet', text: 'La fitxa ja no està fixada: el mapa la torna a col·locar.', op: r.op || undefined } : { persona: qui, tipus: 'error', text: r.missatge };
-    pinta();
-  }
-
   async function carregaHistorial() {
     const qui = persona;
     historial = { persona: qui };
@@ -876,7 +856,6 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       if (d === 'elimina') ((eliminant = { persona, amb: true }), (estat = null), pinta(), el?.closest('#panelcos')?.scrollTo({ top: 0 }));
       if (d === 'cancelaelimina') ((eliminant = null), pinta());
       if (d === 'confirmaelimina') elimina();
-      if (d === 'desfixa') desfixa();
       if (d === 'obre') obre(b.dataset.id!);
       if (d === 'tria' && edicio?.afegeix) {
         if (b.dataset.mode === 'existent') edicio.afegeix.mode = 'existent';

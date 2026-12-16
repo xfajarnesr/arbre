@@ -148,13 +148,13 @@ export function muntaEstadistiques(o: OpcionsEstadistiques) {
   capa.setAttribute('role', 'dialog');
   capa.setAttribute('aria-modal', 'true');
   capa.setAttribute('aria-labelledby', 'estadtitol');
-  capa.innerHTML = `<div class="cap"><h2 id="estadtitol">Estadístiques</h2><button class="boto" data-tanca>Tanca</button></div><div class="cos"></div>`;
+  capa.innerHTML = `<div class="cap"><h2 id="estadtitol">Estadístiques</h2><button class="tanca" data-tanca aria-label="Tanca" title="Tanca">×</button></div><div class="cos"></div>`;
   document.body.append(capa);
   const cos = capa.querySelector<HTMLDivElement>('.cos')!;
 
   function obre() {
     const d = o.dades();
-    capa.querySelector('h2')!.textContent = `Estadístiques — ${d.titol}`;
+    capa.querySelector('h2')!.innerHTML = `Estadístiques <span class="de">${esc(d.titol)}</span>`;
     try {
       cos.innerHTML = pintaEstadistiques(estadistiques(d), o.nom);
     } catch (err) {
