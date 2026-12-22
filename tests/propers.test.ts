@@ -48,3 +48,28 @@ describe('família propera i orientacions triades', () => {
     expect(tornades.fixes).toEqual({ UA: girada });
   });
 });
+
+// 22/12: un dels pares de l'arrel sense família a l'arbre (la parella que hi entra) va al costat de l'altre.
+describe('progenitor de l\'arrel sense família a l\'arbre', () => {
+  // P no té pares; la mare M té un germà amb fills i una cosina amb quatre fills al costat de fora.
+  const t2 = arbre(
+    { R: 'M', S: 'F', P: 'M', M: 'F', O: 'M', OP: 'F', o1: 'M', C: 'M', D: 'F', DP: 'M', DM: 'F', DG: 'F', d1: 'M', d2: 'F', d3: 'M', d4: 'F' },
+    { UR: [['P', 'M'], ['R', 'S']], UM: [['C', 'D'], ['O', 'M']], UO: [['O', 'OP'], ['o1']], UD: [['DP', 'DM'], ['D', 'DG']], UDG: [['DG'], ['d1', 'd2', 'd3', 'd4']] },
+  );
+  const r = layout(t2, VIZ_OPTS);
+  const { persones } = r.layout;
+  it('la parella queda junta i els fills a sota', () => {
+    expect(Math.abs(persones.P.x - persones.M.x)).toBeCloseTo(VIZ_OPTS.fitxaW + VIZ_OPTS.sepParella!, 0);
+    expect(Math.abs((persones.R.x + persones.S.x) / 2 - (persones.P.x + persones.M.x) / 2)).toBeLessThan(VIZ_OPTS.fitxaW);
+    expect(Object.keys(persones).sort()).toEqual([...t2.ordre].sort());
+    expect(r.portals).toEqual([]);
+  });
+  it('l\'arrel, la columna i els blocs no canvien', () => {
+    expect(r.arrel).toBe('R');
+    expect([...r.columna].sort()).toEqual(['C', 'D', 'DM', 'DP', 'M', 'P', 'R']);
+    expect(r.bloc).toMatchObject({ R: 'R', S: 'R', P: 'P', M: 'M', O: 'M', OP: 'M', o1: 'M', DG: 'D' });
+  });
+  it('amb les decisions desades surt el mateix mapa', () => {
+    expect(layout(t2, { ...VIZ_OPTS, decisions: r.decisions }).layout).toEqual(r.layout);
+  });
+});

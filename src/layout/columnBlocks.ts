@@ -622,15 +622,32 @@ function columnOf(t: Tree, idx: Index, root: string) {
   return { columna, colUnion, unions };
 }
 
+/**
+ * Persona des d'on es construeix la columna. Si un dels pares de l'arrel no té família a l'arbre (cap pare ni mare ni
+ * cap altra unió), és una parella com qualsevol altra: la columna surt de l'altre progenitor i la família de l'arrel
+ * es col·loca com la dels seus germans. Així la parella queda junta, i no una a cada banda de tots els cosins.
+ */
+function capDeColumna(t: Tree, idx: Index, root: string): string {
+  let z = root;
+  for (;;) {
+    const ps = (t.unions[idx.origen.get(z) ?? '']?.parella ?? []).filter((p) => t.persones[p]);
+    if (ps.length !== 2) return z;
+    const sols = ps.filter((p) => !idx.origen.has(p) && idx.unionsDe.get(p)!.length === 1);
+    if (sols.length !== 1) return z;
+    z = ps.find((p) => p !== sols[0])!;
+    if (!idx.origen.has(z)) return root;
+  }
+}
+
 interface Built {
   shape: Shape;
   ctx: Ctx;
 }
 
-function build(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string): Built {
+function build(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string, arrel = root): Built {
   const idx = indexTree(t);
   const col = columnOf(t, idx, root);
-  const c: Ctx = { t, idx, gen, o, fix, dec, columna: col.columna, colUnion: col.colUnion, expanded: new Set(), placed: new Set(), bloc: {}, avisos: [], portals: new Map(), jumps: [], arrel: root };
+  const c: Ctx = { t, idx, gen, o, fix, dec, columna: col.columna, colUnion: col.colUnion, expanded: new Set(), placed: new Set(), bloc: {}, avisos: [], portals: new Map(), jumps: [], arrel };
   let shape = columnShape(c, root, 1, true).s;
   // persones no connectades: arbres de descendents a la dreta
   const rest = t.ordre.filter((id) => !c.placed.has(id) && gen[id] !== undefined);
@@ -740,8 +757,8 @@ function comptaForasters(b: Built): number {
   return n;
 }
 
-function evaluate(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string) {
-  const b = build(t, gen, o, fix, dec, root);
+function evaluate(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string, arrel = root) {
+  const b = build(t, gen, o, fix, dec, root, arrel);
   const detall = costCups(b);
   const salts = costJumps(b);
   const cost: LayoutCost = { encreuamentsForcats: detall.length + salts.reduce((s, x) => s + x.creua, 0), detall, salts, inversions: inversions(t, b.shape.px), girades: dec.girades.length, forasters: comptaForasters(b), amplada: Math.round(b.shape.width) };
@@ -799,9 +816,10 @@ function policySides(t: Tree, idx: Index, col: ReturnType<typeof columnOf>, gen:
 
 export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: Partial<LayoutOptions> = {}, fixades: Fixades = {}): LayoutResult {
   const o: LayoutOptions = { ...DEFAULT_LAYOUT, ...opts };
-  const root = o.arrel ?? (t as Tree & { arrel?: string }).arrel ?? t.ordre[0];
-  if (!t.persones[root]) throw new Error(`arrel desconeguda: ${root}`);
+  const arrel = o.arrel ?? (t as Tree & { arrel?: string }).arrel ?? t.ordre[0];
+  if (!t.persones[arrel]) throw new Error(`arrel desconeguda: ${arrel}`);
   const idx = indexTree(t);
+  const root = capDeColumna(t, idx, arrel);
   const col = columnOf(t, idx, root);
   const fixes = o.decisions?.fixes;
   const w = o.forastersPerEncreuament ? 1 / o.forastersPerEncreuament : 0;
@@ -809,7 +827,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
   let dec: Decisions = nova(ambFixes(o.decisions?.girades ?? [], fixes), { ...(o.decisions?.costats ?? {}) });
   const forced = new Set(Object.keys(o.decisions?.costats ?? {}));
   dec.costats = { ...policySides(t, idx, col, gen, o, dec, root), ...(o.decisions?.costats ?? {}) };
-  let best = evaluate(t, gen, o, fixades, dec, root);
+  let best = evaluate(t, gen, o, fixades, dec, root, arrel);
   let evals = 1;
   const candidates: { dec: Decisions; ev: ReturnType<typeof evaluate> }[] = [];
   if (o.optimitzar && !o.decisions?.girades) {
@@ -820,10 +838,10 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
     const canShort = (z: string) => z !== root && t.unions[col.colUnion.get(z)!].parella.length === 2;
     const search = (start: Decisions) => {
       let cur = start;
-      let curEv = evaluate(t, gen, o, fixades, cur, root);
+      let curEv = evaluate(t, gen, o, fixades, cur, root, arrel);
       evals++;
       const tryDec = (trial: Decisions) => {
-        const ev = evaluate(t, gen, o, fixades, trial, root);
+        const ev = evaluate(t, gen, o, fixades, trial, root, arrel);
         evals++;
         if (better(ev.cost, curEv.cost, w)) {
           cur = trial;
@@ -894,7 +912,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
   }
   const toLayout = (bb: Built) => {
     const c = bb.ctx;
-    let dx = bb.shape.pin ? 0 : -(bb.shape.px.get(root) ?? 0);
+    let dx = bb.shape.pin ? 0 : -(bb.shape.px.get(arrel) ?? 0);
     if (!bb.shape.pin && o.anterior) {
       // desplaçament més freqüent respecte de la disposició anterior
       const count = new Map<number, number[]>();
@@ -908,7 +926,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       if (top) dx = top[1].reduce((a, v) => a + v, 0) / top[1].length;
     }
     const yOf = (id: string) => fixades[id]?.y ?? gen[id] * o.altFila;
-    const lay: Layout = { nom: 'D', arbre: t.id, font: `motor columna + blocs (arrel ${fullName(t, root)})`, persones: {}, unions: {} };
+    const lay: Layout = { nom: 'D', arbre: t.id, font: `motor columna + blocs (arrel ${fullName(t, arrel)})`, persones: {}, unions: {} };
     for (const [id, x] of bb.shape.px) lay.persones[id] = { x: Math.round((x + dx) * 100) / 100, y: yOf(id) };
     const lo = o.fitxaH / 2 + 6;
     const portals: Portal[] = [];
@@ -966,7 +984,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       const ancora: Record<string, number> | undefined = o.anterior ? Object.fromEntries(Object.entries(o.anterior.persones).map(([k, p]) => [k, p.x])) : undefined;
       const bloc = { ...cc.bloc };
       for (const g of portals) bloc[g.id] = cc.bloc[g.persona];
-      const cr = compactLayout(rt.tree, rt.layout, { ...o, bloc, centre: root, ancora, fixades: fixX });
+      const cr = compactLayout(rt.tree, rt.layout, { ...o, bloc, centre: arrel, ancora, fixades: fixX });
       const lay2: Layout = { ...lay, persones: {}, unions: cr.layout.unions };
       for (const id of Object.keys(lay.persones)) lay2.persones[id] = cr.layout.persones[id];
       portals = portals.map((g) => ({ ...g, x: cr.layout.persones[g.id].x }));
@@ -1000,7 +1018,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       for (const cb of combos) {
         const d2 = nova(dec.girades, { ...dec.costats, ...cb });
         if (Object.entries(cb).every(([k, v]) => dec.costats[k] === v)) continue;
-        const ev = evaluate(t, gen, o, fixades, d2, root);
+        const ev = evaluate(t, gen, o, fixades, d2, root, arrel);
         evals++;
         if (ev.cost.encreuamentsForcats > chosen.cost.encreuamentsForcats) continue;
         const rc = realCross(ev.b);
@@ -1020,11 +1038,30 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
   const { b, cost } = chosen;
   const c = b.ctx;
   const { lay: layout, portals } = fin;
+  // Cap enfora, la columna és sempre la de l'arrel (llinatges, colors i blocs que es pleguen).
+  const col0 = root === arrel ? col : columnOf(t, idx, arrel);
+  if (root !== arrel) {
+    const baixa = (id: string, de: string) => {
+      c.bloc[id] = col0.columna.has(id) ? id : de;
+      for (const u of idx.unionsDe.get(id) ?? []) {
+        for (const q of t.unions[u].parella) if (!idx.origen.has(q)) c.bloc[q] = col0.columna.has(q) ? q : de;
+        for (const k of t.unions[u].fills) baixa(k, col0.columna.has(k) ? k : de);
+      }
+    };
+    // de dalt a baix: els germans de cada persona de la columna pengen d'ella
+    for (let z = root; z !== arrel; ) {
+      const u = col0.colUnion.get(z)!;
+      const fill = t.unions[u].fills.find((k) => col0.columna.has(k))!;
+      for (const q of t.unions[u].parella) c.bloc[q] = q;
+      for (const k of t.unions[u].fills) baixa(k, fill);
+      z = fill;
+    }
+  }
   return {
     layout,
-    arrel: root,
-    columna: [...col.columna],
-    unionsColumna: col.unions,
+    arrel,
+    columna: [...col0.columna],
+    unionsColumna: col0.unions,
     bloc: c.bloc,
     decisions: dec,
     cost,
