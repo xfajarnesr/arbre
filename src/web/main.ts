@@ -235,7 +235,11 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
     },
     desfasat: (usuaris) => o === actiu && bandaDesfasat(usuaris, recarrega),
     // els botons de la fitxa es tornen a activar (el missatge de la fitxa el posa la mateixa fitxa en acabar)
-    lliure: () => queueMicrotask(() => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca(), mapaGran?.refresca(), estad?.refresca())),
+    // Mentre es desava no es guardava la còpia de l'aparell (i l'Apps Script triga més que l'espera): es fa ara.
+    lliure() {
+      programaDesat(o);
+      queueMicrotask(() => o === actiu && (o.fitxa.refresca(), fitxaGran?.refresca(), mapaGran?.refresca(), estad?.refresca()));
+    },
   });
   o.anteriors = fitxesDe(o);
   o.mapa = creaMapa(o, c.decisions, avisos.posa);
