@@ -69,6 +69,8 @@ export interface Esborrany {
 }
 
 interface Edicio extends Esborrany {
+  /** En afegir algú: els cognoms i el sexe que proposa el programa (sortir sense haver escrit res no ha d'avisar). */
+  proposta?: Esborrany['ara'];
   /** S'ha provat de sortir amb canvis sense desar. */
   avisaSortida?: boolean;
   /** Error de l'últim intent de desar. */
@@ -110,7 +112,10 @@ export interface Fitxa extends Detall {
   /** Reobre una edició a mitges sobre les dades actuals. */
   recupera(e: Esborrany): void;
   /** 4.8: obre la finestra d'edició gran de la persona del panell (des de la fitxa gran). */
-  edita(): void;
+  edita(camp?: string): void;
+  /** 22/12: des de la fitxa gran, afegir un parent o editar una unió. */
+  afegeix(rel: Relacio): void;
+  editaUnio(id: string): void;
 }
 
 export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id: string) => string, accions: AccionsFitxa): Fitxa {
@@ -123,7 +128,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   /** Confirmació d'eliminar (3.3). */
   let eliminant: { persona: string; amb: boolean } | null = null;
 
-  const brut = () => !!edicio && (JSON.stringify(senseBuides(edicio.ara)) !== JSON.stringify(senseBuides(edicio.inicial)) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
+  const brut = () => !!edicio && (JSON.stringify(senseBuides(edicio.ara)) !== JSON.stringify(senseBuides(edicio.proposta ?? edicio.inicial)) || !!edicio.afegeix?.existent || !!edicio.afegeix?.externa);
   /** 4.7: els valors del formulari d'una persona, amb les seves adreces i notes (de la pestanya, amb els ids). */
   const valors = (id: string) => valorsDe(sessio.tree, id, { adreces: sessio.adrecesDe(id), notes: sessio.notesDe(id) });
   /** Arbres d'altres codis carregats per al mode «És a un altre arbre». */
@@ -345,7 +350,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       const pare = ps.find((x) => x?.sexe === 'M'), mare = ps.find((x) => x?.sexe === 'F');
       Object.assign(ara, pare ? { cognom1: pare.cognom1, cognom2: mare?.cognom1 ?? '' } : { cognom1: mare?.cognom1 ?? p.cognom1 });
     }
-    comencaEdicio({ persona, inicial: buit(), ara, nous: [], afegeix: { rel, mode: 'nova', unio: opcionsUnio[0]?.id ?? null, tipusUnio: 'desconegut', cerca: '' } });
+    comencaEdicio({ persona, inicial: buit(), proposta: structuredClone(ara), ara, nous: [], afegeix: { rel, mode: 'nova', unio: opcionsUnio[0]?.id ?? null, tipusUnio: 'desconegut', cerca: '' } });
   }
   /** Les operacions del formulari: editar (3.2) o afegir un parent (3.3). */
   function prepara(e: Edicio): Preparat {
@@ -762,6 +767,18 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     estat = null;
     pinta();
   }
+  /** Focus al camp que es vol omplir; «adr» i «nota», a la targeta buida del final. */
+  function vesA(camp: string) {
+    const c = camp === 'adr' ? q<HTMLInputElement>('[data-llista=adr] .targeta.nova input') : camp === 'nota' ? q<HTMLInputElement>('[data-llista=nota] .targeta.nova input') : q<HTMLInputElement>(`[data-k="${camp}"]`);
+    if (!c) return;
+    c.focus({ preventScroll: true });
+    if (c instanceof HTMLTextAreaElement) {
+      // a les fonts, una per línia: a punt per enganxar-ne una altra
+      if (c.value.trim() && !c.value.endsWith('\n')) c.value += '\n';
+      c.setSelectionRange(c.value.length, c.value.length);
+    }
+    (c.closest('.targeta') ?? c.closest('.grup') ?? c).scrollIntoView({ block: 'center' });
+  }
   function comencaUnio(u: string) {
     const v = valors(persona);
     if (!v.unions.some((x) => x.id === u)) return;
@@ -796,6 +813,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       estat = { persona: e.persona, tipus: 'fet', text: a ? que : r.op ? 'Desat al full.' : 'Al full ja era així: no hi havia res a canviar.', op: r.op || undefined, avisos: r.avisos, obre: nou };
       if (historial?.persona === e.persona) historial = null;
       pinta();
+      // Amb la fitxa gran a sobre, el missatge del panell no es veu.
+      if (document.body.classList.contains('ambfitxagran')) accions.avis([estat.text, ...(r.avisos ?? [])].join(' '), r.op || undefined);
     } else if (!edicio) {
       // Marxa enrere: es torna al formulari amb el que s'havia escrit.
       estat = { persona: e.persona, tipus: 'error', text: r.missatge };
@@ -1020,8 +1039,16 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     refresca() {
       if (!edicio) pinta();
     },
-    edita() {
-      if (persona && !edicio && sessio.editor && sessio.dadesEditables(persona) && !sessio.desant) comencaEdicio();
+    edita(camp) {
+      if (!persona || edicio || !sessio.editor || !sessio.dadesEditables(persona) || sessio.desant) return;
+      comencaEdicio();
+      if (camp) vesA(camp);
+    },
+    afegeix(rel) {
+      if (persona && !edicio && sessio.editor && !sessio.desant && !relacionsPossibles(sessio.tree, persona).find((r) => r.rel === rel)?.motiu) comencaAfegir(rel);
+    },
+    editaUnio(id) {
+      if (persona && !edicio && sessio.editor && !sessio.desant) comencaUnio(id);
     },
     esborrany: () =>
       brut() ? { persona, inicial: edicio!.inicial, ara: edicio!.ara, nous: edicio!.nous, ...(edicio!.afegeix ? { afegeix: edicio!.afegeix } : {}), ...(edicio!.unio ? { unio: edicio!.unio } : {}) } : undefined,

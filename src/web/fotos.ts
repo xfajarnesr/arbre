@@ -25,6 +25,8 @@ export interface FotosUi {
   vistes(persona: string): VistaFoto[];
   /** 4.8: obre una foto a pantalla sencera. */
   mostra(persona: string, id: string): void;
+  /** Enquadra i desa una foto nova (des de la fitxa gran). */
+  afegeix(persona: string, fitxer: File, tipus: 'carnet' | 'cos'): Promise<void>;
 }
 
 export interface VistaFoto {
@@ -524,6 +526,9 @@ export function creaFotos(sessio: Sessio, o: Opcions): FotosUi {
       const fs = ordreGaleria(sessio.fotosDe(persona));
       const i = fs.findIndex((f) => f.id === id);
       if (i >= 0) pantallaSencera(persona, i);
+    },
+    afegeix: async (persona, fitxer, tipus) => {
+      if (pot(persona) && !sessio.desant) await afegeix(persona, fitxer, tipus);
     },
     refresca() {
       pintaMapa();

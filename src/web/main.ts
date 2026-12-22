@@ -458,14 +458,19 @@ function despres(o: Obert, persona?: string, esborrany?: Esborrany) {
 }
 
 function obreFitxaGran(id: string, dobleToc?: boolean) {
+  const alPanell = (x: string) => visor?.seleccionada() !== x && visor?.obre(x);
   fitxaGran ??= creaFitxaGran({
     sessio: () => actiu!.sessio,
     fotos: () => actiu!.galeria,
     info: (x) => visor?.info(x) ?? null,
     selecciona: (x) => visor?.obre(x),
-    edita: (x) => {
-      if (visor?.seleccionada() !== x) visor?.obre(x);
-      actiu!.fitxa.edita();
+    edita: (x, camp) => (alPanell(x), actiu!.fitxa.edita(camp)),
+    editaUnio: (x, u) => (alPanell(x), actiu!.fitxa.editaUnio(u)),
+    afegeix: (x, rel) => (alPanell(x), actiu!.fitxa.afegeix(rel)),
+    gestionaFotos: (x) => {
+      alPanell(x);
+      fitxaGran?.tanca();
+      document.querySelector('#panelcos .galeria')?.scrollIntoView({ block: 'start' });
     },
     obreArbre: (a, p) => void canvia(a, p),
     potArbre: (a) => !!clauer.codiPer(a),
