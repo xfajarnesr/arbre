@@ -25,9 +25,9 @@ export const FOCUS = ['#111111', '#5B2BB5', '#8E6AD8', '#B9A6EA', '#D6CCF2'];
 
 export const GEN_NOM: Record<number, string> = {
   2: 'Néts', 1: 'Fills', 0: "L'arrel i cosins", [-1]: 'Pares', [-2]: 'Avis', [-3]: 'Besavis', [-4]: 'Rebesavis',
-  [-5]: 'Cinquena generació', [-6]: 'Sisena generació', [-7]: 'Setena generació', [-8]: 'Vuitena generació', [-9]: 'Novena generació',
 };
-export const genNom = (g: number) => GEN_NOM[g] ?? `Generació ${g}`;
+/** Més enllà dels noms de parentiu, les generacions des de l'arrel («Cinquena generació» xocava amb el número de la columna, que va des de baix). */
+export const genNom = (g: number) => GEN_NOM[g] ?? `${Math.abs(g)} generacions ${g < 0 ? 'amunt' : 'avall'}`;
 export const anysBanda = (b?: VBand) => (b && b.de !== undefined ? `${b.est ? 'cap a ' : ''}${b.de}–${b.fins}` : '');
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

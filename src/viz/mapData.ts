@@ -5,6 +5,7 @@ import type { LayoutResult } from '../layout/columnBlocks';
 import { treeForRouting } from '../layout/columnBlocks';
 import type { Person, Point, TreeFile } from '../model/types';
 import { routeLayout, type RouteOptions } from '../render/route';
+import { mortesSegures } from './mortes';
 
 export interface VPerson {
   id: string;
@@ -114,7 +115,8 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 /** El que una fitxa del mapa ensenya d'una persona (el visor ho refà quan s'edita, sense recalcular el mapa). */
 export type DadesFitxa = Pick<VPerson, 'n' | 'c1' | 'c2' | 's' | 'a' | 'b' | 'd' | 'l' | 'ka' | 'kb' | 'ap'>;
 const APROX = /^\s*(ABT|EST|CAL|BEF|AFT|BET|FROM|TO|INT)\b/i;
-export function dadesFitxa(p: Person): DadesFitxa {
+/** `morta`: ha de ser morta encara que no consti (mortesSegures). */
+export function dadesFitxa(p: Person, morta = false): DadesFitxa {
   const v: DadesFitxa = { n: p.noms, c1: p.cognom1, c2: p.cognom2, s: p.sexe };
   if (p.naixement.year) {
     v.a = p.naixement.year;
@@ -123,7 +125,7 @@ export function dadesFitxa(p: Person): DadesFitxa {
   if (p.defuncio.year) {
     v.b = p.defuncio.year;
     if (p.defuncio.sortKey && Math.floor(p.defuncio.sortKey / 10000) === v.b) v.kb = p.defuncio.sortKey;
-  } else if (p.defuncio.isDead) v.d = 1;
+  } else if (p.defuncio.isDead || morta) v.d = 1;
   if ((v.a && APROX.test(p.naixement.date ?? '')) || (v.b && APROX.test(p.defuncio.date ?? ''))) v.ap = 1;
   const l = p.naixement.place || p.defuncio.place;
   if (l) v.l = l;
@@ -148,6 +150,7 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
   const idx = indexTree(t);
   const gen = t.generacio;
   const col = new Set(r.columna);
+  const mortes = mortesSegures(t);
   const { tree, layout } = treeForRouting(t, r);
   const routing = routeLayout(tree, layout, ro);
 
@@ -187,7 +190,7 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
   const addP = (id: string, real: string) => {
     const p = t.persones[real];
     const pos = layout.persones[id];
-    const v: VPerson = { id, ...dadesFitxa(p), g: gen[real], x: r1(pos.x), y: r1(pos.y), ll: llDe(real), bl: r.bloc[real] ?? real };
+    const v: VPerson = { id, ...dadesFitxa(p, mortes.has(real)), g: gen[real], x: r1(pos.x), y: r1(pos.y), ll: llDe(real), bl: r.bloc[real] ?? real };
     if (col.has(real)) v.col = 1;
     if (id !== real) v.pr = real;
     else {

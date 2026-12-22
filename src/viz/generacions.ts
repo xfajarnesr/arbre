@@ -94,4 +94,4 @@ export function anysEtiqueta(e: EtiquetaGen) {
 }
 
 /** Línia de sota: època o nom relatiu a l'arrel. */
-export const peuEtiqueta = (e: EtiquetaGen, mode: 'epoca' | 'parentiu') => (mode === 'epoca' ? (e.epoca ?? e.relatiu) : e.relatiu);
+export const peuEtiqueta = (e: EtiquetaGen, mode: 'epoca' | 'parentiu') => (mode === 'epoca' && e.epoca ? e.epoca : e.relatiu.replace('generacions', 'gen.'));

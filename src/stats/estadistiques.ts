@@ -2,6 +2,7 @@
 // torna xifres ja agrupades perquè la pantalla només les pinti (i les proves les puguin comprovar).
 import { distanciaKm } from '../edit/llocs';
 import type { Person, Tree } from '../model/types';
+import { mortesSegures } from '../viz/mortes';
 
 export interface LlocTaula {
   nom: string;
@@ -184,7 +185,8 @@ export function estadistiques(e: EntradaStats): Estadistiques {
   const ambit = new Map((e.llocs ?? []).map((l) => [l.nom, l.ambit || '']));
 
   // ---- Resum
-  const morta = (p: Person) => !!(p.defuncio.year || p.defuncio.isDead || p.defuncio.date) || (!!p.naixement.year && anysEntre(clau(p.naixement)!, kAvui) > 100);
+  const mortes = mortesSegures(e.tree, avui);
+  const morta = (p: Person) => mortes.has(p.id) || !!(p.defuncio.year || p.defuncio.isDead || p.defuncio.date) || (!!p.naixement.year && anysEntre(clau(p.naixement)!, kAvui) > 100);
   const anys = P.map((p) => p.naixement.year).filter((y): y is number => !!y);
   const cognomsDe = (p: Person) => [...new Set([p.cognom1, p.cognom2].map((c) => c?.trim()).filter(Boolean))];
   const llocsUsats = new Set(P.flatMap((p) => [p.naixement.place, p.defuncio.place]).filter(Boolean));

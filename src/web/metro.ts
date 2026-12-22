@@ -31,7 +31,7 @@ export function nomColumna(o: { tree: Tree; persona: string; num: number }, c: n
 export function textEstacio(t: Tree, e: Estacio, ample = 100): string {
   const anys = e.ids.map((id) => t.persones[id].naixement.year);
   if (e.ids.length === 1) return anys[0] ? String(anys[0]) : 's. d.';
-  if (e.ids.length === 2 && anys[0] && anys[1] && ample >= 80) return [...anys].sort().join(' · ');
+  if (e.ids.length === 2 && anys[0] && anys[1] && ample >= 80) return [...new Set(anys)].sort().join(' · ');
   return `${e.ids.length} pers.`;
 }
 
@@ -49,7 +49,7 @@ export function dibuixaMetro(m: Metro, o: OpcionsDibuix): string {
   const noms = m.files
     .map(
       (f) =>
-        (f.primera ? `<div class="zo" style="top:${f.y - 22}px">${esc(f.zona)}</div>` : '') +
+        (f.primera ? `<div class="zo" style="top:${f.y - 17}px">${esc(f.zona)}</div>` : '') +
         `<div class="po" style="top:${f.c - 16}px" title="${esc(f.lloc)}"><span>${esc(f.nom)}</span></div>`,
     )
     .join('');

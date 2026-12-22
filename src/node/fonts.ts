@@ -20,6 +20,13 @@ export const FACES: Face[] = [
   ['Barlow', 'barlow', 400, 'italic'],
 ];
 
+/** El punt volat d'Overpass té amplada zero («1956 ·Vic»): el nostre en té (scripts/punt-volat.py). */
+const puntVolat = () =>
+  [300, 400, 700].map((w) => {
+    const b64 = readFileSync(resolve(import.meta.dirname, `../../page/fonts/punt-volat-${w}.woff2`)).toString('base64');
+    return `@font-face{font-family:'Overpass';font-weight:${w};font-style:normal;font-display:block;unicode-range:U+00B7;src:url(data:font/woff2;base64,${b64}) format('woff2')}`;
+  });
+
 export function fontFaces(faces: Face[] = FACES): string {
   return faces
     .map(([fam, pkg, w, st, subset = 'latin', range]) => {
@@ -27,5 +34,6 @@ export function fontFaces(faces: Face[] = FACES): string {
       const b64 = readFileSync(resolve(dir, 'files', `${pkg}-${subset}-${w}-${st}.woff2`)).toString('base64');
       return `@font-face{font-family:'${fam}';font-weight:${w};font-style:${st};font-display:block;${range ? `unicode-range:${range};` : ''}src:url(data:font/woff2;base64,${b64}) format('woff2')}`;
     })
+    .concat(faces.some(([f]) => f === 'Overpass') ? puntVolat() : [])
     .join('\n');
 }

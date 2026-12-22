@@ -183,7 +183,7 @@ export function creaMapaGran(o: OpcionsMapa): PantallaMapa {
       `<fieldset><legend>Llinatge</legend><div class="xips">${entrada.llinatges
         .map((n, i) => xip('ll', i, n, f.llinatges.has(i), color === 'llinatge' ? PALETTE[i] : undefined))
         .join('')}</div></fieldset>` +
-      `<fieldset class="avant"><legend>Avantpassats</legend><label class="marca"><input type="checkbox" data-avant${f.avantpassatsDe ? ' checked' : ''}> Només els avantpassats de <b>${esc(de ? nomDe(de) : '—')}</b></label>` +
+      `<fieldset class="avant"><legend>Avantpassats</legend><label class="marca"><input type="checkbox" data-avant${f.avantpassatsDe ? ' checked' : ''}> <span>Només els avantpassats de <b>${esc(de ? nomDe(de) : '—')}</b></span></label>` +
       `<input type="search" data-cercade placeholder="Tria una altra persona" aria-label="Tria de qui mostrar els avantpassats" autocomplete="off"><div class="sugg"></div></fieldset>` +
       `<button class="neteja" data-neteja>Treu els filtres</button>` +
       (sense.length

@@ -94,6 +94,7 @@ function obre(codi: 'x' | 'm', xarxa: { talla?: 'abans' | 'despres' } = {}) {
   };
   const resposta = JSON.parse(JSON.stringify(gas.get({ codi }))) as RespostaOk;
   const s = new Sessio(resposta, codi, t, { canvi: () => esdeveniments.canvis++, desfasat: (u) => esdeveniments.desfasat.push(u) });
+  s.esperes = [0, 0];
   return { s, esdeveniments, xarxa };
 }
 const model = () => readFull(fulls).arbres[0].tree;
@@ -191,18 +192,39 @@ describe('desar', () => {
     expect(await a.s.desa(edita(a.s, 'A6', (v) => (v.notes = 'trepitjo')).ops)).toMatchObject({ ok: false, motiu: 'conflicte' });
     expect(model().persones.A6.notes).toBe('b');
   });
-  it('sense xarxa: marxa enrere; si la resposta s’ha perdut, tornar a desar no duplica res', async () => {
+  it('sense xarxa: marxa enrere; si només s’ha perdut la resposta, el canvi es dona per desat', async () => {
     const { s, xarxa } = obre('x');
     const ops = edita(s, 'A5', (v) => (v.notes = 'n')).ops;
     xarxa.talla = 'abans';
     expect(await s.desa(ops)).toMatchObject({ ok: false, motiu: 'xarxa' });
     expect(s.tree.persones.A5.notes).toBe('');
     xarxa.talla = 'despres';
-    expect(await s.desa(ops)).toMatchObject({ ok: false, motiu: 'xarxa' });
+    expect(await s.desa(ops)).toMatchObject({ ok: true, op: 'o1' });
     expect(model().persones.A5.notes).toBe('n');
     xarxa.talla = undefined;
     expect(await s.desa(ops)).toMatchObject({ ok: true, op: '' });
     expect(fulls.Canvis).toHaveLength(2);
+    // i es pot desfer com qualsevol altre
+    expect(await s.desfes('o1')).toMatchObject({ ok: true });
+  });
+  it('una persona nova amb la resposta perduda no es crea dues vegades', async () => {
+    const { s, xarxa } = obre('x');
+    const n = Object.keys(model().persones).length;
+    xarxa.talla = 'despres';
+    const r = await s.desa([{ tipus: 'creaPersona', nou: 'p', camps: { noms: 'Nova' } }]);
+    expect(r).toMatchObject({ ok: true, op: 'o1', ids: { p: 'P1' } });
+    expect(s.tree.persones.P1.noms).toBe('Nova');
+    expect(Object.keys(model().persones)).toHaveLength(n + 1);
+    expect(s.revisio).toBe(1);
+  });
+  it('si mentrestant ha escrit algú altre, no es dona per desat: demana de recarregar', async () => {
+    const a = obre('x'), b = obre('m');
+    await b.s.desa(edita(b.s, 'A6', (v) => (v.notes = 'b')).ops);
+    a.xarxa.talla = 'abans';
+    const r = await a.s.desa(edita(a.s, 'A5', (v) => (v.notes = 'a')).ops);
+    expect(r).toMatchObject({ ok: false, motiu: 'xarxa' });
+    expect((r as { missatge: string }).missatge).toMatch(/Recarrega/);
+    expect(a.s.tree.persones.A5.notes).toBe('');
   });
 });
 

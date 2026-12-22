@@ -139,7 +139,7 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
         `<g class="genc" ${marca(`gen|${g.g}`, et, () => ({ titol: genNom(g.g), nota: `Generació ${g.num}${anyGen(g) ? `, cap al ${g.med}` : ''}`, grups: totalLl.map((_, k) => ({ titol: nomLl(k), persones: (g.per[k] ?? []).map((id) => ({ id })) })).filter((q) => q.persones.length) }))}><title>${esc(et)}</title>` +
         `<rect class="area" x="${(x - f.col / 2).toFixed(1)}" y="${baix + 6}" width="${f.col.toFixed(1)}" height="${H - baix - 6}"/>` +
         tx(x, baix + 22, g.num, 'k', 'middle') +
-        (ambNom ? tx(x, baix + 39, genNom(g.g).replace(/ generació$/, '').replace(/^Generació /, 'Gen. '), '', 'middle') : '') +
+        (ambNom ? tx(x, baix + 39, genNom(g.g).replace(' generacions', ''), '', 'middle') : '') +
         ((n - 1 - i) % pas === 0 ? tx(x, baix + (ambNom ? 56 : 39), anyGen(g), '', 'middle') : '') +
         `</g>` +
         tx(x, f.vores[i][0] - 7, tots.length, 'k total', 'middle');
@@ -248,7 +248,7 @@ export function construeix(s: Estadistiques, nom: (id: string) => string, ll: Re
     {
       id: 'ventall', titol: 'Fins on arribem', base: 420, pes: 3,
       nota: ascend.length
-        ? `Coneixem ${quants(coneguts, 'avantpassat directe', 'avantpassats directes')} de l’arrel. ${completa ? `Hi són tots fins als ${genNom(-completa).toLocaleLowerCase('ca').replace(/^(\S+ generació)$/, 'de la $1')}; ` : ''}${ascend.some((f) => f.k <= 6 && f.celes.length < 2 ** f.k) ? 'les caselles clares són les que falten per trobar.' : 'més amunt, encara no en sabem res.'}`
+        ? `Coneixem ${quants(coneguts, 'avantpassat directe', 'avantpassats directes')} de l’arrel. ${completa ? `Hi són tots fins ${completa > 4 ? 'a' : 'als'} ${genNom(-completa).toLocaleLowerCase('ca')}; ` : ''}${ascend.some((f) => f.k <= 6 && f.celes.length < 2 ** f.k) ? 'les caselles clares són les que falten per trobar.' : 'més amunt, encara no en sabem res.'}`
         : 'L’arrel no té pares a l’arbre.',
       ...(ascend.length ? { grafic: dibuixaVentall, taula: { caps: ['Generació', 'Coneguts', 'Possibles', 'Part'], files: ascend.map((f) => [genNom(-f.k), f.celes.length, 2 ** f.k, `${pct(f.celes.length, 2 ** f.k)}%`]) } } : {}),
     },

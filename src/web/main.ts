@@ -11,8 +11,9 @@ import { etiquetesGeneracions } from '../viz/generacions';
 import type { MapData } from '../viz/mapData';
 import type { Decisions } from '../layout/columnBlocks';
 import type { Tree } from '../model/types';
-import { dadesFitxa } from '../viz/mapData';
-import { arbreDeFulls, clauDecisions, decisionsPerDesar, type RespostaOk, type Resposta } from './api';
+import { dadesFitxa, type DadesFitxa } from '../viz/mapData';
+import { mortesSegures } from '../viz/mortes';
+import { apiAcceptada, arbreDeFulls, clauDecisions, decisionsPerDesar, limit, type RespostaOk, type Resposta } from './api';
 import { Clauer, type Clau } from './clauer';
 import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
 import { anysVida } from './fitxaGranDades';
@@ -73,7 +74,7 @@ const porta = creaPorta();
 
 async function demana(codi: string, arbre?: string): Promise<Resposta> {
   const url = `${API}${API.includes('?') ? '&' : '?'}codi=${encodeURIComponent(codi)}${arbre ? `&arbre=${encodeURIComponent(arbre)}` : ''}`;
-  const r = await fetch(url, { cache: 'no-store', redirect: 'follow' });
+  const r = await fetch(url, { cache: 'no-store', redirect: 'follow', signal: limit(90_000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as Resposta;
 }
@@ -255,13 +256,16 @@ async function creaObert(codi: string, r: RespostaOk, deCau: boolean, avis?: (t:
 
 /** 4.2: unions de divorciats de l'arbre (per al mapa). */
 const divorcisDe = (o: Obert) => new Set(Object.values(o.sessio.tree.unions).filter((u) => u.divorci).map((u) => u.id));
-const fitxesDe = (o: Obert) => new Map(Object.values(o.sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p))]));
+const fitxesDe = (o: Obert) => {
+  const mortes = mortesSegures(o.sessio.tree);
+  return new Map(Object.values(o.sessio.tree.persones).map((p) => [p.id, JSON.stringify(dadesFitxa(p, mortes.has(p.id)))]));
+};
 
 /** La còpia local d'un arbre ha canviat: es refà el que cal (fitxes, panell, fotos, mapa). */
 function refresca(o: Obert) {
   if (!visor) return;
   const nous = fitxesDe(o);
-  const canviades = new Map(o.md.persones.filter((p) => !p.pr && o.sessio.tree.persones[p.id] && nous.get(p.id) !== o.anteriors.get(p.id)).map((p) => [p.id, dadesFitxa(o.sessio.tree.persones[p.id])]));
+  const canviades = new Map(o.md.persones.filter((p) => !p.pr && o.sessio.tree.persones[p.id] && nous.get(p.id) !== o.anteriors.get(p.id)).map((p) => [p.id, JSON.parse(nous.get(p.id)!) as DadesFitxa]));
   o.anteriors = nous;
   visor.actualitza(canviades);
   visor.posaDivorcis(divorcisDe(o));
@@ -313,7 +317,8 @@ async function verifica(o: Obert, forca = false) {
     }
     const t0 = performance.now();
     const nova = await demana(o.codi, o.id);
-    if (!nova.ok || o.sessio.desant) return;
+    // Mentre es baixava es pot haver desat un canvi: una còpia més vella no ha de tapar la nova.
+    if (!nova.ok || o.sessio.desant || (nova.revisio ?? 0) < o.sessio.revisio) return;
     clauer.actualitza(clauDe(o.codi, nova));
     o.sessio.posaResposta(nova);
     o.comprovat = Date.now();
@@ -1017,6 +1022,7 @@ const llocsUi = creaLlocs({ sessio: () => actiu?.sessio, titol: () => actiu?.tit
 
 porta.form.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (porta.form.classList.contains('ocupat')) return;
   const codi = porta.codi();
   if (codi) entra(codi, { nou: true });
   else porta.errorCodi('Escriu el codi que t’han donat.');
@@ -1030,15 +1036,24 @@ $('#surt').addEventListener('click', async () => {
   location.reload();
 });
 
-const torna = llegeixTornada();
-const inici = clauer.inici();
-if (torna) {
-  porta.posa(torna.codi, clauer.recordat(torna.codi));
-  entra(torna.codi, { arbre: torna.arbre, fresc: true, torna });
-} else if (inici) {
-  porta.posa('', clauer.recordat(inici.codi));
-  entra(inici.codi, { arbre: inici.arbre });
-} else {
-  porta.ocupat(false);
-  porta.enfoca();
+async function comenca() {
+  // Un enllaç amb «?api=» d'un altre lloc podria quedar-se el codi de qui hi entrés: només s'accepta el full de proves.
+  const altra = params.get('api');
+  if (altra && !(await apiAcceptada(altra, location.origin))) {
+    porta.form.classList.add('ocupat');
+    return porta.missatge('Aquest enllaç no és el de l’aplicació: no hi escriguis el codi. Entra des de l’adreça de sempre.', true);
+  }
+  const torna = llegeixTornada();
+  const inici = clauer.inici();
+  if (torna) {
+    porta.posa(torna.codi, clauer.recordat(torna.codi));
+    entra(torna.codi, { arbre: torna.arbre, fresc: true, torna });
+  } else if (inici) {
+    porta.posa('', clauer.recordat(inici.codi));
+    entra(inici.codi, { arbre: inici.arbre });
+  } else {
+    porta.ocupat(false);
+    porta.enfoca();
+  }
 }
+comenca();

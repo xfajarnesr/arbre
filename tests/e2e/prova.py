@@ -14,6 +14,13 @@ def ok(cond, que):
     (fets if cond else errors).append(que)
     print(('✓ ' if cond else '✗ ') + que)
 
+def espera(pg, cond, timeout):
+    # wait_for_function avalua text dins de la pàgina i la política de seguretat (CSP) no el deixa: es mira des de fora
+    for _ in range(timeout // 100):
+        if pg.evaluate(f'!!({cond})'): return
+        pg.wait_for_timeout(100)
+    raise TimeoutError(cond)
+
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=CHROME)
     mobil = MODE == 'mobil'
@@ -22,6 +29,7 @@ with sync_playwright() as p:
     fallades = []
     pg.on('pageerror', lambda e: fallades.append(str(e)))
     pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    pg.on('console', lambda m: errors.append(f'CSP: {m.text[:200]}') if 'Content Security Policy' in m.text else None)
     pg.goto(URL); pg.wait_for_timeout(300)
     # ── 4.13: entrada ────────────────────────────────────────────────────────
     ok(pg.locator('#linies .linia path').count() == 8 and 'Tota la família' in pg.inner_text('#porta'), 'entrada: vuit línies i què és l’aplicació')
@@ -159,7 +167,7 @@ with sync_playwright() as p:
     for _ in range(6):
         if pg.locator('#panelcos [data-d=obre]').count(): pg.click('#panelcos [data-d=obre]')
         try:
-            pg.wait_for_function("document.querySelector('#panelcos').innerText.includes('Mestre')", timeout=2000); break
+            espera(pg, "document.querySelector('#panelcos').innerText.includes('Mestre')", timeout=2000); break
         except Exception: pass
     t2 = pg.inner_text('#panelcos')
     ok('Lió (França)' in t2 and 'Mestre' in t2, 'persona nova amb el lloc nou i la professió')
@@ -268,7 +276,7 @@ with sync_playwright() as p:
         if quan: pg.fill('#pujafoto [data-c=quan]', quan); pg.wait_for_timeout(100)
         if slot == 'cos': pg.screenshot(path=f'{OUT}/e2e-{MODE}-enquadra.png')
         pg.click('#pujafoto [data-ok]')
-        pg.wait_for_function(f"document.querySelectorAll('.galeria figure.{slot}').length > {n}", timeout=15000)
+        espera(pg, f"document.querySelectorAll('.galeria figure.{slot}').length > {n}", timeout=15000)
         pg.wait_for_selector('.galeria .estat.desant', state='detached', timeout=15000)
         pg.wait_for_timeout(500)
     # 4.7: fins a 3 de carnet i 3 de cos sencer, amb l'edat o l'any; la principal es tria
@@ -281,7 +289,7 @@ with sync_playwright() as p:
     ok('30 anys · ~2017' in gal and '1995 · ~8 anys' in gal, 'edat o any de cada foto, amb l’altre calculat')
     ok(pg.locator('.galeria figure.principal').count() == 1 and pg.locator('.galeria figure.carnet').first.get_attribute('class').find('principal') >= 0, 'la primera de carnet és la principal')
     pg.locator('.galeria figure.carnet >> nth=1').locator('[data-f=principal]').click()
-    pg.wait_for_function("document.querySelectorAll('.galeria figure.carnet')[0]?.classList.contains('principal') && document.querySelectorAll('.galeria figure.carnet')[0].innerText.includes('1995')", timeout=15000)
+    espera(pg, "document.querySelectorAll('.galeria figure.carnet')[0]?.classList.contains('principal') && document.querySelectorAll('.galeria figure.carnet')[0].innerText.includes('1995')", timeout=15000)
     ok(True, '«★ Principal» canvia la principal (passa al davant)')
     puja('carnet', foto(800, 1000, (230, 200, 240)))
     ok(pg.locator('.galeria figure.carnet').count() == 3 and pg.locator('.galeria input[data-slot=carnet]').count() == 0 and pg.locator('.galeria input[data-slot=cos]').count() == 1, 'amb 3 de carnet ja no se n’hi poden afegir més (de cos sencer, sí)')
@@ -614,7 +622,7 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
     ok(pg.is_visible('#mapagran .planol') and not pg.is_visible('#mapagran .panellm'), 'metro: Esc tanca la llista, no el mapa')
     # una línia
-    pt = pg.evaluate("""() => { for (const e of document.querySelectorAll('#mapagran .tocl')) { const L = e.getTotalLength(), m = e.getScreenCTM(); for (let k = 1; k < 60; k++) { const q = e.getPointAtLength(L * k / 60), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (document.elementFromPoint(x, y) === e) return [x, y, e.getAttribute('aria-label')] } } }""")
+    pt = pg.evaluate("""() => { for (const e of document.querySelectorAll('#mapagran .tocl')) { const L = e.getTotalLength(), m = e.getScreenCTM(); for (let k = 1; k < 60; k++) { const q = e.getPointAtLength(L * k / 60), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (document.elementFromPoint(x, y) === e && [[16, 0], [-16, 0], [0, 16], [0, -16]].every(([i, j]) => !document.elementFromPoint(x + i, y + j)?.closest('.es'))) return [x, y, e.getAttribute('aria-label')] } } }""")
     toca(pt[0], pt[1])
     txt = pg.inner_text('#mapagran .panellm') if pg.is_visible('#mapagran .panellm') else ''
     ok(txt.count('Fitxa') > 1 and 'Línia ' in txt and 'avantpassat' in txt, f'metro: tocar una línia n’obre el recorregut ({pt[2]})')

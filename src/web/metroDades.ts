@@ -92,7 +92,7 @@ const MAX_PROF = 30;
 const MAX_NODES = 6000;
 export const CARRIL = 6;
 const FILA = 26;
-const ZONA = 24;
+const ZONA = 34;
 const FOLGA = 12;
 export const DALT = 8;
 

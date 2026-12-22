@@ -4,6 +4,7 @@ import { gedcomACa } from '../edit/datesCa';
 import { parseDate } from '../import/common';
 import type { Event, Person, Tree, Union } from '../model/types';
 import { periode } from '../sheet/llistes';
+import { mortesSegures } from '../viz/mortes';
 import { edat } from '../viz/theme';
 
 export const TIPUS_UNIO: Record<string, string> = { matrimoni: 'Matrimoni', parella: 'Parella', desconegut: 'Unió' };
@@ -116,7 +117,8 @@ export function anysVida(p: Person): string {
 export function dadesFitxaGran(t: Tree, id: string, llocs: { nom: string; lat?: number; lon?: number }[], avui = new Date()): DadesFG | null {
   const p = t.persones[id];
   if (!p) return null;
-  const e = textEdatGran(p, avui);
+  let e = textEdatGran(p, avui);
+  if (e.viva && mortesSegures(t, avui).has(id)) e = { text: '†', viva: false };
   const pares = perNaixement(t, paresDe(t, id));
   const unionsOrigen = Object.values(t.unions).filter((u) => u.fills.includes(id));
   const germansPle = new Set(unionsOrigen.flatMap((u) => u.fills));

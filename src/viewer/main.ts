@@ -431,7 +431,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
         const peu = peuEtiqueta(e, ESTIL.columna);
         const rars = e.rars.map((r) => `${nomComplet(byId.get(r.id)!)} ${r.any}`).join('; ');
         const titol = `Generació ${e.num} (${e.relatiu}) · ${e.n} ${e.n === 1 ? 'persona' : 'persones'}${e.primer !== undefined ? ` · naixements del ${e.primer} al ${e.ultim}` : ''}${e.epoca ? ` · ${e.epoca}` : ''}`;
-        return `<div class="gen" data-g="${e.g}" data-num="${e.num}"${e.est ? ' data-est' : ''}${rars ? ` data-rars="${esc(rars)}"` : ''} aria-label="${esc(titol)}" style="background:${bandColor(md, e.g)}"><span class="gnum">${e.num}</span><span class="gtxt"><span class="ganys">${esc(anysEtiqueta(e)).replace('cap a ', '<span class="gcap">cap a<br></span>').replace('–', '–<wbr>')}</span><span class="gpeu">${esc(peu)}</span></span></div>`;
+        return `<div class="gen" data-g="${e.g}" data-num="${e.num}"${e.num > 9 ? ' data-dues' : ''}${e.est ? ' data-est' : ''}${rars ? ` data-rars="${esc(rars)}"` : ''} aria-label="${esc(titol)}" style="background:${bandColor(md, e.g)}"><span class="gnum">${e.num}</span><span class="gtxt"><span class="ganys">${esc(anysEtiqueta(e)).replace('cap a ', '<span class="gcap">cap a<br></span>').replace('–', '–<wbr>')}</span><span class="gpeu">${esc(peu)}</span></span></div>`;
       })
       .join('');
     genEls = [...gens.children] as HTMLElement[];
@@ -754,13 +754,22 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const cerca = $<HTMLInputElement>('#cerca'), res = $<HTMLUListElement>('#resultats');
   const textCerca = (p: VPerson) => norm(`${nomComplet(p)} ${p.a ?? ''} ${p.l ?? ''}`);
   let index = md.persones.filter((p) => !p.pr).map((p) => ({ p, t: textCerca(p) }));
+  const MAX_TROBATS = 12;
   let sel = 0, trobats: VPerson[] = [];
   function mostraResultats() {
     const q = norm(cerca.value.trim());
-    trobats = q ? index.filter((x) => q.split(/\s+/).every((w) => x.t.includes(w))).slice(0, 12).map((x) => x.p) : [];
+    // Primer qui es diu així (les paraules comencen un nom o un cognom, i en l'ordre escrit); després, la resta.
+    const ws = q.split(/\s+/);
+    const punts = (x: (typeof index)[number]) => {
+      const ms = norm(nomComplet(x.p)).split(/[\s-]+/);
+      return (ws.every((w, i) => ms[i]?.startsWith(w)) ? 4 : 0) + (ws.every((w) => ms.includes(w)) ? 2 : 0) + (ws.every((w) => ms.some((m) => m.startsWith(w))) ? 1 : 0);
+    };
+    const tots = q ? index.filter((x) => ws.every((w) => x.t.includes(w))).map((x) => ({ p: x.p, k: punts(x) })).sort((a, b) => b.k - a.k || Math.abs(a.p.g) - Math.abs(b.p.g)) : [];
+    trobats = tots.slice(0, MAX_TROBATS).map((x) => x.p);
     sel = 0;
     res.innerHTML = trobats.length
-      ? trobats.map((p, i) => `<li role="option" id="r${i}" data-i="${i}" aria-selected="${i === sel}"><i style="background:${PALETTE[p.ll]}"></i>${esc(nomComplet(p))}<small>${esc([anysPersona(p), genNom(p.g)].filter(Boolean).join(', '))}</small></li>`).join('')
+      ? trobats.map((p, i) => `<li role="option" id="r${i}" data-i="${i}" aria-selected="${i === sel}"><i style="background:${PALETTE[p.ll]}"></i>${esc(nomComplet(p))}<small>${esc([anysPersona(p), genNom(p.g)].filter(Boolean).join(', '))}</small></li>`).join('') +
+        (tots.length > trobats.length ? `<li class="buit">I ${tots.length - trobats.length} més. Afegeix un altre nom, un cognom o l’any de naixement.</li>` : '')
       : q
         ? '<li class="buit">Cap persona amb aquest nom. Prova amb un sol cognom o sense accents.</li>'
         : '';
@@ -783,7 +792,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + trobats.length) % Math.max(1, trobats.length);
-      res.querySelectorAll('li').forEach((li, i) => li.setAttribute('aria-selected', String(i === sel)));
+      res.querySelectorAll('li[data-i]').forEach((li, i) => li.setAttribute('aria-selected', String(i === sel)));
       cerca.setAttribute('aria-activedescendant', `r${sel}`);
     }
     if (e.key === 'Enter') tria(sel);

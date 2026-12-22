@@ -1,6 +1,7 @@
 // npm run web → dist/: el visor publicat a GitHub Pages (index.html, app.js, worker.js), sense cap dada.
 // L'adreça de l'Apps Script arriba per la variable d'entorn ARBRE_API (a GitHub, una variable del repositori).
 // Si hi ha dades locals (data/), comprova que cap nom de persona no ha acabat a la compilació.
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
@@ -38,6 +39,14 @@ canvia('<header>', '<header>\n    <img class="logo" src="icones/logo.svg" alt=""
 canvia('<details class="menu" id="exporta">', '<button class="boto nomes-menu" id="surt" title="Oblida el codi en aquest aparell">Surt</button>\n      <details class="menu" id="exporta">');
 canvia(/<script>window\.__MAP__[\s\S]*?<\/script>\s*<script>\/\*APP\*\/<\/script>/, '<script>window.__FONTCSS__ = document.getElementById("fonts").textContent;</script>\n<script src="app.js"></script>');
 canvia('<meta charset="utf-8">', '<meta charset="utf-8">\n<link rel="icon" href="icones/favicon-16.png" sizes="16x16" type="image/png">\n<link rel="icon" href="icones/favicon-32.png" sizes="32x32" type="image/png">\n<link rel="icon" href="icones/favicon-48.png" sizes="48x48" type="image/png">\n<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">\n<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#ffffff">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Arbre">\n<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">');
+// Política de seguretat: la pàgina només parla amb ella mateixa, l'Apps Script i les tessel·les del mapa, i només executa
+// els seus scripts (els de dins de la pàgina, pel seu resum).
+const resums = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+const csp = [
+  "default-src 'none'", `script-src 'self' ${resums.join(' ')}`, "style-src 'self' 'unsafe-inline'", "font-src data:", "img-src 'self' data: blob: https://tile.openstreetmap.org",
+  "connect-src 'self' https://script.google.com https://script.googleusercontent.com", "worker-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'",
+].join('; ');
+canvia('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">`);
 writeFileSync(resolve(DIST, 'index.html'), html);
 writeFileSync(resolve(DIST, 'app.js'), app.outputFiles[0].text);
 writeFileSync(resolve(DIST, 'worker.js'), worker.outputFiles[0].text);

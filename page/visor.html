@@ -52,6 +52,7 @@ body:not(.llest) #map { opacity:0; }
 .gen .gpeu { font-size:12px; font-style:italic; line-height:1.15; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 /* 4.13: «cap a» en una línia i els anys a l'altra: hi caben amb el número de dues xifres */
 .gen[data-est] .gnum { font-size:34px; letter-spacing:-.03em; } .gen[data-est] .gpeu { -webkit-line-clamp:1; } .gen[data-est][data-mida=s] br { display:none; }
+.gen[data-dues] { gap:5px; } .gen[data-dues] .gnum { font-size:30px; letter-spacing:-.04em; } @media (min-width:761px) { .gen wbr { display:none; } }
 .gen[data-mida=s] .gnum { font-size:24px; } .gen[data-mida=s] .gpeu { display:none; }
 .gen[data-mida=xs] { display:none; }
 
@@ -631,7 +632,7 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #mapagran .xm i { width:11px; height:11px; border-radius:50%; border:1px solid rgba(0,0,0,.35); flex:none; }
 #mapagran .segment { display:grid; grid-template-columns:1fr 1fr; }
 #mapagran .segment .xm { justify-content:center; font-weight:700; border-color:transparent; border-radius:7px; background:none; }
-#mapagran .avant .marca { display:block; font-size:14px; min-height:32px; cursor:pointer; }
+#mapagran .avant .marca { align-items:flex-start; font-size:14px; line-height:22px; min-height:32px; cursor:pointer; } #mapagran .avant .marca input { flex:none; margin:0; }
 #mapagran input[type=search] { width:100%; height:38px; margin-top:6px; border-radius:19px; padding:0 12px; font-size:16px; }
 #mapagran .sugg button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 8px; min-height:36px; }
 #mapagran .sugg button:hover { background:var(--lila-2); }
@@ -674,7 +675,7 @@ details.arbres .opcions .estat { margin:4px 10px 8px; padding:6px 10px; font-siz
 #mapagran .capm { position:sticky; top:0; z-index:3; display:block; background:#fff; border-bottom:1px solid var(--rule); }
 #mapagran .metro text { text-anchor:middle; font-family:inherit; fill:var(--ink); }
 #mapagran .capm .cn { font-size:13px; font-weight:700; } #mapagran .capm .cg { font-size:11px; fill:var(--soft); }
-#mapagran .noms .zo { position:absolute; left:10px; right:4px; font-size:11px; line-height:18px; font-weight:700; color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#mapagran .noms .zo { box-sizing:border-box; border-top:1px solid var(--rule); position:absolute; left:10px; right:4px; font-size:11px; line-height:18px; font-weight:700; color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #mapagran .noms .po { position:absolute; left:10px; right:6px; height:32px; display:flex; align-items:center; font-size:14px; line-height:16px; } #mapagran .noms .po span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-bottom:1px; }
 #mapagran .planol { display:block; } #mapagran .planol .gr { stroke:var(--rule); } #mapagran .planol .fr { fill:var(--lila-1); }
 #mapagran .planol .li { fill:none; stroke-width:4.5; } #mapagran .planol .li.dub { stroke-dasharray:6 4; }
@@ -769,6 +770,7 @@ header .eines > .nomes-menu { display:none !important; }
 #editor .targeta { position:relative; border:1px solid var(--rule); border-radius:var(--r-s); background:var(--fons); padding:8px 10px 10px; display:grid; gap:6px; }
 #editor .targeta.nova { border-style:dashed; background:#fff; }
 #editor .targeta .treu { position:absolute; right:6px; top:6px; width:30px; height:30px; min-height:0; padding:0; border:1px solid var(--rule); background:#fff; font-size:18px; line-height:1; }
+#editor .targeta .interp { margin-top:4px; }
 #editor .targeta .num { font-size:12px; font-weight:700; color:var(--soft); }
 #editor .targeta .tres { display:grid; grid-template-columns:2fr 1fr 1fr; gap:8px; }
 @media (max-width: 700px) { #editor .targeta .tres { grid-template-columns:1fr; } }

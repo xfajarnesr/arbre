@@ -38,6 +38,22 @@ export interface RespostaError {
 }
 export type Resposta = RespostaOk | RespostaError;
 
+/** SHA-256 de les adreces que es poden posar a «?api=» (la implementació de proves). */
+const APIS_PROVES = ['7e8856ac19a661309d044dc044ee3601a3d2b59b3a2cc834e28141a474448d20'];
+/** Una adreça de «?api=» de confiança: del mateix lloc que la pàgina (proves de navegador) o la implementació de proves. */
+export async function apiAcceptada(api: string, origen: string): Promise<boolean> {
+  try {
+    if (new URL(api).origin === origen) return true;
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(api));
+    return APIS_PROVES.includes([...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join(''));
+  } catch {
+    return false;
+  }
+}
+
+/** Temps màxim d'una petició: una connexió que cau a mitges no ha de deixar l'aplicació esperant per sempre. */
+export const limit = (ms: number): AbortSignal | undefined => (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(ms) : undefined);
+
 /** Clau de Config on es desen les decisions de l'optimitzador d'un arbre. */
 export const clauDecisions = (arbre: string) => `motor.${arbre}.decisions`;
 
@@ -81,7 +97,7 @@ export function arbreDeFulls(fulls: Fulls, arbre: string): { t: TreeFile; decisi
  * la consulta prèvia de CORS (preflight), que les web apps d'Apps Script no contesten.
  */
 export async function envia(api: string, pet: Peticio): Promise<RespostaEscriptura> {
-  const r = await fetch(api, { method: 'POST', body: JSON.stringify(pet), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store' });
+  const r = await fetch(api, { method: 'POST', body: JSON.stringify(pet), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store', signal: limit(120_000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as RespostaEscriptura;
 }
@@ -100,7 +116,7 @@ export function aplicaCanvisLocals(fulls: Fulls, canvis: Canvi[]): void {
 
 async function consulta<T>(api: string, params: Record<string, string>): Promise<T | RespostaError> {
   const q = new URLSearchParams(params).toString();
-  const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}${q}`, { cache: 'no-store', redirect: 'follow' });
+  const r = await fetch(`${api}${api.includes('?') ? '&' : '?'}${q}`, { cache: 'no-store', redirect: 'follow', signal: limit(60_000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as T | RespostaError;
 }

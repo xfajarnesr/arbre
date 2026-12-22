@@ -82,6 +82,8 @@ export class Sessio {
   /** Revisió més alta de la qual ja s'ha avisat. */
   private avisada = 0;
   desant = false;
+  /** Quan no arriba la resposta d'una escriptura: esperes (ms) abans de cada mirada a la revisió del full. */
+  esperes = [500, 3000, 8000];
   private readonly acces: Acces;
 
   constructor(
@@ -244,12 +246,46 @@ export class Sessio {
       return { ok: true, op: r.op, avisos: r.avisos, estructura: false, ids: r.ids };
     } catch (e) {
       console.warn(e);
+      // L'Apps Script pot haver desat el canvi encara que la resposta s'hagi perdut: tornar a prémer «Desa»
+      // duplicaria una persona nova, una casa o una nota. Abans de fer marxa enrere, es mira la revisió del full.
+      const arribat = await this.haArribat(local.canvis);
+      if (arribat === 'si') {
+        this.posaAlDia(this.revisio + 1, []);
+        return { ok: true, op: local.op, avisos: local.avisos, estructura: false, ids: local.ids };
+      }
       enrere();
-      return { ok: false, motiu: 'xarxa', missatge: 'No he rebut resposta del full (connexió). He desfet el canvi a la pantalla; si havia arribat a desar-se, ho veuràs en recarregar. Pots tornar a prémer «Desa».' };
+      if (arribat === 'dubte') {
+        this.avisa(this.revisio + 1, []);
+        return { ok: false, motiu: 'xarxa', missatge: 'S’ha perdut la connexió mentre es desava i el full ha canviat: no sé si el teu canvi hi és. Recarrega la pàgina i mira-ho abans de tornar-ho a desar.' };
+      }
+      return { ok: false, motiu: 'xarxa', missatge: arribat === 'no' ? 'No s’ha desat: s’ha perdut la connexió. Pots tornar a prémer «Desa».' : 'No hi ha connexió i no sé si el canvi s’ha desat. Quan en tinguis, recarrega la pàgina i mira-ho abans de tornar-ho a desar.' };
     } finally {
       this.desant = false;
       this.ev.lliure?.();
     }
+  }
+
+  /**
+   * S'ha perdut la resposta d'una escriptura: el full ha pujat exactament una revisió, l'ha pujada aquest usuari i
+   * toca les mateixes persones? «dubte»: ha canviat, però no se sap si és això. «desconegut»: tampoc no contesta.
+   */
+  private async haArribat(canvis: Canvi[]): Promise<'si' | 'no' | 'dubte' | 'desconegut'> {
+    const meves = canvis.filter((c) => c.entitat === 'persona').map((c) => `${this.arbre}/${c.id_entitat}`);
+    let vist: 'no' | 'desconegut' = 'desconegut';
+    for (const ms of this.esperes) {
+      await new Promise((ok) => setTimeout(ok, ms));
+      try {
+        const r = await this.t.revisio(this.revisio);
+        if (!r.ok) continue;
+        vist = 'no';
+        if (!(r.revisio > this.revisio)) continue;
+        const es = r.revisio === this.revisio + 1 && r.usuaris.length === 1 && r.usuaris[0] === this.acces.nom && meves.every((p) => r.persones?.includes(p));
+        return es ? 'si' : 'dubte';
+      } catch {
+        vist = 'desconegut';
+      }
+    }
+    return vist;
   }
 
   /** «Maria ha canviat Joan Prat mentre…», amb noms en lloc d'ids. */

@@ -3,6 +3,7 @@ import { gedcomACa, parseDataCa, precisioCa } from '../edit/datesCa';
 import type { CampsPersona, OperacioHistorial } from '../edit/protocol';
 import { indexTree } from '../analysis/graph';
 import type { Detall, EinesDetall } from '../viewer/main';
+import { mortesSegures } from '../viz/mortes';
 import { esc } from '../viz/theme';
 import { fontsHtml } from './enllacos';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
@@ -161,7 +162,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       (p.revisar?.length ? `<div class="revisar"><b>Per revisar</b>${p.revisar.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '') +
       `<dl><dt>Nom complet</dt><dd>${esc([p.noms || '?', p.cognom1 || '?', p.cognom2].filter(Boolean).join(' '))}<br><small>${sexe}</small></dd>` +
       `<dt>Naixement</dt><dd>${naix || '<small>No se sap</small>'}</dd>` +
-      `<dt>Defunció</dt><dd>${mort || `<small>${p.defuncio.isDead ? 'Difunt, sense data ni lloc' : 'No consta'}</small>`}</dd>` +
+      `<dt>Defunció</dt><dd>${mort || `<small>${mortesSegures(t).has(persona) ? 'Difunt, sense data ni lloc' : 'No consta'}</small>`}</dd>` +
       (p.defuncio.causa ? `<dt>Causa de la mort</dt><dd>${esc(p.defuncio.causa)}</dd>` : '') +
       (p.professions?.length ? `<dt>Professió</dt><dd>${p.professions.map(esc).join('<br>')}</dd>` : '') +
       `</dl>` +
@@ -768,6 +769,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   }
   function plegaEdicio() {
     edicio = null;
+    // Ja no s'edita: sense això, el canvi optimista de «Desa» no refeia la capçalera del panell.
+    document.body.classList.remove('ambeditor');
   }
 
   async function desa() {
