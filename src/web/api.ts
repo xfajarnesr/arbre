@@ -51,13 +51,13 @@ export function decisionsDeConfig(config: Record<string, string>, arbre: string)
   try {
     const d = JSON.parse(raw) as DecisionsDesades;
     if (d.versio !== VERSIO_MOTOR || !Array.isArray(d.girades) || typeof d.costats !== 'object') return undefined;
-    return { girades: d.girades, costats: d.costats };
+    return { girades: d.girades, costats: d.costats, ...(d.fixes && typeof d.fixes === 'object' ? { fixes: d.fixes } : {}) };
   } catch {
     return undefined;
   }
 }
 
-export const decisionsPerDesar = (d: Decisions): string => JSON.stringify({ versio: VERSIO_MOTOR, girades: d.girades, costats: d.costats });
+export const decisionsPerDesar = (d: Decisions): string => JSON.stringify({ versio: VERSIO_MOTOR, girades: d.girades, costats: d.costats, ...(d.fixes ? { fixes: d.fixes } : {}) });
 
 /** Resposta de l'Apps Script → arbre amb generacions (TreeFile) i les decisions desades. 4.13: les fitxes fixades a mà (Posicions, «visor») ja no es llegeixen. */
 export function arbreDeResposta(r: RespostaOk): { t: TreeFile; decisions?: Decisions; avisos: string[] } {

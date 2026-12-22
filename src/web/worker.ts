@@ -26,6 +26,7 @@ export interface PeticioOptimitza {
   tipus: 'optimitza';
   id: number;
   t: TreeFile;
+  fixes?: Decisions['fixes'];
 }
 
 const ara = () => performance.now();
@@ -43,7 +44,7 @@ self.onmessage = (e: MessageEvent<Peticio | PeticioIncremental | PeticioOptimitz
       return;
     }
     if (d.tipus === 'optimitza') {
-      const r = optimitzaDecisions(d.t);
+      const r = optimitzaDecisions(d.t, d.fixes);
       self.postMessage({ tipus: 'optimitzat', id: d.id, decisions: r.decisions, ms: r.ms, encreuaments: r.cost.encreuamentsReals ?? r.cost.encreuamentsForcats });
       return;
     }

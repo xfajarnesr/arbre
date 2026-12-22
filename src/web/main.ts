@@ -768,7 +768,7 @@ function creaMapa(o: Obert, decisions0: Decisions, avis: (t: string, op?: string
     const { t } = sessio.arbreMapa();
     indicador.mostra('opt', 'Reordenant el mapa per als altres aparells…');
     try {
-      const r = await motor.optimitza(t);
+      const r = await motor.optimitza(t, decisions.fixes);
       console.info(`Arbre: optimització completa ${r.ms} ms`);
       if (f0 !== firma) return; // l'arbre ha tornat a canviar: ja se'n farà una altra
       if (JSON.stringify(r.decisions) !== JSON.stringify(decisions)) {

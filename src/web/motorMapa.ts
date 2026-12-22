@@ -58,7 +58,7 @@ export class MotorMapa {
   }
 
   /** Optimització completa en un worker a part. Una de nova atura l'anterior (que es rebutja amb «aturada»). */
-  optimitza(t: TreeFile): Promise<{ decisions: Decisions; ms: number }> {
+  optimitza(t: TreeFile, fixes?: Decisions['fixes']): Promise<{ decisions: Decisions; ms: number }> {
     this.aturaOptimitzacio();
     const w = new Worker(this.url);
     this.opt = w;
@@ -75,7 +75,7 @@ export class MotorMapa {
         w.terminate();
         if (this.opt === w) this.opt = null;
       };
-      w.postMessage({ tipus: 'optimitza', id: 0, t });
+      w.postMessage({ tipus: 'optimitza', id: 0, t, fixes });
     });
   }
 

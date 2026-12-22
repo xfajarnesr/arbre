@@ -54,6 +54,11 @@ export interface LayoutOptions {
   compactar?: boolean;
   /** En mode incremental (anterior + decisions), redecidir els costats dels blocs afectats. Per defecte, sí. */
   reoptimitzar?: boolean;
+  /**
+   * Pes de tenir junta la família propera de l'arrel: quantes fitxes d'altra gent entremig valen el mateix que
+   * un encreuament (0 = només compten els encreuaments).
+   */
+  forastersPerEncreuament?: number;
 }
 
 export const DEFAULT_LAYOUT: LayoutOptions = {
@@ -82,6 +87,11 @@ export interface Decisions {
    * dels cosins i dels avantpassats d'aquell costat).
    */
   costats: Record<string, Side>;
+  /**
+   * Orientacions triades a mà: unió de la columna → si va girada o no. L'optimitzador no les toca, i es
+   * desen amb la resta de decisions perquè es conservin quan l'arbre creix.
+   */
+  fixes?: Record<string, boolean>;
 }
 
 export type Side = -1 | 1 | 2 | 3;
@@ -105,6 +115,11 @@ export interface LayoutCost {
   inversions: number;
   girades: number;
   amplada: number;
+  /**
+   * Fitxes d'altra gent que queden entremig de la família propera (avis, pares, germans, oncles, cosins i els
+   * seus descendents), sumant totes les files. Com menys, més junta pot quedar al mapa.
+   */
+  forasters: number;
   /** Encreuaments reals del traçat (només per als candidats finals de l'optimitzador). */
   encreuamentsReals?: number;
 }
@@ -244,6 +259,8 @@ interface Ctx {
   portals: Map<string, { persona: string; ghost: string }>;
   /** Blocs que salten: persona de la columna → arrels dels blocs. */
   jumps: { z: string; ids: string[] }[];
+  arrel: string;
+  propers?: Set<string>;
 }
 
 const cardLevel = (c: Ctx, id: string) => 2 * c.gen[id];
@@ -613,7 +630,7 @@ interface Built {
 function build(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string): Built {
   const idx = indexTree(t);
   const col = columnOf(t, idx, root);
-  const c: Ctx = { t, idx, gen, o, fix, dec, columna: col.columna, colUnion: col.colUnion, expanded: new Set(), placed: new Set(), bloc: {}, avisos: [], portals: new Map(), jumps: [] };
+  const c: Ctx = { t, idx, gen, o, fix, dec, columna: col.columna, colUnion: col.colUnion, expanded: new Set(), placed: new Set(), bloc: {}, avisos: [], portals: new Map(), jumps: [], arrel: root };
   let shape = columnShape(c, root, 1, true).s;
   // persones no connectades: arbres de descendents a la dreta
   const rest = t.ordre.filter((id) => !c.placed.has(id) && gen[id] !== undefined);
@@ -685,19 +702,63 @@ function inversions(t: Tree, px: Map<string, number>): number {
   return inv;
 }
 
+/** Família propera de l'arrel: els avis i tots els seus descendents, amb les parelles. */
+function propers(t: Tree, idx: Index, root: string): Set<string> {
+  const out = new Set<string>();
+  const pares = (id: string) => t.unions[idx.origen.get(id) ?? '']?.parella ?? [];
+  const baixa = (id: string) => {
+    if (out.has(id)) return;
+    out.add(id);
+    for (const u of idx.unionsDe.get(id) ?? []) {
+      for (const q of t.unions[u].parella) out.add(q);
+      for (const k of t.unions[u].fills) baixa(k);
+    }
+  };
+  baixa(root);
+  for (const p of pares(root)) {
+    baixa(p);
+    for (const a of pares(p)) baixa(a);
+  }
+  return out;
+}
+
+function comptaForasters(b: Built): number {
+  const { shape, ctx: c } = b;
+  const fam = (c.propers ??= propers(c.t, c.idx, c.arrel));
+  const files = new Map<number, [number, number]>();
+  for (const id of fam) {
+    const x = shape.px.get(id);
+    if (x === undefined) continue;
+    const f = files.get(c.gen[id]);
+    files.set(c.gen[id], f ? [Math.min(f[0], x), Math.max(f[1], x)] : [x, x]);
+  }
+  let n = 0;
+  for (const [id, x] of shape.px) {
+    const f = files.get(c.gen[id]);
+    if (f && x > f[0] && x < f[1] && !fam.has(id)) n++;
+  }
+  return n;
+}
+
 function evaluate(t: Tree, gen: Record<string, number>, o: LayoutOptions, fix: Fixades, dec: Decisions, root: string) {
   const b = build(t, gen, o, fix, dec, root);
   const detall = costCups(b);
   const salts = costJumps(b);
-  const cost: LayoutCost = { encreuamentsForcats: detall.length + salts.reduce((s, x) => s + x.creua, 0), detall, salts, inversions: inversions(t, b.shape.px), girades: dec.girades.length, amplada: Math.round(b.shape.width) };
+  const cost: LayoutCost = { encreuamentsForcats: detall.length + salts.reduce((s, x) => s + x.creua, 0), detall, salts, inversions: inversions(t, b.shape.px), girades: dec.girades.length, forasters: comptaForasters(b), amplada: Math.round(b.shape.width) };
   return { b, cost };
 }
 
-const better = (a: LayoutCost, b: LayoutCost) =>
-  a.encreuamentsForcats !== b.encreuamentsForcats ? a.encreuamentsForcats < b.encreuamentsForcats
+/** Compara dos costos: encreuaments i forasters de la família propera (pes `w` cadascun); després, ordre i amplada. */
+const better = (a: LayoutCost, b: LayoutCost, w: number) => {
+  const d = a.encreuamentsForcats - b.encreuamentsForcats + w * (a.forasters - b.forasters);
+  return Math.abs(d) > 1e-9 ? d < 0
   : a.inversions !== b.inversions ? a.inversions < b.inversions
   : a.girades !== b.girades ? a.girades < b.girades
   : a.amplada < b.amplada - 1e-6;
+};
+
+/** Les orientacions triades a mà, aplicades a una llista d'unions girades. */
+const ambFixes = (girades: string[], fixes: Record<string, boolean> = {}) => [...girades.filter((u) => fixes[u] !== false), ...Object.keys(fixes).filter((u) => fixes[u] && !girades.includes(u))];
 
 /** Germans d'una persona de la columna que tenen fills (les úniques decisions de costat que compten). */
 function sideVars(t: Tree, idx: Index, col: ReturnType<typeof columnOf>, root: string): { sib: string; z: string }[] {
@@ -742,14 +803,17 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
   if (!t.persones[root]) throw new Error(`arrel desconeguda: ${root}`);
   const idx = indexTree(t);
   const col = columnOf(t, idx, root);
-  let dec: Decisions = { girades: [...(o.decisions?.girades ?? [])], costats: { ...(o.decisions?.costats ?? {}) } };
+  const fixes = o.decisions?.fixes;
+  const w = o.forastersPerEncreuament ? 1 / o.forastersPerEncreuament : 0;
+  const nova = (girades: string[], costats: Record<string, Side>): Decisions => ({ girades, costats, ...(fixes ? { fixes } : {}) });
+  let dec: Decisions = nova(ambFixes(o.decisions?.girades ?? [], fixes), { ...(o.decisions?.costats ?? {}) });
   const forced = new Set(Object.keys(o.decisions?.costats ?? {}));
   dec.costats = { ...policySides(t, idx, col, gen, o, dec, root), ...(o.decisions?.costats ?? {}) };
   let best = evaluate(t, gen, o, fixades, dec, root);
   let evals = 1;
   const candidates: { dec: Decisions; ev: ReturnType<typeof evaluate> }[] = [];
-  if (o.optimitzar && !o.decisions) {
-    const flipVars = col.unions.filter((u) => t.unions[u].parella.length === 2);
+  if (o.optimitzar && !o.decisions?.girades) {
+    const flipVars = col.unions.filter((u) => t.unions[u].parella.length === 2 && fixes?.[u] === undefined);
     const sv = sideVars(t, idx, col, root);
     const sibsOf = (p: string) => (t.unions[idx.origen.get(p) ?? '']?.fills ?? []).filter((s) => s !== p);
     const hasKids = (s: string) => (idx.unionsDe.get(s) ?? []).some((u) => t.unions[u].fills.length);
@@ -761,7 +825,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       const tryDec = (trial: Decisions) => {
         const ev = evaluate(t, gen, o, fixades, trial, root);
         evals++;
-        if (better(ev.cost, curEv.cost)) {
+        if (better(ev.cost, curEv.cost, w)) {
           cur = trial;
           curEv = ev;
           return true;
@@ -772,17 +836,17 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
         let improved = false;
         for (const u of flipVars) {
           const girades = cur.girades.includes(u) ? cur.girades.filter((x) => x !== u) : [...cur.girades, u];
-          const base: Decisions = { girades, costats: { ...cur.costats } };
+          const base = nova(girades, { ...cur.costats });
           const ps = new Set(t.unions[u].parella);
           for (const p of ps) for (const s of sibsOf(p)) if (!forced.has(s)) delete base.costats[s];
           base.costats = { ...policySides(t, idx, col, gen, o, base, root, ps), ...base.costats };
           if (tryDec(base)) { improved = true; continue; }
           // girar i fer saltar els germans amb fills d'un dels dos cònjuges
           for (const p of ps) {
-            const j: Decisions = { girades, costats: { ...base.costats } };
+            const j = nova(girades, { ...base.costats });
             for (const s of sibsOf(p)) if (!forced.has(s) && hasKids(s)) j.costats[s] = 2;
             if (tryDec(j)) { improved = true; break; }
-            const j3: Decisions = { girades, costats: { ...j.costats } };
+            const j3 = nova(girades, { ...j.costats });
             for (const s of sibsOf(p)) if (!forced.has(s) && hasKids(s)) j3.costats[s] = 3;
             if (tryDec(j3)) { improved = true; break; }
           }
@@ -796,14 +860,14 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
             if (ss.every((s) => cur.costats[s] === v)) continue;
             const cs2 = { ...cur.costats };
             for (const s of ss) cs2[s] = v;
-            if (tryDec({ girades: cur.girades, costats: cs2 })) improved = true;
+            if (tryDec(nova(cur.girades, cs2))) improved = true;
           }
         }
         for (const { sib, z } of sv) {
           if (forced.has(sib)) continue;
           for (const v of (z === root ? [-1, 1] : canShort(z) ? [-1, 1, 2, 3] : [-1, 1, 2]) as Side[]) {
             if ((cur.costats[sib] ?? 0) === v) continue;
-            if (tryDec({ girades: cur.girades, costats: { ...cur.costats, [sib]: v } })) improved = true;
+            if (tryDec(nova(cur.girades, { ...cur.costats, [sib]: v }))) improved = true;
           }
         }
         if (!improved) break;
@@ -818,12 +882,11 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
     let seed = 12345;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
     for (let k = 0; k < (o.reinicis ?? 4); k++) {
-      const girades = flipVars.filter(() => rnd() < 0.5);
-      const start: Decisions = { girades, costats: {} };
+      const start = nova(ambFixes(flipVars.filter(() => rnd() < 0.5), fixes), {});
       start.costats = { ...policySides(t, idx, col, gen, o, start, root), ...start.costats };
       const r2 = search(start);
       candidates.push({ dec: r2.cur, ev: r2.curEv });
-      if (better(r2.curEv.cost, best.cost)) {
+      if (better(r2.curEv.cost, best.cost, w)) {
         best = r2.curEv;
         dec = r2.cur;
       }
@@ -885,8 +948,9 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       seen.add(key);
       const rc = realCross(cand.ev.b);
       cand.ev.cost.encreuamentsReals = rc;
-      if (rc < bestReal || (rc === bestReal && better(cand.ev.cost, chosen.cost))) {
-        bestReal = rc;
+      const nota = rc + w * cand.ev.cost.forasters;
+      if (nota < bestReal - 1e-9 || (nota < bestReal + 1e-9 && better(cand.ev.cost, chosen.cost, w))) {
+        bestReal = nota;
         chosen = cand.ev;
         dec = cand.dec;
       }
@@ -934,7 +998,7 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
       for (const { sib, z } of local) combos = combos.flatMap((cb) => ((z === root ? [-1, 1] : canShort(z) ? [-1, 1, 2, 3] : [-1, 1, 2]) as Side[]).map((v) => ({ ...cb, [sib]: v })));
       let bestFin = fin, bestKey = [realCross(chosen.b), moved(fin.lay)];
       for (const cb of combos) {
-        const d2: Decisions = { girades: dec.girades, costats: { ...dec.costats, ...cb } };
+        const d2 = nova(dec.girades, { ...dec.costats, ...cb });
         if (Object.entries(cb).every(([k, v]) => dec.costats[k] === v)) continue;
         const ev = evaluate(t, gen, o, fixades, d2, root);
         evals++;

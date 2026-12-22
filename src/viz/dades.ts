@@ -14,6 +14,8 @@ export const VIZ_OPTS: Partial<LayoutOptions> & { fitxaW: number; fitxaH: number
   fitxaW: 120,
   fitxaH: 56,
   altFila: 150,
+  // Deu fitxes d'altra gent entre la família propera pesen com un encreuament.
+  forastersPerEncreuament: 10,
 };
 
 /** Versió de les opcions del motor: si canvien, les decisions desades ja no serveixen. */
@@ -62,9 +64,9 @@ function acaba(t: TreeFile, r: ReturnType<typeof layout>, t0: number, ambPlegats
 /** Posicions precalculades amb blocs plegats (la part lenta de preparar el mapa; es pot fer després). */
 export const plegatsDe = (md: MapData) => precalcula(md);
 
-/** Optimització completa de les decisions (la fa el worker de l'editor quan canvia l'estructura del mapa). */
-export function optimitzaDecisions(t: TreeFile): { decisions: Decisions; ms: number; cost: ReturnType<typeof layout>['cost'] } {
+/** Optimització completa de les decisions, respectant les orientacions triades a mà (la fa el worker de l'editor quan canvia l'estructura del mapa). */
+export function optimitzaDecisions(t: TreeFile, fixes?: Decisions['fixes']): { decisions: Decisions; ms: number; cost: ReturnType<typeof layout>['cost'] } {
   const t0 = ara();
-  const r = layout(t, VIZ_OPTS);
+  const r = layout(t, fixes ? { ...VIZ_OPTS, decisions: { fixes } } : VIZ_OPTS);
   return { decisions: r.decisions, cost: r.cost, ms: Math.round(ara() - t0) };
 }
