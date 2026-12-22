@@ -139,7 +139,9 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
             : `<div class="nf falta${n.falta === 'mare' ? ' f' : ''}" style="${lloc}"><b>${que}</b><small>${n.falta === 'pare' ? 'desconegut' : 'desconeguda'}</small></div>`;
         }
         const p = t.persones[n.id], jo = n.rol === 'jo';
-        const cog = [p.cognom1, n.w >= 150 ? p.cognom2 : ''].filter(Boolean).join(' '), anys = o.info(n.id)?.anys ?? '';
+        const anys = o.info(n.id)?.anys ?? '', tots = [p.cognom1, p.cognom2].filter(Boolean).join(' ');
+        // el segon cognom només si no fa que es tallin els anys
+        const cog = (tots.length + anys.length + 3) * 6.4 <= n.w - 24 ? tots : p.cognom1 || p.cognom2;
         const sota = n.w < 118 ? anys || cog : [cog, anys].filter(Boolean).join(' · ');
         const dins = `<b>${esc(p.noms || p.cognom1 || '?')}</b>${sota ? `<small>${esc(sota)}</small>` : ''}`;
         const cl = `nf ${n.rol}${p.sexe === 'F' ? ' f' : ''}`, st = `${lloc};--c:${color(n.id)};--t:${tintaSobre(color(n.id))}`;
