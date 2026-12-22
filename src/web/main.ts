@@ -391,7 +391,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
         ll: Object.fromEntries(actiu!.md.persones.filter((p) => !p.pr).map((p) => [p.id, p.ll])),
         llinatges: actiu!.md.llinatges.map((l) => l.nom),
         gens: etiquetesGeneracions(actiu!.md),
-        llocs: actiu!.sessio.llocs,
+        llocs: actiu!.sessio.llocsMapa,
         titol: actiu!.titol,
       }),
       nom: (id) => nomDe(actiu!)(id),
@@ -407,7 +407,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
         const num = new Map(etiquetes.map((e) => [e.g, e.num]));
         return {
           tree: sessio.tree,
-          llocs: sessio.llocs,
+          llocs: sessio.llocsMapa,
           posicio: new Map(md.persones.filter((p) => !p.pr).map((p) => [p.id, { num: num.get(p.g) ?? 0, ll: p.ll }])),
           gens: etiquetes.map((e) => ({ num: e.num, g: e.g })).sort((a, b) => a.num - b.num),
           llinatges: md.llinatges.map((l) => l.nom),

@@ -303,7 +303,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     if (!persona) return;
     mapa?.remove();
     mapa = null;
-    const d = dadesFitxaGran(o.sessio().tree, persona, o.sessio().llocs);
+    const d = dadesFitxaGran(o.sessio().tree, persona, o.sessio().llocsMapa);
     if (!d) {
       caixa.innerHTML = `<div class="capg"><div class="qui"><h2 id="fgnom">Persona no trobada</h2></div><div class="botsg"><button class="tancag" data-fga="tanca" aria-label="Tanca">×</button></div></div><p class="nota" style="padding:16px">Aquesta persona ja no és a l’arbre.</p>`;
       return;
@@ -335,7 +335,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
   addEventListener('resize', () => {
     const f = caixa.querySelector<HTMLElement>('.arbref');
     if (capa.hidden || !persona || !f || f.clientWidth === dibuixat) return;
-    const d = dadesFitxaGran(o.sessio().tree, persona, o.sessio().llocs);
+    const d = dadesFitxaGran(o.sessio().tree, persona, o.sessio().llocsMapa);
     if (d) dibuixa(d, vidaDe(o.sessio().tree, d), o.info(persona)?.color);
   });
 

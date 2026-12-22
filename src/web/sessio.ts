@@ -78,6 +78,8 @@ export class Sessio {
   tree!: Tree;
   arrel = '';
   llocs: Lloc[] = [];
+  /** Els de l'arbre i els de les fitxes compartides d'altres arbres: per dibuixar els mapes (no es poden editar aquí). */
+  llocsMapa: Lloc[] = [];
   revisio: number;
   /** Revisió més alta de la qual ja s'ha avisat. */
   private avisada = 0;
@@ -105,12 +107,13 @@ export class Sessio {
     const a = f.arbres.find((a) => a.id === this.arbre)!;
     this.tree = a.tree;
     this.arrel = a.arrel;
-    this.llocs = f.llocs
-      .filter((l) => l.arbre === this.arbre && l.nom)
-      .map((l) => ({
-        nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit, ...(l.pais ? { pais: l.pais } : {}),
-        ...(l.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}), ...(l.perRevisar ? { perRevisar: true } : {}),
-      }));
+    const lloc = (l: (typeof f.llocs)[number]): Lloc => ({
+      nom: l.nom, nomLocal: l.nomLocal, ambit: l.ambit, ...(l.pais ? { pais: l.pais } : {}),
+      ...(l.lat !== undefined && l.lon !== undefined ? { lat: l.lat, lon: l.lon } : {}), ...(l.perRevisar ? { perRevisar: true } : {}),
+    });
+    this.llocs = f.llocs.filter((l) => l.arbre === this.arbre && l.nom).map(lloc);
+    const propis = new Set(this.llocs.map((l) => l.nom));
+    this.llocsMapa = [...this.llocs, ...f.llocs.filter((l) => l.arbre !== this.arbre && l.nom && !propis.has(l.nom)).map(lloc)];
   }
 
   /** Títol d'una font, si la referència és un id de la pestanya Fonts. */

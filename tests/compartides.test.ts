@@ -172,6 +172,18 @@ describe('Sessió: còpia vella o bona (3.5)', () => {
   });
 });
 
+describe('Llocs de les fitxes compartides als mapes (22/12)', () => {
+  const t: Transport = { envia: async () => ({ ok: false, error: 'intern', missatge: '' }), revisio: async () => ({ ok: true, revisio: 0, usuaris: [] }), historial: async () => ({ ok: true, operacions: [] }) };
+  it('els de l’altre arbre surten als mapes, però no a la llista de llocs d’aquest', () => {
+    const lloc = 'Caldes de Montbui (Vallès Oriental)';
+    expect(post('aa', [{ tipus: 'editaLloc', nom: lloc, camps: { lat: 41.63, lon: 2.17 } }, { tipus: 'editaPersona', id: 'A8', camps: { naix_lloc: lloc } }])).toMatchObject({ ok: true });
+    const s = new Sessio(llegeix('bb'), 'ed-xavi', t, { canvi() {}, desfasat() {} });
+    expect(s.tree.persones.A8.naixement.place).toBe(lloc);
+    expect(s.llocs).toEqual([]);
+    expect(s.llocsMapa).toMatchObject([{ nom: lloc, lat: 41.63, lon: 2.17 }]);
+  });
+});
+
 describe('Clauer (3.5)', () => {
   const mem = () => {
     const m = new Map<string, string>();
