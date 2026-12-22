@@ -4,6 +4,7 @@ import type { CampsPersona, OperacioHistorial } from '../edit/protocol';
 import { indexTree } from '../analysis/graph';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { esc } from '../viz/theme';
+import { fontsHtml } from './enllacos';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
 import type { Tree } from '../model/types';
 import { adrecaBuida, cercaLlocs, completaBuides, llocExacte, NOTA_ANTIGA, nomLlocNou, notaBuida, operacions, parteixLloc, pla, senseBuides, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsAdreca, type ValorsNota, type ValorsUnio } from './formulari';
@@ -170,7 +171,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       eines.llista('Fills', eines.fills(persona)) +
       bloc('Cases on ha viscut', adrecesHtml(p.adreces ?? [])) +
       bloc('Notes', notesHtml(p.notes, p.notesLlista ?? [])) +
-      bloc('Fonts', p.fonts.length ? `<ul class="fonts">${p.fonts.map((f) => `<li>${esc(sessio.font(f))}</li>`).join('')}</ul>` : '') +
+      bloc('Fonts', p.fonts.length ? `<ul class="fonts">${fontsHtml(p.fonts.map((f) => sessio.font(f)))}</ul>` : '') +
       (sessio.editor ? historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
     );
   }

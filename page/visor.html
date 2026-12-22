@@ -146,7 +146,7 @@ footer { position:relative; border-top:1px solid var(--rule); background:var(--p
 .unio { margin-bottom:10px; display:grid; gap:2px; }
 .unio p { margin:2px 2px 0; font-size:14px; }
 .notes { white-space:pre-wrap; overflow-wrap:anywhere; }
-.fonts { padding-left:18px; margin:0; overflow-wrap:anywhere; }
+.fonts { padding-left:18px; margin:0; overflow-wrap:anywhere; } .fonts a { color:var(--lila); display:inline-block; padding:3px 0; } .fonts a:hover { text-decoration-thickness:2px; }
 .revisar, .avisos { margin:12px 0; border-left:4px solid var(--atencio-2); background:var(--atencio-1); padding:10px 14px; border-radius:0 var(--r-s) var(--r-s) 0; }
 .revisar p { margin:4px 0 0; font-size:14px; }
 .estat { margin:12px 0; padding:10px 14px; background:var(--lila-1); }
@@ -397,10 +397,12 @@ footer { position:relative; border-top:1px solid var(--rule); background:var(--p
 @media (max-width: 760px) {
   header h1 { font-size:16px; }
   .eines .boto { padding:0 10px; }
-  #gens, .gen { width:96px; }
-  .gen { padding:0 4px 0 6px; gap:5px; }
-  .gen .gnum { font-size:28px; } .gen[data-mida=s] .gnum { font-size:20px; }
-  .gen .ganys { font-size:11px; white-space:normal; } .gen .gpeu { font-size:11px; }
+  /* columna estreta: el número i, a sota, els anys en dues línies; la resta és a l'aria-label i a la fitxa */
+  #gens, .gen { width:42px; }
+  .gen { padding:0 2px; gap:1px; flex-direction:column; justify-content:center; text-align:center; }
+  .gen .gnum, .gen[data-est] .gnum { font-size:22px; } .gen[data-mida=s] .gnum { font-size:18px; }
+  .gen .ganys { font-size:11px; white-space:normal; } .gen[data-est] .ganys { font-weight:400; font-style:italic; }
+  .gen .gpeu, .gen .gcap, .gen[data-mida=s] .gtxt, #configuracio .nomesample { display:none; }
   #llegenda { display:none; }
   footer { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; padding-bottom:env(safe-area-inset-bottom); }
   .zoom { position:static; display:flex; box-shadow:none; border-radius:0; border-left:1px solid var(--rule); } .zoom button { width:44px; height:auto; min-height:52px; } .zoom button + button { border-top:0; }

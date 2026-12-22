@@ -112,11 +112,11 @@ export function muntaConfiguracio(o: { llinatges: () => string[]; repinta: () =>
           `<button data-banda="${b.id}" aria-pressed="${b.id === bandaActual}"><span class="degradat" style="background:linear-gradient(90deg,${b.jove},${mix(b.jove, b.vella, 0.5)},${b.vella})"></span>${esc(b.nom)}</button>`,
       ).join('') +
       `</div><h3>Fitxes</h3><label class="marca"><input type="checkbox" data-edat${ESTIL.edat ? ' checked' : ''}> Mostra l’edat a la franja del nom<small>De prop: l’edat d’avui, o «† 82» si va morir als 82 anys («c.» si alguna data és aproximada). «†» sol si no se sap l’edat (o si tindria més de 100 anys).</small></label>` +
-      `<h3>Columna de generacions</h3><p class="nota">Sota el número i els anys de cada generació:</p><div class="jocs columna">` +
+      `<div class="nomesample"><h3>Columna de generacions</h3><p class="nota">Sota el número i els anys de cada generació:</p><div class="jocs columna">` +
       ([['parentiu', 'Parentiu', 'Pares, Avis, Besavis…'], ['epoca', 'Època', 'Restauració, Franquisme…']] as const)
         .map(([id, nom, ex]) => `<button data-columna="${id}" aria-pressed="${ESTIL.columna === id}">${nom}<small>${ex}</small></button>`)
         .join('') +
-      `</div>` +
+      `</div></div>` +
       `<div class="accions"><button data-restableix>Torna als colors originals</button><button class="principal" data-tanca>Fet</button></div>`;
   }
 
