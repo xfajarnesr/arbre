@@ -18,6 +18,7 @@ import { Clauer, type Clau } from './clauer';
 import { creaFitxa, type AccionsArbres, type Esborrany, type Fitxa } from './fitxa';
 import { anysVida } from './fitxaGranDades';
 import { creaFitxaGran, type FitxaGran } from './fitxaGran';
+import { zipFotos } from './copiaFotos';
 import { creaFotos, type FotosUi } from './fotos';
 import { creaLlocs } from './llocs';
 import { creaMapaGran, type PantallaMapa } from './mapa';
@@ -378,6 +379,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
             baixa(`${a.id}-${avui()}.xlsx`, writeXlsx(tabs), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
           },
         },
+        { titol: 'Fotos (ZIP)', desc: 'Totes les fotos, amb el nom de cada persona', fes: copiaFotos },
       ],
     });
     // 4.3: estadístiques de l'arbre que es veu, calculades en obrir-les.
@@ -475,6 +477,27 @@ function obreFitxaGran(id: string, dobleToc?: boolean) {
     },
   });
   fitxaGran.obre(id, dobleToc);
+}
+
+/** 22/12: les fotos només són al Drive; aquesta còpia permet guardar-les en un altre lloc. */
+let copiant = false;
+async function copiaFotos() {
+  if (copiant) return;
+  const a = actiu!;
+  const fotos = [...a.sessio.fotos().values()].flat();
+  if (!fotos.length) return avisos.posa('Aquest arbre encara no té cap foto.');
+  copiant = true;
+  try {
+    const { zip, falten } = await zipFotos(a.sessio.tree, fotos, (id) => a.sessio.foto(id), (n, t) => indicador.mostra('fotos', `Baixant les fotos: ${n} de ${t}…`));
+    const n = fotos.length - falten.length;
+    if (!n) return avisos.posa('No s’ha pogut baixar cap foto. Mira la connexió i torna-ho a provar.', undefined, true);
+    baixa(`${a.id}-fotos-${avui()}.zip`, zip, 'application/zip');
+    if (falten.length) avisos.posa(`Còpia incompleta: ${falten.length === 1 ? 'falta 1 foto' : `falten ${falten.length} fotos`} de ${fotos.length} (${falten.slice(0, 3).map((x) => x.fitxer).join(', ')}${falten.length > 3 ? '…' : ''}). Torna-ho a provar.`, undefined, true);
+    else avisos.posa(n === 1 ? 'Còpia feta: 1 foto.' : `Còpia feta: ${n} fotos.`);
+  } finally {
+    copiant = false;
+    indicador.amaga('fotos');
+  }
 }
 
 /** Canvia a un altre arbre (selector o «Obre-la allà»). Si ja és obert, és instantani. */

@@ -301,6 +301,13 @@ with sync_playwright() as p:
     vt = pg.inner_text('#visorfoto')
     ok('Cos sencer' in vt and '4 / 4' in vt and '30 anys' in vt, f'visor de fotos: tipus, edat i posició ({' '.join(vt.split())[:60]})')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    # còpia de les fotos (ZIP)
+    if mobil: pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    obre_menu()
+    with pg.expect_download() as dl:
+        pg.locator(('#menumes' if mobil else '#exporta') + ' .opcions button', has_text='Fotos (ZIP)').first.click()
+    z = zipfile.ZipFile(dl.value.path()); ns = z.namelist()
+    ok(z.testzip() is None and len([n for n in ns if n.endswith('.jpg')]) == 4 and any('cos sencer' in n for n in ns) and 'Llista de les fotos.csv' in ns and all(z.read(n)[:2] == b'\xff\xd8' for n in ns if n.endswith('.jpg')), f'còpia de les fotos: {ns}')
     pg.keyboard.press('Escape')
 
     # configuració
