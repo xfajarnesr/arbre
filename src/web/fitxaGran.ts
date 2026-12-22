@@ -3,6 +3,7 @@
 // fitxa gran de l'altra persona (i el mapa la segueix); «Edita» obre la finestra d'edició a sobre.
 import type { InfoPersona } from '../viewer/main';
 import { esc } from '../viz/theme';
+import { fontsHtml } from './enllacos';
 import { dadesFitxaGran, type DadesFG, type LlocFG, type TipusLloc } from './fitxaGranDades';
 import type { FotosUi } from './fotos';
 import { carregaLeaflet } from './llocs';
@@ -140,6 +141,10 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     );
   }
 
+  function fonts(d: DadesFG) {
+    const s = o.sessio(), f = s.tree.persones[d.id]!.fonts;
+    return f.length ? bloc('fonts', 'Fonts', `<ul class="fonts">${fontsHtml(f.map((x) => s.font(x)))}</ul>`) : '';
+  }
   function notes(d: DadesFG) {
     if (!d.notes.length) return '';
     return bloc('notes', 'Notes', d.notes.map((n) => `<article class="notag">${n.titol ? `<h4>${esc(n.titol)}</h4>` : ''}<p class="notes">${esc(n.text)}</p></article>`).join(''));
@@ -198,7 +203,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     const dalt = caixa.querySelector('.cosg')?.scrollTop ?? 0;
     caixa.innerHTML =
       capcalera(d, i) +
-      `<div class="cosg">${compartida(d.id)}${fotos(d)}<div class="cols"><div class="col esq">${vida(d)}${cases(d)}${notes(d)}</div>` +
+      `<div class="cosg">${compartida(d.id)}${fotos(d)}<div class="cols"><div class="col esq">${vida(d)}${cases(d)}${notes(d)}${fonts(d)}</div>` +
       `<div class="col dre">${xifres(d, i)}${familia(d)}${llocs(d)}</div></div></div>`;
     const cos = caixa.querySelector('.cosg');
     if (cos) cos.scrollTop = dalt;

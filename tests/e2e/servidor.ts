@@ -41,6 +41,8 @@ for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions',
 {
   const P = fulls.Persones;
   if (!MIDA) P.find((r) => r[P[0].indexOf('noms')] === 'Enric')![P[0].indexOf('notes')] = 'Pagès a Caldes, com el seu pare.';
+  // 5.2: i dues fonts, una amb enllaç
+  if (!MIDA) P.find((r) => r[P[0].indexOf('noms')] === 'Enric')![P[0].indexOf('fonts')] = 'Padró de prova: https://exemple.cat/padro; Records de família';
 }
 // 4.11: de l'àvia Maria no se'n sap el lloc, però del seu pare sí: estació buida al plànol de metro.
 {

@@ -385,6 +385,8 @@ with sync_playwright() as p:
     ok('cases on ha viscut' in fgl and 'c/ Major, 3' in fg and 'des de cap a 1980' in fg, 'fitxa gran: cases on ha viscut')
     ok('teixidor' in fg and 'Accident' in fg and 'Pagès a Caldes' in fg, 'fitxa gran: professions, causa de la mort i notes')
     ok('Divorciats el 1985' in fg and 'família' in fgl and 'xifres' in fgl, 'fitxa gran: parelles amb el divorci, família i xifres')
+    enl = pg.locator('#fitxagran .bl-fonts a')
+    ok(enl.count() == 1 and enl.inner_text() == 'Padró de prova' and enl.get_attribute('target') == '_blank' and 'Records de família' in fg, 'fitxa gran: fonts, amb l’enllaç en una pestanya nova')
     ok(pg.locator('#fitxagran .bl-familia .chip').count() >= 3, f'relacions clicables ({pg.locator("#fitxagran .bl-familia .chip").count()})')
     try:
         pg.wait_for_selector('#fitxagran .minimapa.leaflet-container', timeout=10000)
@@ -392,8 +394,8 @@ with sync_playwright() as p:
     except Exception:
         ok(False, 'minimapa amb els seus llocs')
     if mobil:
-        ordre = pg.evaluate("['bl-xifres','bl-vida','bl-familia','bl-cases','bl-llocs','bl-notes'].map(c => document.querySelector('#fitxagran .' + c)?.getBoundingClientRect().top ?? -1)")
-        ok(all(a < b for a, b in zip([o for o in ordre if o >= 0], [o for o in ordre if o >= 0][1:])), 'al mòbil, una columna: xifres, vida, família, cases, llocs, notes')
+        ordre = pg.evaluate("['bl-xifres','bl-vida','bl-familia','bl-cases','bl-llocs','bl-notes','bl-fonts'].map(c => document.querySelector('#fitxagran .' + c)?.getBoundingClientRect().top ?? -1)")
+        ok(all(a < b for a, b in zip([o for o in ordre if o >= 0], [o for o in ordre if o >= 0][1:])), 'al mòbil, una columna: xifres, vida, família, cases, llocs, notes, fonts')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran.png')
     pg.locator('#fitxagran .caixa .cosg').evaluate('e => e.scrollTo(0, e.scrollHeight)'); pg.wait_for_timeout(300)
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran-baix.png')
