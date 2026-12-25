@@ -20,6 +20,7 @@ import { anysVida } from './fitxaGranDades';
 import { creaFitxaGran, type FitxaGran } from './fitxaGran';
 import { zipFotos } from './copiaFotos';
 import { creaFotos, type FotosUi } from './fotos';
+import { creaImporta } from './importa';
 import { creaLlocs } from './llocs';
 import { creaMapaGran, type PantallaMapa } from './mapa';
 import { clauArbre, desaArbre, llegeixArbre, oblidaArbres } from './memoriaArbres';
@@ -423,6 +424,7 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
       selector.munta();
       eliminades.boto();
       llocsUi.boto();
+      importa.boto();
       despres(o, persona, esborrany);
     });
     return;
@@ -443,6 +445,7 @@ function despres(o: Obert, persona?: string, esborrany?: Esborrany) {
   eliminades.mostra(o.sessio.editor);
   eliminades.refresca();
   llocsUi.mostra(o.sessio.editor);
+  importa.mostra(o.sessio.editor);
   llocsUi.refresca();
   selector.pinta();
   if (o.entorn === 'proves') marcaProves(o.codiVersio);
@@ -1051,6 +1054,8 @@ const avisos = creaAvisos(() => actiu?.sessio);
 const eliminades = creaEliminades(() => actiu?.sessio, avisos.posa, (id) => visor?.obre(id));
 // 4.6: pantalla «Llocs» (editors, des del menú ⋯).
 const llocsUi = creaLlocs({ sessio: () => actiu?.sessio, titol: () => actiu?.titol ?? '', avis: avisos.posa, obre: (id) => visor?.obre(id), amagaAvis: () => avisos.amaga() });
+// Editors, des del menú ⋯: aplicar una llista de canvis preparada.
+const importa = creaImporta(() => actiu?.sessio, avisos.posa);
 
 porta.form.addEventListener('submit', (e) => {
   e.preventDefault();

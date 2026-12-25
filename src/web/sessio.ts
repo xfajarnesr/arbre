@@ -209,6 +209,20 @@ export class Sessio {
     return r.ok ? { avisos: r.avisos } : { error: r.missatge, avisos: [] };
   }
 
+  /** Diversos lots seguits sobre la mateixa còpia (Importa canvis), sense tocar res. */
+  assajaLots(lots: Op[][], resol: (ops: Op[], ids: Record<string, string>) => Op[]): { error?: string; avisos: string[] } {
+    const fulls = this.copia();
+    const ids: Record<string, string> = {};
+    const avisos: string[] = [];
+    for (const [i, lot] of lots.entries()) {
+      const r = aplicaLocal(fulls, this.peticio(resol(lot, ids)), this.acces);
+      if (!r.ok) return { error: `Lot ${i + 1}: ${r.missatge}`, avisos };
+      for (const [k, v] of Object.entries(r.ids)) ids[k.replace(/^\$/, '')] = v;
+      avisos.push(...r.avisos);
+    }
+    return { avisos };
+  }
+
   async desa(ops: Op[]): Promise<Resultat> {
     if (this.desant) return { ok: false, motiu: 'altre', missatge: 'Encara s’està desant el canvi anterior.' };
     const abans = this.copia();

@@ -34,6 +34,7 @@ export function muntaMenuMobil() {
     posa(el, el?.textContent?.trim() || 'Eliminades', 'Persones eliminades: les pots recuperar');
     // 4.6: pantalla dels llocs (coordenades i repetits), només per als editors.
     posa(document.getElementById('botllocs'), 'Llocs', 'Coordenades, pins per revisar i llocs repetits');
+    posa(document.getElementById('botimporta'), 'Importa canvis', 'Aplica una llista de canvis preparada');
     const exp = document.querySelector<HTMLElement>('#exporta .opcions');
     if (exp && estret) {
       h.push('<p class="capopc">Exporta</p>');
