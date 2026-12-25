@@ -814,7 +814,232 @@ function policySides(t: Tree, idx: Index, col: ReturnType<typeof columnOf>, gen:
   return sides;
 }
 
+/**
+ * Avantpassats comuns (parents casats entre ells): la mateixa família arriba a l'arrel per dos camins i la columna deixa
+ * de ser un arbre. Cada família es col·loca un sol cop, on surt primer; a l'altre camí, qui hi enllaça hi té una fitxa
+ * repetida al costat de la seva parella («persona@unió», com un portal), sense els avantpassats.
+ */
+function desdobla(t: Tree, gen: Record<string, number>, arrel: string): { t: Tree; gen: Record<string, number>; repetides: Map<string, { persona: string; union: string }> } {
+  const idx = indexTree(t);
+  const repetides = new Map<string, { persona: string; union: string }>();
+  const vistes = new Set<string>([arrel]), origens = new Set<string>();
+  const unions = { ...t.unions }, persones = { ...t.persones }, gen2 = { ...gen };
+  let fila = [arrel];
+  while (fila.length) {
+    const amunt: string[] = [];
+    for (const z of fila) {
+      const u = idx.origen.get(z);
+      if (!u || origens.has(u)) continue;
+      origens.add(u);
+      const parella = t.unions[u].parella.map((q) => {
+        if (!t.persones[q]) return q;
+        const oq = idx.origen.get(q);
+        const repetit = vistes.has(q) || (oq !== undefined && (origens.has(oq) || amunt.some((a) => idx.origen.get(a) === oq)));
+        if (!repetit) {
+          vistes.add(q);
+          amunt.push(q);
+          return q;
+        }
+        const id = `${q}@${u}`;
+        repetides.set(id, { persona: q, union: u });
+        persones[id] = { ...t.persones[q], id };
+        gen2[id] = gen[q];
+        return id;
+      });
+      unions[u] = { ...t.unions[u], parella };
+    }
+    fila = amunt;
+  }
+  return repetides.size ? { t: { ...t, unions, persones }, gen: gen2, repetides } : { t, gen, repetides };
+}
+
+/** Una branca és «gran» si té almenys tantes persones i aquesta part de l'arbre. */
+const BRANCA_MIN = 60, BRANCA_PART = 0.7;
+
+/**
+ * Branca gran: l'avantpassat Z (mai l'arrel) que té a sobre seu gairebé tot l'arbre. Es busca pujant sempre pel
+ * progenitor amb més gent. `gent`: tothom que hi ha per sobre de Z i els seus germans, amb els seus descendents.
+ */
+function brancaGran(t: Tree, arrel: string): { z: string; cami: string[]; gent: Set<string> } | undefined {
+  const idx = indexTree(t);
+  const total = Object.keys(t.persones).length;
+  const gentDe = (z: string) => {
+    const out = new Set<string>();
+    const amunt = (id: string, primer: boolean) => {
+      if (out.has(id)) return;
+      if (!primer) out.add(id);
+      const u = idx.origen.get(id);
+      if (!u) return;
+      for (const k of t.unions[u].fills) if (k !== id && k !== z) avall(k);
+      for (const q of t.unions[u].parella) if (t.persones[q]) amunt(q, false);
+    };
+    const avall = (id: string) => {
+      if (out.has(id) || id === z) return;
+      out.add(id);
+      for (const v of idx.unionsDe.get(id) ?? []) {
+        for (const q of t.unions[v].parella) if (!idx.origen.has(q)) out.add(q);
+        for (const k of t.unions[v].fills) avall(k);
+      }
+    };
+    amunt(z, true);
+    return out;
+  };
+  let trobada: { z: string; cami: string[]; gent: Set<string> } | undefined;
+  const cami = [arrel];
+  for (;;) {
+    const u = idx.origen.get(cami[cami.length - 1]);
+    const ps = u ? t.unions[u].parella.filter((q) => t.persones[q]) : [];
+    if (!ps.length) return trobada;
+    const cand = ps.map((z) => ({ z, gent: gentDe(z) })).sort((a, b) => b.gent.size - a.gent.size)[0];
+    if (cand.gent.size < BRANCA_MIN || cand.gent.size < BRANCA_PART * total) return trobada;
+    cami.push(cand.z);
+    // cal que l'arbre de la resta tingui sentit: la branca penja d'una parella
+    if (ps.length === 2) trobada = { z: cand.z, cami: [...cami], gent: cand.gent };
+  }
+}
+
+/**
+ * La branca gran creix cap a la dreta des de Z: cada parella té al costat esquerre la família més petita (així
+ * els cònjuges queden a prop) i tot es col·loca per contorns, de manera que cap línia no se'n creua cap altra.
+ */
+function dibuixaBranca(c: Ctx, z: string): Shape {
+  const { idx, t, o } = c;
+  const d = o.fitxaW + o.sepParella;
+  const pes = new Map<string, number>();
+  const pesDe = (id: string): number => {
+    let n = pes.get(id);
+    if (n === undefined) {
+      const u = idx.origen.get(id);
+      n = u ? t.unions[u].fills.length + t.unions[u].parella.reduce((a, q) => a + (t.persones[q] ? pesDe(q) : 0), 0) : 1;
+      pes.set(id, n);
+    }
+    return n;
+  };
+  const puja = (id: string): Shape => {
+    c.placed.add(id);
+    c.bloc[id] = id;
+    const base = new Shape();
+    addCard(c, base, id, 0);
+    const u = idx.origen.get(id);
+    if (!u) return base;
+    c.expanded.add(u);
+    const germans = t.unions[u].fills.filter((k) => k !== id && !c.placed.has(k)).map((k) => descTree(c, k, 1, id));
+    const fila = row([base, ...germans], o.sepGermans, o.sepBarres, c.avisos, `germans de ${fullName(t, id)}`);
+    const xs = t.unions[u].fills.map((k) => fila.px.get(k)).filter((x): x is number => x !== undefined);
+    const ps = orderedParents(c, u).filter((q) => t.persones[q]).sort((a, b) => pesDe(a) - pesDe(b));
+    if (!ps.length) return fila;
+    const r = c.gen[ps[0]];
+    const out = new Shape().absorb(fila);
+    // el primer progenitor, mitja parella a l'esquerra de la persona: la unió cau just a sobre seu
+    const A = puja(ps[0]);
+    const x0 = ps.length === 2 ? -d / 2 : 0;
+    const dA = Math.max(x0 - A.px.get(ps[0])!, sep(new Shape(), A, 0, 0));
+    out.absorb(A.shift(dA));
+    out.ux.set(u, 0);
+    let dreta = 0;
+    if (ps.length === 2) {
+      const B = puja(ps[1]);
+      const min = sep(A, B, o.sepBlocs, o.sepBarres);
+      const dB = Math.max(d / 2 - B.px.get(ps[1])!, min);
+      out.absorb(B.shift(dB));
+      dreta = out.px.get(ps[1])!;
+    }
+    out.extend(2 * r + 1, Math.min(x0, ...xs), Math.max(dreta, ...xs));
+    return out;
+  };
+  return puja(z);
+}
+
 export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: Partial<LayoutOptions> = {}, fixades: Fixades = {}): LayoutResult {
+  const arrel = opts.arrel ?? (t as Tree & { arrel?: string }).arrel ?? t.ordre[0];
+  if (!t.persones[arrel]) return columnaIBlocs(t, gen, opts, fixades);
+  const d = desdobla(t, gen, arrel);
+  const g = Object.keys(fixades).length ? undefined : brancaGran(d.t, arrel);
+  if (!d.repetides.size && !g) return columnaIBlocs(t, gen, opts, fixades);
+  const r = g ? ambBranca(d.t, d.gen, { ...opts, arrel }, g) : columnaIBlocs(d.t, d.gen, { ...opts, arrel }, fixades);
+  for (const [id, { persona, union }] of d.repetides) {
+    const p = r.layout.persones[id];
+    if (!p) continue;
+    r.portals.push({ id, persona, union, x: p.x, y: p.y });
+    delete r.layout.persones[id];
+    delete r.bloc[id];
+  }
+  r.columna = r.columna.filter((id) => !d.repetides.has(id));
+  return r;
+}
+
+/** El nucli (tot menys la branca gran) amb el motor de sempre, i la branca gran a la seva dreta. */
+function ambBranca(t: Tree, gen: Record<string, number>, opts: Partial<LayoutOptions>, g: { z: string; cami: string[]; gent: Set<string> }): LayoutResult {
+  const o: LayoutOptions = { ...DEFAULT_LAYOUT, ...opts };
+  const idx = indexTree(t);
+  const fora = (id: string) => g.gent.has(id);
+  const uZ = idx.origen.get(g.z)!;
+  const nucli: Tree = {
+    ...t,
+    persones: Object.fromEntries(Object.entries(t.persones).filter(([id]) => !fora(id))),
+    ordre: t.ordre.filter((id) => !fora(id)),
+    unions: Object.fromEntries(Object.entries(t.unions).filter(([id, u]) => id !== uZ && !u.parella.some(fora) && !u.fills.some(fora))),
+  };
+  // de l'arrel fins a Z, sempre a la dreta de la seva parella: Z queda a l'extrem
+  const fixes: Record<string, boolean> = { ...opts.decisions?.fixes };
+  const regla = { t, o, dec: { girades: [], costats: {} } } as unknown as Ctx;
+  g.cami.slice(1).forEach((q, i) => {
+    const u = idx.origen.get(g.cami[i])!;
+    if (t.unions[u].parella.length === 2) fixes[u] = orderedParents(regla, u)[0] === q;
+  });
+  const decisions = opts.decisions && { ...opts.decisions, fixes };
+  // sense decisions desades, l'optimitzador ha de poder triar la resta: només es passen les orientacions
+  const r = columnaIBlocs(nucli, gen, { ...opts, decisions: decisions ?? ({ costats: {}, fixes } as unknown as Decisions) });
+  const { fixes: _, ...dec } = r.decisions;
+  r.decisions = opts.decisions?.fixes ? { ...dec, fixes: opts.decisions.fixes } : dec;
+
+  const c: Ctx = { t, idx, gen, o, fix: {}, dec: { girades: [], costats: {} }, columna: new Set(), colUnion: new Map(), expanded: new Set(), placed: new Set(Object.keys(nucli.persones)), bloc: {}, avisos: r.avisos, portals: new Map(), jumps: [], arrel: g.z };
+  c.placed.delete(g.z);
+  const b = dibuixaBranca(c, g.z);
+  // contorn del nucli, per no tocar-lo: si cal, Z i la branca es desplacen cap a la dreta
+  const w = o.fitxaW / 2;
+  const cn = new Shape();
+  for (const [id, p] of [...Object.entries(r.layout.persones), ...r.portals.map((p) => [p.persona, p] as const)]) if (id !== g.z) cn.extend(2 * gen[id], p.x - w, p.x + w);
+  for (const [u, p] of Object.entries(r.layout.unions)) {
+    const un = nucli.unions[u];
+    const cap = un.parella.find((q) => r.layout.persones[q]);
+    if (!cap || un.parella.includes(g.z)) continue;
+    const xs = [p.x, ...[...un.parella, ...un.fills].map((q) => r.layout.persones[q]?.x).filter((x): x is number => x !== undefined)];
+    cn.extend(2 * gen[cap] + 1, Math.min(...xs), Math.max(...xs));
+  }
+  const pz = r.layout.persones[g.z];
+  const dx = Math.max(pz.x - b.px.get(g.z)!, sep(cn, b, o.sepBlocs, o.sepBarres));
+  b.shift(dx);
+  const y0 = pz.y - gen[g.z] * o.altFila;
+  const yBarra = o.fitxaH / 2 + 6 + 0.45 * (o.altFila - o.fitxaH - 12);
+  const a2 = (x: number) => Math.round(x * 100) / 100;
+  for (const [id, x] of b.px) r.layout.persones[id] = { x: a2(x), y: y0 + gen[id] * o.altFila };
+  for (const [u, x] of b.ux) {
+    const cap = t.unions[u].parella.find((q) => b.px.has(q))!;
+    r.layout.unions[u] = { x: a2(x), y: y0 + gen[cap] * o.altFila + yBarra };
+  }
+  for (const [id, p] of b.ghosts) r.portals.push({ id, persona: p.persona, union: p.union, x: a2(p.x), y: y0 + gen[t.unions[p.union].parella.find((q) => q !== p.persona)!] * o.altFila });
+  // la unió de Z baixa recta cap als seus fills, i els germans de la parella que «saltaven» Z ja no passen per sobre de ningú
+  for (const u of idx.unionsDe.get(g.z) ?? []) {
+    const ps = t.unions[u].parella.map((q) => r.layout.persones[q]?.x).filter((x): x is number => x !== undefined);
+    if (ps.length !== 2 || !r.layout.unions[u]) continue;
+    const xs = t.unions[u].fills.map((k) => r.layout.persones[k]?.x).filter((x): x is number => x !== undefined);
+    const centre = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : (ps[0] + ps[1]) / 2;
+    const marge = Math.min(o.fitxaW / 4, Math.abs(ps[0] - ps[1]) / 2);
+    r.layout.unions[u].x = a2(Math.max(Math.min(...ps) + marge, Math.min(Math.max(...ps) - marge, centre)));
+    for (const q of t.unions[u].parella) {
+      const uq = r.layout.unions[idx.origen.get(q) ?? ''] as (UnionPoint | undefined);
+      if (uq && q !== g.z) delete uq.sy;
+    }
+  }
+  Object.assign(r.bloc, c.bloc);
+  const col = columnOf(t, idx, r.arrel);
+  r.columna = [...col.columna];
+  r.unionsColumna = col.unions;
+  return r;
+}
+
+function columnaIBlocs(t: Tree, gen: Record<string, number>, opts: Partial<LayoutOptions> = {}, fixades: Fixades = {}): LayoutResult {
   const o: LayoutOptions = { ...DEFAULT_LAYOUT, ...opts };
   const arrel = o.arrel ?? (t as Tree & { arrel?: string }).arrel ?? t.ordre[0];
   if (!t.persones[arrel]) throw new Error(`arrel desconeguda: ${arrel}`);
@@ -1038,6 +1263,8 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
   const { b, cost } = chosen;
   const c = b.ctx;
   const { lay: layout, portals } = fin;
+  const portalsNets = ajuntaRepetides(t, layout, portals);
+  separaTrepitjades(t, layout, portalsNets, o.fitxaW, o.fitxaW + o.sepParella);
   // Cap enfora, la columna és sempre la de l'arrel (llinatges, colors i blocs que es pleguen).
   const col0 = root === arrel ? col : columnOf(t, idx, arrel);
   if (root !== arrel) {
@@ -1065,10 +1292,90 @@ export function layoutColumnBlocks(t: Tree, gen: Record<string, number>, opts: P
     bloc: c.bloc,
     decisions: dec,
     cost,
-    portals,
+    portals: portalsNets,
     avisos: c.avisos,
     avaluacions: evals,
   };
+}
+
+/**
+ * Qui ha tingut parella amb dos germans surt un cop al costat d'un i un altre, repetida, al costat de l'altre. Quan
+ * són tots de costat (germà, germà, repetida, persona), no cal repetir-la: va entremig dels dos germans, i els pares
+ * dels germans es tornen a centrar. Només si la segona unió no té fills i la persona no té pares a l'arbre.
+ */
+function ajuntaRepetides(t: Tree, lay: Layout, portals: Portal[]): Portal[] {
+  const idx = indexTree(t);
+  const cent = (x: number) => Math.round(x * 100) / 100;
+  let queden = portals;
+  for (const g of portals) {
+    const altraId = t.unions[g.union].parella.find((q) => q !== g.persona) ?? '';
+    const seves = (idx.unionsDe.get(g.persona) ?? []).filter((u) => u !== g.union);
+    if (seves.length !== 1 || t.unions[g.union].fills.length || idx.origen.has(g.persona) || (idx.unionsDe.get(altraId) ?? []).length !== 1) continue;
+    const primeraId = t.unions[seves[0]].parella.find((q) => q !== g.persona) ?? '';
+    const uGermans = idx.origen.get(primeraId);
+    if (!uGermans || idx.origen.get(altraId) !== uGermans) continue;
+    const [primera, altra, real] = [lay.persones[primeraId], lay.persones[altraId], lay.persones[g.persona]];
+    if (!primera || !altra || !real || [altra, g, real].some((p) => p.y !== primera.y)) continue;
+    const ordre = [primera, altra, g, real].map((p) => p.x);
+    const creix = ordre[0] < ordre[3];
+    const [lo, hi] = [Math.min(...ordre), Math.max(...ordre)];
+    if (ordre.some((x, i) => i > 0 && x > ordre[i - 1] !== creix)) continue;
+    if ([...Object.values(lay.persones), ...queden].filter((p) => p.y === g.y && p.x >= lo - 0.5 && p.x <= hi + 0.5).length !== 4) continue;
+    const pas = altra.x - primera.x;
+    [primera.x, real.x, altra.x] = [ordre[1], ordre[2], ordre[3]];
+    if (lay.unions[seves[0]]) lay.unions[seves[0]].x = cent((primera.x + real.x) / 2);
+    if (lay.unions[g.union]) lay.unions[g.union].x = cent((real.x + altra.x) / 2);
+    queden = queden.filter((q) => q !== g);
+    // els pares dels dos germans, si no tenen ningú més a sobre ni al costat, al mig dels fills
+    const pares = t.unions[uGermans].parella.filter((q) => lay.persones[q]);
+    const xs = t.unions[uGermans].fills.map((k) => lay.persones[k]?.x).filter((x): x is number => x !== undefined);
+    const mou = (Math.min(...xs) + Math.max(...xs)) / 2 - (lay.unions[uGermans]?.x ?? 0);
+    const sols = pares.every((q) => !idx.origen.has(q) && idx.unionsDe.get(q)!.length === 1);
+    const xocs = pares.some((q) => [...Object.entries(lay.persones), ...queden.map((p) => [p.id, p] as const)].some(([id, p]) => !pares.includes(id) && p.y === lay.persones[q].y && Math.abs(p.x - lay.persones[q].x - mou) < Math.abs(pas)));
+    if (sols && !xocs && lay.unions[uGermans]) {
+      for (const q of pares) lay.persones[q].x = cent(lay.persones[q].x + mou);
+      lay.unions[uGermans].x = cent(lay.unions[uGermans].x + mou);
+    }
+  }
+  return queden;
+}
+
+/**
+ * Última passada: cap fitxa a sobre d'una altra. Amb avantpassats comuns (cosins casats entre ells) la mateixa
+ * família entra a la columna per dos costats i la compactació pot rebre restriccions que es contradiuen. Només es
+ * toquen les files amb fitxes trepitjades: es conserva l'ordre i cada una es mou tan poc com es pot.
+ */
+function separaTrepitjades(t: Tree, lay: Layout, portals: Portal[], ample: number, sep: number) {
+  const files = new Map<number, { x: number; y: number; id: string }[]>();
+  const punts = [...Object.entries(lay.persones).map(([id, p]) => ({ id, p })), ...portals.map((p) => ({ id: p.id, p }))];
+  for (const { id, p } of punts) files.set(p.y, [...(files.get(p.y) ?? []), { id, x: p.x, y: p.y }]);
+  const mogudes = new Map<string, number>();
+  for (const fila of files.values()) {
+    fila.sort((a, b) => a.x - b.x || a.id.localeCompare(b.id));
+    if (!fila.some((f, i) => i > 0 && f.x - fila[i - 1].x < ample - 0.5)) continue;
+    // regressió isotònica sobre x − i·sep: el moviment total mínim que deixa «sep» entre veïnes
+    const grups: { n: number; suma: number }[] = [];
+    fila.forEach((f, i) => {
+      grups.push({ n: 1, suma: f.x - i * sep });
+      while (grups.length > 1 && grups[grups.length - 2].suma / grups[grups.length - 2].n > grups[grups.length - 1].suma / grups[grups.length - 1].n) {
+        const g = grups.pop()!;
+        grups[grups.length - 1].n += g.n;
+        grups[grups.length - 1].suma += g.suma;
+      }
+    });
+    let i = 0;
+    for (const g of grups) for (let k = 0; k < g.n; k++, i++) {
+      const x = Math.round((g.suma / g.n + i * sep) * 100) / 100;
+      if (Math.abs(x - fila[i].x) > 0.01) mogudes.set(fila[i].id, x);
+    }
+  }
+  if (!mogudes.size) return;
+  for (const { id, p } of punts) if (mogudes.has(id)) p.x = mogudes.get(id)!;
+  const portal = new Map(portals.map((g) => [`${g.union}|${g.persona}`, g]));
+  for (const [u, pt] of Object.entries(lay.unions)) {
+    const ps = t.unions[u].parella.map((q) => portal.get(`${u}|${q}`) ?? { ...lay.persones[q], id: q }).filter((q) => q.x !== undefined);
+    if (ps.length === 2 && ps.some((q) => mogudes.has(q.id))) pt.x = Math.round(((ps[0].x + ps[1].x) / 2) * 100) / 100;
+  }
 }
 
 /** Arbre per al traçat: les unions amb portal fan servir la fitxa fantasma en lloc de la persona real. */
