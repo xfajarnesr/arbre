@@ -5,7 +5,7 @@ import { indexTree } from '../analysis/graph';
 import type { Detall, EinesDetall } from '../viewer/main';
 import { mortesSegures } from '../viz/mortes';
 import { esc } from '../viz/theme';
-import { fontsHtml } from './enllacos';
+import { fontsHtml, textHtml } from './enllacos';
 import { analitzaEliminacio, campsCopia, NOM_RELACIO, opsAfegeix, opsElimina, relacionsPossibles, unionsPerFill, type Relacio } from './familia';
 import type { Tree } from '../model/types';
 import { adrecaBuida, cercaLlocs, completaBuides, llocExacte, NOTA_ANTIGA, nomLlocNou, notaBuida, operacions, parteixLloc, pla, senseBuides, valorsDe, type LlocNou, type Preparat, type Valors, type ValorsAdreca, type ValorsNota, type ValorsUnio } from './formulari';
@@ -196,8 +196,8 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
   function notesHtml(antiga: string, ns: NonNullable<Tree['persones'][string]['notesLlista']>): string {
     const totes = [...(antiga ? [{ text: antiga }] : []), ...ns] as { titol?: string; text: string }[];
     if (!totes.length) return '';
-    if (totes.length === 1 && !totes[0].titol) return `<p class="notes">${esc(totes[0].text)}</p>`;
-    return `<ul class="notesll">${totes.map((n) => `<li>${n.titol ? `<b>${esc(n.titol)}</b>` : ''}${n.text ? `<span class="notes">${esc(n.text)}</span>` : ''}</li>`).join('')}</ul>`;
+    if (totes.length === 1 && !totes[0].titol) return `<p class="notes">${textHtml(totes[0].text)}</p>`;
+    return `<ul class="notesll">${totes.map((n) => `<li>${n.titol ? `<b>${esc(n.titol)}</b>` : ''}${n.text ? `<span class="notes">${textHtml(n.text)}</span>` : ''}</li>`).join('')}</ul>`;
   }
 
   // ── Persones compartides (3.5) ──────────────────────────────────────────

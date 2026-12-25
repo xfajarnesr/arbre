@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fontHtml, fontsHtml } from '../src/web/enllacos';
+import { fontHtml, fontsHtml, textHtml } from '../src/web/enllacos';
 
 const attr = 'target="_blank" rel="noopener noreferrer"';
 describe('fonts amb enllaç', () => {
@@ -21,5 +21,15 @@ describe('fonts amb enllaç', () => {
   it('numera les que es diuen igual', () => {
     const h = fontsHtml(['Índex: https://a.cat/1', 'Índex: https://a.cat/2', 'Família', 'Família']);
     expect(h.replace(/<\/li>/g, '|').replace(/<[^>]+>/g, '')).toBe('Índex 1|Índex 2|Família|Família|');
+  });
+});
+
+describe('enllaços dins de les notes', () => {
+  it('fa clicable cada adreça i escapa la resta', () => {
+    const h = textHtml('Natalio <b>, n. 1841. https://www.familysearch.org/es/tree/person/details/AAAA-111\nMaría. https://x.cat/a.');
+    expect(h).toContain('Natalio &lt;b&gt;, n. 1841. <a href="https://www.familysearch.org/es/tree/person/details/AAAA-111"');
+    expect(h).toContain('>familysearch.org</a>');
+    expect(h).toContain('href="https://x.cat/a"');
+    expect(h.split('<a ').length).toBe(3);
   });
 });

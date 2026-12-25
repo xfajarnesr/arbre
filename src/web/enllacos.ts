@@ -12,10 +12,8 @@ function neta(u: string): string {
 const web = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/[/?#].*$/, '');
 const a = (u: string, text: string) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">${esc(text)}</a>`;
 
-/** Una font com a HTML segur. */
-export function fontHtml(f: string): string {
-  const sol = f.trim().match(/^(?:(.+?)\s*[:·—–-]?\s+)?(https?:\/\/\S+)$/i);
-  if (sol && neta(sol[2]) === sol[2] && !/https?:\/\//i.test(sol[1] ?? '')) return a(sol[2], sol[1]?.trim() || web(sol[2]));
+/** Un text amb les adreces de dins clicables (es veu el nom del lloc web). Serveix per a les notes. */
+export function textHtml(f: string): string {
   let out = '', i = 0;
   for (const m of f.matchAll(URL_RE)) {
     const u = neta(m[0]);
@@ -23,6 +21,13 @@ export function fontHtml(f: string): string {
     i = m.index + u.length;
   }
   return out + esc(f.slice(i));
+}
+
+/** Una font com a HTML segur. */
+export function fontHtml(f: string): string {
+  const sol = f.trim().match(/^(?:(.+?)\s*[:·—–-]?\s+)?(https?:\/\/\S+)$/i);
+  if (sol && neta(sol[2]) === sol[2] && !/https?:\/\//i.test(sol[1] ?? '')) return a(sol[2], sol[1]?.trim() || web(sol[2]));
+  return textHtml(f);
 }
 
 /** Les fonts d'una fitxa. Si dues amb enllaç es diuen igual, es numeren per distingir-les. */

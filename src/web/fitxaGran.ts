@@ -3,7 +3,7 @@
 // fitxa gran de l'altra persona (i el mapa la segueix); «Edita» obre la finestra d'edició a sobre.
 import type { InfoPersona } from '../viewer/main';
 import { esc } from '../viz/theme';
-import { fontsHtml } from './enllacos';
+import { fontsHtml, textHtml } from './enllacos';
 import { dadesFitxaGran, type DadesFG, type LlocFG, type TipusLloc } from './fitxaGranDades';
 import { MAX_FOTOS_TIPUS } from '../edit/protocol';
 import { tintaSobre } from '../viewer/estadistiques';
@@ -261,7 +261,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
   }
   function notes(d: DadesFG) {
     if (!d.notes.length) return '';
-    return bloc('notes', 'Notes', d.notes.map((n) => `<article class="notag">${n.titol ? `<h4>${esc(n.titol)}</h4>` : ''}<p class="notes">${esc(n.text)}</p></article>`).join(''), pot(d.id) ? mes('nota', 'Nota') : '');
+    return bloc('notes', 'Notes', d.notes.map((n) => `<article class="notag">${n.titol ? `<h4>${esc(n.titol)}</h4>` : ''}<p class="notes">${textHtml(n.text)}</p></article>`).join(''), pot(d.id) ? mes('nota', 'Nota') : '');
   }
   /** El que encara no té: una sola fila de «+» en lloc d'apartats buits. */
   function falta(d: DadesFG) {
