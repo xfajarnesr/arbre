@@ -62,6 +62,11 @@ describe('una branca molt més gran que la resta', () => {
     expect(Math.abs(x('pP') - x('mP'))).toBeLessThan(700);
     expect(Math.min(...md.persones.filter((p) => /^[pm]\d_/.test(p.id)).map((p) => p.x))).toBeGreaterThan(x('mP'));
   });
+  it('a la branca, el pare sempre queda a l’esquerra i la mare a la dreta', () => {
+    const parelles = md.unions.filter((u) => /^u\d_/.test(u.id) && u.p.length === 2);
+    expect(parelles.length).toBeGreaterThan(20);
+    for (const u of parelles) expect(x(u.p.find((q) => q.startsWith('p'))!)).toBeLessThan(x(u.p.find((q) => q.startsWith('m'))!));
+  });
   it('és estable: amb les decisions desades i en mode incremental surt el mateix', () => {
     const pos = (m: typeof md) => Object.fromEntries(m.persones.map((p) => [p.id, Math.round(p.x)]));
     expect(pos(mapDataDe(t, decisions, false).md)).toEqual(pos(md));

@@ -899,22 +899,12 @@ function brancaGran(t: Tree, arrel: string): { z: string; cami: string[]; gent: 
 }
 
 /**
- * La branca gran creix cap a la dreta des de Z: cada parella té al costat esquerre la família més petita (així
- * els cònjuges queden a prop) i tot es col·loca per contorns, de manera que cap línia no se'n creua cap altra.
+ * La branca gran creix cap a la dreta des de Z: el pare sempre a l'esquerra i la mare a la dreta, de manera que
+ * la línia del primer cognom puja pel costat esquerre. Tot es col·loca per contorns i cap línia no se'n creua cap altra.
  */
 function dibuixaBranca(c: Ctx, z: string): Shape {
   const { idx, t, o } = c;
   const d = o.fitxaW + o.sepParella;
-  const pes = new Map<string, number>();
-  const pesDe = (id: string): number => {
-    let n = pes.get(id);
-    if (n === undefined) {
-      const u = idx.origen.get(id);
-      n = u ? t.unions[u].fills.length + t.unions[u].parella.reduce((a, q) => a + (t.persones[q] ? pesDe(q) : 0), 0) : 1;
-      pes.set(id, n);
-    }
-    return n;
-  };
   const puja = (id: string): Shape => {
     c.placed.add(id);
     c.bloc[id] = id;
@@ -926,7 +916,7 @@ function dibuixaBranca(c: Ctx, z: string): Shape {
     const germans = t.unions[u].fills.filter((k) => k !== id && !c.placed.has(k)).map((k) => descTree(c, k, 1, id));
     const fila = row([base, ...germans], o.sepGermans, o.sepBarres, c.avisos, `germans de ${fullName(t, id)}`);
     const xs = t.unions[u].fills.map((k) => fila.px.get(k)).filter((x): x is number => x !== undefined);
-    const ps = orderedParents(c, u).filter((q) => t.persones[q]).sort((a, b) => pesDe(a) - pesDe(b));
+    const ps = orderedParents(c, u).filter((q) => t.persones[q]); // pare a l'esquerra, mare a la dreta: els cognoms es llegeixen en ordre
     if (!ps.length) return fila;
     const r = c.gen[ps[0]];
     const out = new Shape().absorb(fila);
