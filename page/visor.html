@@ -81,6 +81,13 @@ body:not(.llest) #map { opacity:0; }
 .p { cursor:pointer; }
 .halo { display:none; fill:none; stroke-width:6; }
 .hid { display:none !important; }
+/* La mateixa persona a dos llocs del mapa: pastilla «×2» i línia de punts entre les dues fitxes */
+.x2 rect { fill:#5B2BB5; stroke:#fff; stroke-width:2; } .x2 text { font:700 14px 'Overpass', sans-serif; fill:#fff; }
+#map.far .x2 { display:none; }
+#bessons { pointer-events:none; } #bessons path { fill:none; stroke:#5B2BB5; stroke-width:4; stroke-dasharray:1 10; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+#bessons path.sota { stroke:#fff; stroke-width:9; stroke-dasharray:none; opacity:.75; }
+#map .p.besso .halo { display:block; stroke:#5B2BB5; stroke-width:8; } #map.focusing .p.besso { opacity:1; }
+#map.far .p.besso { display:inline; } #map.far .p.besso .n { display:none; } #map.far .p.besso .m { display:inline; }
 
 /* Mode focus: la resta s'atenua; les connexions s'il·luminen segons la distància */
 #map.focusing .p:not([data-f]) { opacity:.13; }

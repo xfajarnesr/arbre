@@ -2,7 +2,7 @@
 // El visor no recalcula la disposició: rep posicions, traçats, llinatges i bandes, i només pinta.
 import { indexTree, parentsOf } from '../analysis/graph';
 import type { LayoutResult } from '../layout/columnBlocks';
-import { treeForRouting } from '../layout/columnBlocks';
+import { capDeColumna, treeForRouting } from '../layout/columnBlocks';
 import type { Person, Point, TreeFile } from '../model/types';
 import { routeLayout, type RouteOptions } from '../render/route';
 import { mortesSegures } from './mortes';
@@ -95,6 +95,8 @@ export interface MapData {
   arbre: string;
   nom: string;
   arrel: string;
+  /** De qui són els quatre avis dels colors, si no és l'arrel (l'altre progenitor no té família en aquest arbre). */
+  cap?: string;
   card: { w: number; h: number };
   altFila: number;
   bounds: { x0: number; y0: number; x1: number; y1: number };
@@ -141,7 +143,8 @@ function quantile(xs: number[], q: number) {
 }
 
 /**
- * Llinatge: la línia d'un dels besavis de l'arrel (generació −3), per cognom.
+ * Llinatge: la línia d'un dels besavis de l'arrel (generació −3), per cognom: un color per avi i un to per besavi.
+ * Si un dels pares de l'arrel no té família a l'arbre, els avis i besavis són els de l'altre, i ell en pren el color.
  * - Columna per sobre de −3: la línia del besavi del qual descendeix.
  * - Columna de −2 cap avall: la línia del pare, pujant fins a −3 (la línia del cognom).
  * - Blocs col·laterals i cònjuges fulla: la de la persona de la columna de la qual pengen.
@@ -161,23 +164,26 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
     const ps = parentsOf(t, idx, id).filter((p) => col.has(p));
     return ps.find((p) => t.persones[p].sexe === 'M') ?? ps[0];
   };
+  const cap = capDeColumna(t, idx, r.arrel);
+  const sobreCap = new Set([cap]);
+  for (const id of sobreCap) for (const p of parentsOf(t, idx, id)) if (col.has(p)) sobreCap.add(p);
   const minG = Math.min(...r.columna.map((id) => gen[id]));
-  const nivell = Math.max(minG, -3);
+  const nivell = Math.max(minG, gen[cap] - 3);
   const line = new Map<string, string>(); // persona de la columna → besavi
   for (const id of r.columna) {
-    let c = id;
+    let c = sobreCap.has(id) ? id : cap;
     if (gen[c] <= nivell) while (gen[c] < nivell && colChild.has(c)) c = colChild.get(c)!;
     else while (gen[c] > nivell && father(c)) c = father(c)!;
     line.set(id, c);
   }
-  // Ordre dels besavis: d'esquerra a dreta segons la x (columna patern → matern).
-  const besavis = [...new Set(line.values())].sort((a, b) => layout.persones[a].x - layout.persones[b].x);
   const quartDe = (b: string) => {
     // avi/àvia de l'arrel: fill del besavi a la columna
-    const avi = colChild.get(b) ?? b;
-    return avi;
+    return gen[b] === nivell ? (colChild.get(b) ?? b) : b;
   };
-  const avis = [...new Set(besavis.map(quartDe))].sort((a, b) => layout.persones[a].x - layout.persones[b].x);
+  // Ordre: els avis d'esquerra a dreta segons la x i, dins de cada avi, els seus besavis (els dos tons del color).
+  const x = (id: string) => layout.persones[id].x;
+  const besavis = [...new Set(line.values())].sort((a, b) => x(quartDe(a)) - x(quartDe(b)) || x(a) - x(b));
+  const avis = [...new Set(besavis.map(quartDe))];
   const llinatges: VLineage[] = besavis.map((b) => {
     const avi = quartDe(b);
     const germans = besavis.filter((x) => quartDe(x) === avi);
@@ -262,5 +268,5 @@ export function buildMapData(t: TreeFile, r: LayoutResult, ro: Partial<RouteOpti
 
   const xs = persones.map((p) => p.x);
   const bounds = { x0: Math.min(...xs) - ro.cardW, x1: Math.max(...xs) + ro.cardW, y0: bands[0].y0, y1: bands[bands.length - 1].y1 };
-  return { arbre: t.id, nom: t.nom, arrel: r.arrel, card: { w: ro.cardW, h: ro.cardH }, altFila, bounds, persones, unions, links, bands, llinatges, blocs, ...(motor ? { motor } : {}) };
+  return { arbre: t.id, nom: t.nom, arrel: r.arrel, ...(cap !== r.arrel ? { cap } : {}), card: { w: ro.cardW, h: ro.cardH }, altFila, bounds, persones, unions, links, bands, llinatges, blocs, ...(motor ? { motor } : {}) };
 }

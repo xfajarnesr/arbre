@@ -36,22 +36,22 @@ export const entremig = (a: Linia, b: Linia, t: number): Linia => a.map((p, k) =
  */
 export function camins(md: MapData): string[][] {
   const per = new Map(md.persones.map((p) => [p.id, p]));
-  const arrel = per.get(md.arrel);
+  const arrel = per.get(md.cap ?? md.arrel);
   if (!arrel) return [];
   const fillDe = new Map<string, string>();
   for (const u of md.unions) {
-    const f = u.f.find((x) => per.get(x)?.col || x === md.arrel);
+    const f = u.f.find((x) => per.get(x)?.col || x === arrel.id);
     if (f) for (const p of u.p) if (per.get(p)?.col && !fillDe.has(p)) fillDe.set(p, f);
   }
   const perLlinatge = md.llinatges.map((_, i) => {
     const dalt = md.persones.filter((p) => p.col && !p.pr && p.ll === i && p.g >= arrel.g - 3 && p.g <= arrel.g).sort((a, b) => a.g - b.g)[0] ?? arrel;
     const c = [dalt.id];
-    while (c[c.length - 1] !== md.arrel && c.length < 4) {
+    while (c[c.length - 1] !== arrel.id && c.length < 4) {
       const f = fillDe.get(c[c.length - 1]);
       if (!f) break;
       c.push(f);
     }
-    if (c[c.length - 1] !== md.arrel) c.push(md.arrel);
+    if (c[c.length - 1] !== arrel.id) c.push(arrel.id);
     while (c.length < 4) c.unshift(c[0]);
     return c.slice(-4);
   });

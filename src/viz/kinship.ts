@@ -114,8 +114,14 @@ export class KinshipIndex {
   readonly p = new Map<string, KPerson>();
   readonly u = new Map<string, KUnion>();
   constructor(g: KGraph) {
-    for (const x of g.persones) if (!x.pr) this.p.set(x.id, x);
-    for (const x of g.unions) this.u.set(x.id, x);
+    const real = new Map<string, string>();
+    for (const x of g.persones) {
+      if (x.pr) real.set(x.id, x.pr);
+      else this.p.set(x.id, x);
+    }
+    // Una fitxa repetida és la mateixa persona: el parentiu no s'hi talla.
+    const r = (ids: string[]) => ids.map((id) => real.get(id) ?? id);
+    for (const x of g.unions) this.u.set(x.id, real.size ? { ...x, p: r(x.p), f: r(x.f) } : x);
   }
   pares(id: string) {
     const o = this.p.get(id)?.o;

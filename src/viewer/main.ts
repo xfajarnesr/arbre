@@ -123,6 +123,8 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   let nivell: 'far' | 'mid' | 'near' = 'mid';
   let focus: string | null = null;
   let abast = 3;
+  /** Quina de les fitxes d'una persona repetida s'està mirant. */
+  let fitxaVista = '';
   let triantParentiu: string | null = null;
   let parentiu: { a: string; b: string; k: Kinship } | null = null;
   const plegats = new Set<string>();
@@ -142,14 +144,27 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   const fitxesFetes = new Map<string, string>();
   let fotos = new Map<string, string>();
   const fotoDe = (p: VPerson) => fotos.get(p.pr ?? p.id);
+  /** Fitxes repetides (la mateixa persona a dos llocs del mapa): persona → totes les seves fitxes. */
+  let bessons = new Map<string, string[]>();
+  const indexaBessons = () => {
+    bessons = new Map();
+    for (const p of md.persones) if (p.pr) bessons.set(p.pr, [...(bessons.get(p.pr) ?? [p.pr]), p.id]);
+  };
+  indexaBessons();
+  const realDe = (id: string) => byId.get(id)?.pr ?? id;
+  const fitxesDe = (id: string) => bessons.get(realDe(id)) ?? [id];
   function dinsFitxa(p: VPerson) {
-    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.ll, ESTIL.edat && textEdat(p), fotoDe(p)]);
+    const k = JSON.stringify([p.n, p.c1, p.c2, p.s, p.a, p.b, p.d, p.l, p.ll, ESTIL.edat && textEdat(p), fotoDe(p), bessons.get(realDe(p.id))?.length]);
     let h = fitxesFetes.get(k);
     if (h === undefined) fitxesFetes.set(k, (h = dinsFitxaNova(p)));
     return h;
   }
   function dinsFitxaNova(p: VPerson) {
-    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure, fotoDe(p))}</g><g class="m">${cardMid(p, CW, measure)}</g>`;
+    return `<rect class="halo" x="${-CW / 2 - 6}" y="${-CH / 2 - 6}" width="${CW + 12}" height="${CH + 12}" rx="${p.s === 'F' ? 14 : 3}"/>` + `<g class="n">${cardNear(p, CW, CH, measure, fotoDe(p))}</g><g class="m">${cardMid(p, CW, measure)}</g>` + marcaBesso(p);
+  }
+  function marcaBesso(p: VPerson) {
+    const n = bessons.get(realDe(p.id))?.length;
+    return n ? `<g class="x2" transform="translate(${CW / 2 - 4},${-CH / 2})"><title>És la mateixa persona: surt ${n} cops al mapa</title><rect x="-16" y="-12" width="32" height="24" rx="12"/><text y="5" text-anchor="middle">×${n}</text></g>` : '';
   }
 
   function construeix() {
@@ -164,7 +179,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     });
     h.push('</g><g id="people">');
     for (const p of md.persones) h.push(`<g class="p" id="p-${esc(p.id)}" data-id="${esc(p.id)}" style="transform:translate(${p.x}px,${p.y}px)">${dinsFitxa(p)}</g>`);
-    h.push('</g><g id="badges"></g><g id="farlabels"></g>');
+    h.push('</g><g id="badges"></g><g id="farlabels"></g><g id="bessons"></g>');
     world.innerHTML = h.join('');
     capes();
     pintaDivorcis();
@@ -272,6 +287,13 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   // ---- Vista: zoom i desplaçament -----------------------------------------------------------
   const wrap = $<HTMLDivElement>('#mapwrap');
   let raf = 0;
+  // Passar el ratolí per una fitxa repetida ensenya on és l'altra (als aparells tàctils, en tocar-la).
+  svg.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || ptrs.size) return;
+    const id = ((e.target as Element).closest('.p') as SVGGElement | null)?.dataset.id;
+    pintaBessons(id && bessons.has(realDe(id)) ? id : focus);
+  });
+  svg.addEventListener('pointerleave', () => pintaBessons(focus));
   const kMin = () => Math.min(wrap.clientWidth / (md.bounds.x1 - md.bounds.x0), wrap.clientHeight / (md.bounds.y1 - md.bounds.y0)) * 0.9;
   const K_MAX = 2.5;
   function aplica() {
@@ -513,21 +535,45 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     e.setAttribute('data-f', String(d));
     marcats.push(e);
   }
+  /** Uneix amb una línia de punts les fitxes d'una mateixa persona i les ressalta. */
+  let bessonsVistos = '';
+  function pintaBessons(id: string | null) {
+    const g = document.getElementById('bessons');
+    if (!g) return;
+    const ids = id ? (bessons.get(realDe(id)) ?? []).filter((x) => !amagades.has(x)) : [];
+    const clau = ids.length > 1 ? ids.join() : '';
+    if (clau === bessonsVistos && (!clau || g.childNodes.length)) return;
+    bessonsVistos = clau;
+    svg.querySelectorAll('.p.besso').forEach((e) => e.classList.remove('besso'));
+    g.innerHTML = '';
+    if (!clau) return;
+    const ps = ids.map((x) => byId.get(x)!).sort((a, b) => a.x - b.x);
+    ps.forEach((p) => pEl(p.id)?.classList.add('besso'));
+    g.innerHTML = ps
+      .slice(1)
+      .map((b, i) => {
+        const a = ps[i], w = b.x - a.x, dalt = Math.min(a.y, b.y) - CH / 2 - Math.max(60, Math.min(420, w * 0.14));
+        const d = `M${a.x},${a.y - CH / 2}C${r1(a.x + w * 0.2)},${r1(dalt)} ${r1(b.x - w * 0.2)},${r1(dalt)} ${b.x},${b.y - CH / 2}`;
+        return `<path class="sota" d="${d}"/><path d="${d}"/>`;
+      })
+      .join('');
+  }
   function aplicaFocus() {
     netejaMarques();
+    pintaBessons(focus);
     if (parentiu) {
       svg.classList.add('focusing');
       const cami = parentiu.k.cami;
-      cami.forEach((id, i) => marca(pEl(id), i === 0 || i === cami.length - 1 ? 0 : 1));
+      cami.forEach((id, i) => fitxesDe(id).forEach((x) => marca(pEl(x), i === 0 || i === cami.length - 1 ? 0 : 1)));
       // Línies del camí: entre dues persones consecutives, les de la unió que les uneix.
       for (let i = 0; i + 1 < cami.length; i++) {
         const [x, y] = [cami[i], cami[i + 1]];
-        for (const u of md.unions) {
+        for (const u of kin.u.values()) {
           const tx = u.p.includes(x) || u.f.includes(x), ty = u.p.includes(y) || u.f.includes(y);
           if (!(tx && ty)) continue;
           for (const li of linksU.get(u.id) ?? []) {
             const l = md.links[li];
-            if (l.p === x || l.p === y || l.t === 'b') marca(lEl(li), 1);
+            if (realDe(l.p) === x || realDe(l.p) === y || l.t === 'b') marca(lEl(li), 1);
           }
         }
       }
@@ -536,12 +582,13 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (!focus) return;
     svg.classList.add('focusing');
     const d = kin.distancies(focus, abast);
-    for (const [id, k] of d) marca(pEl(id), k);
+    for (const [id, k] of d) for (const x of fitxesDe(id)) marca(pEl(x), k);
     md.links.forEach((l, i) => {
-      const dp = d.get(l.p);
+      const lp = realDe(l.p);
+      const dp = d.get(lp);
       if (dp === undefined) return;
-      const u = md.unions.find((x) => x.id === l.u);
-      const altres = l.t === 'f' ? u?.p ?? [] : [...(u?.p ?? []).filter((x) => x !== l.p), ...(u?.f ?? [])];
+      const u = kin.u.get(l.u);
+      const altres = l.t === 'f' ? u?.p ?? [] : [...(u?.p ?? []).filter((x) => x !== lp), ...(u?.f ?? [])];
       const da = Math.min(...altres.map((x) => d.get(x) ?? Infinity));
       if (da === Infinity) return;
       marca(lEl(i), Math.max(dp, da));
@@ -582,6 +629,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (opts.detall && real === focus && document.body.classList.contains('ambeditor')) return;
     const mateixa = real === focus;
     focus = real;
+    fitxaVista = id;
     parentiu = null;
     const p = byId.get(real)!;
     const ll = md.llinatges[p.ll];
@@ -591,6 +639,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
       `<p>${esc(meta(p) || 'Sense dates ni lloc')}</p><p class="gn">${esc(genNom(p.g))}, llinatge ${esc(ll?.nom ?? '')}${p.col ? ', avantpassat directe' : ''}</p></div>` +
       `<div class="accions">${opts.fitxaGran ? '<button data-acc="fitxagran" class="principal" title="Fitxa gran: fotos, cases, família i llocs">Fitxa</button>' : ''}<button data-acc="parentiu">Parentiu amb…</button><button data-acc="centra">Centra</button><button data-acc="ventall">Ventall</button>` +
       (bl ? `<button data-acc="plega" data-bl="${esc(bl.id)}" title="${plegats.has(bl.id) ? 'Torna a mostrar' : 'Amaga'} els descendents d’aquesta branca (queda un «+N»)">${plegats.has(bl.id) ? 'Mostra' : 'Amaga'} la branca ${esc(bl.nom)}</button>` : '') +
+      (bessons.has(real) ? `<button data-acc="besso" title="Surt ${bessons.get(real)!.length} cops al mapa: és la mateixa persona">Ves a l’altra fitxa</button>` : '') +
       `</div><label class="abast">Il·lumina fins a <select id="abast">${[1, 2, 3, 4, 5].map((n) => `<option${n === abast ? ' selected' : ''}>${n}</option>`).join('')}</select> passos</label>` +
       (opts.detall ? '<div id="detall"></div>' : llista('Pares', kin.pares(real)) + llista('Parelles', kin.conjuges(real)) + llista('Germans', kin.germans(real)) + llista('Fills', kin.fills(real)));
     opts.detall?.pinta($('#detall'), real, { chip, llista, pares: (i) => kin.pares(i), germans: (i) => kin.germans(i), fills: (i) => kin.fills(i), amplia });
@@ -637,6 +686,12 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     if (acc === 'fitxagran' && focus) opts.fitxaGran?.(focus);
     if (acc === 'plega') plega((t.closest('[data-acc]') as HTMLElement).dataset.bl!, true);
     if (acc === 'inverteix' && parentiu) mostraParentiu(parentiu.b, parentiu.a);
+    if (acc === 'besso' && focus) {
+      const fs = fitxesDe(focus);
+      fitxaVista = fs[(fs.indexOf(fitxaVista) + 1) % fs.length];
+      const q = byId.get(fitxaVista)!;
+      centra(q.x, q.y, Math.max(view.k, 0.6));
+    }
     if (acc === 'centra-cami' && parentiu) encaixa(parentiu.k.cami);
     if (acc === 'tanca') tancaPanel();
   });
@@ -960,6 +1015,7 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
     blocDe = new Map();
     for (const b of blocs) for (const id of b.membres) blocDe.set(id, b);
     indexaLinks();
+    indexaBessons();
     base = snapshot(md);
     basePts = md.links.map((l) => l.pts);
     abansX = md.persones.map((p) => p.x);

@@ -627,7 +627,7 @@ function columnOf(t: Tree, idx: Index, root: string) {
  * cap altra unió), és una parella com qualsevol altra: la columna surt de l'altre progenitor i la família de l'arrel
  * es col·loca com la dels seus germans. Així la parella queda junta, i no una a cada banda de tots els cosins.
  */
-function capDeColumna(t: Tree, idx: Index, root: string): string {
+export function capDeColumna(t: Tree, idx: Index, root: string): string {
   let z = root;
   for (;;) {
     const ps = (t.unions[idx.origen.get(z) ?? '']?.parella ?? []).filter((p) => t.persones[p]);

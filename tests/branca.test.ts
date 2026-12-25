@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { computeGenerations } from '../src/analysis/generations';
 import type { Person, Sex, Tree, TreeFile } from '../src/model/types';
 import { mapDataDe, mapDataIncremental } from '../src/viz/dades';
+import { KinshipIndex } from '../src/viz/kinship';
+import { camins } from '../src/web/liniesEntrada';
 
 function arbre(unions: Record<string, [string[], string[]]>, arrel: string): TreeFile {
   const persones: Record<string, Person> = {};
@@ -89,5 +91,38 @@ describe('avantpassats comuns', () => {
     const x = (id: string) => md.persones.find((p) => p.id === id)!.x;
     expect(md.persones.length).toBe(6);
     expect((x('pA') - x('mD')) * (x('pB') - x('mD'))).toBeLessThan(0);
+  });
+});
+
+describe('colors: un per avi i un to per besavi', () => {
+  // el pare de R no té família a l'arbre: els avis són els de la mare
+  const u: Record<string, [string[], string[]]> = {
+    u0: [['pX', 'mY'], ['R', 'S']], u1: [['pA', 'mA'], ['mY', 'pT']],
+    u2: [['pB1', 'mB1'], ['pA']], u3: [['pB2', 'mB2'], ['mA']],
+    c1: [['pC1', 'mC1'], ['pB1']], c2: [['pC2', 'mC2'], ['mB1']], c3: [['pC3', 'mC3'], ['pB2']], c4: [['pC4', 'mC4'], ['mB2']],
+  };
+  const { md } = mapDataDe(arbre(u, 'R'), undefined, true);
+  const ll = (id: string) => md.persones.find((p) => p.id === id)!.ll;
+  it('amb un progenitor sense família, els colors són els dels avis de l’altre', () => {
+    expect(md.cap).toBe('mY');
+    expect(md.llinatges.length).toBe(8);
+    // cada avi, dos tons consecutius: parell i senar de la paleta
+    expect(md.llinatges.map((l) => [l.quart, l.sub])).toEqual([0, 1, 2, 3].flatMap((q) => [[q, 0], [q, 1]]));
+    for (const [a, b] of [['pC1', 'mC1'], ['pC2', 'mC2'], ['pC3', 'mC3'], ['pC4', 'mC4']]) expect(Math.floor(ll(a) / 2)).toBe(Math.floor(ll(b) / 2));
+    expect(ll('pB1')).toBe(ll('pC1'));
+  });
+  it('qui no té família a l’arbre no estrena cap color: pren el de la seva parella', () => {
+    for (const id of ['pX', 'R', 'S']) expect(ll(id)).toBe(ll('mY'));
+  });
+  it('les línies de l’entrada surten dels vuit besavis', () => {
+    expect(new Set(camins(md).map((c) => c[0])).size).toBe(8);
+  });
+});
+
+describe('fitxes repetides', () => {
+  it('el parentiu i els veïns travessen la fitxa repetida', () => {
+    const k = new KinshipIndex({ persones: [{ id: 'A', s: 'M', u: ['u'] }, { id: 'A@u', pr: 'A', s: 'M' }, { id: 'B', s: 'F', u: ['u'] }, { id: 'C', s: 'M', o: 'u' }], unions: [{ id: 'u', p: ['A@u', 'B'], f: ['C'] }] } as never);
+    expect(k.pares('C')).toEqual(['A', 'B']);
+    expect(k.conjuges('A')).toEqual(['B']);
   });
 });
