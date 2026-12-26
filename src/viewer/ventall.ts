@@ -1,7 +1,9 @@
 // Ventall d'ascendents (4.4): la persona al centre i, en anells, els seus avantpassats directes (pares, avis,
 // besavis…). Cada anell és una generació; la meitat esquerra és la branca del pare i la dreta, la de la mare.
 // Colors dels llinatges del mapa (els de la configuració). Els buits marquen avantpassats que falten.
-import type { MapData, VPerson } from '../viz/mapData';
+// 26/12: si una persona també és a un altre arbre, el ventall hi continua (src/viz/arbresUnits.ts).
+import type { VPerson } from '../viz/mapData';
+import type { Unio } from '../viz/arbresUnits';
 import { anysPersona, esc, fit, FONT, INK, INK_SOFT, mix, nomComplet, PALETTE, textOn, type Measure } from '../viz/theme';
 
 export interface Segment {
@@ -55,9 +57,8 @@ function arc(r1: number, r2: number, a1: number, a2: number) {
 }
 
 /** SVG del ventall centrat a (0,0). */
-export function ventallSvg(md: MapData, centre: string, generacions: number, pares: (id: string) => string[], m: Measure, o: { fontCss?: string; titol?: string } = {}) {
-  const byId = new Map(md.persones.filter((p) => !p.pr).map((p) => [p.id, p]));
-  const segs = ascendents(centre, generacions, pares, (id) => byId.get(id)?.s ?? 'U');
+export function ventallSvg(u: Pick<Unio, 'persona' | 'pares'>, centre: string, generacions: number, m: Measure, o: { fontCss?: string; titol?: string } = {}) {
+  const segs = ascendents(centre, generacions, u.pares, (id) => u.persona(id)?.s ?? 'U');
   const maxK = Math.max(1, ...segs.map((s) => s.k));
   const R = radi(maxK);
   const h: string[] = [];
@@ -70,10 +71,10 @@ export function ventallSvg(md: MapData, centre: string, generacions: number, par
     // de baix (π) cap a l'esquerra i amunt: pare a l'esquerra, mare a la dreta
     const a1 = Math.PI + s.i * pas, a2 = a1 + pas;
     const r1 = radi(s.k - 1), r2 = radi(s.k);
-    const p = s.id ? byId.get(s.id) : undefined;
+    const p = s.id ? u.persona(s.id) : undefined;
     const c = p ? PALETTE[p.ll] ?? '#888' : '#ffffff';
     h.push(
-      `<path class="seg${p ? '' : ' buit'}"${p ? ` data-id="${esc(p.id)}"` : ''} d="${arc(r1 + 1, r2 - 1, a1 + 0.004, a2 - 0.004)}" fill="${p ? mix(c, '#ffffff', 0.62) : '#ffffff'}" stroke="${p ? c : '#B9A6EA'}" stroke-width="${p ? 1.5 : 1.2}"${p ? '' : ' stroke-dasharray="4 3"'}>` +
+      `<path class="seg${p ? '' : ' buit'}"${p ? ` data-id="${esc(s.id!)}"` : ''} d="${arc(r1 + 1, r2 - 1, a1 + 0.004, a2 - 0.004)}" fill="${p ? mix(c, '#ffffff', 0.62) : '#ffffff'}" stroke="${p ? c : '#B9A6EA'}" stroke-width="${p ? 1.5 : 1.2}"${p ? '' : ' stroke-dasharray="4 3"'}>` +
         `<title>${esc(p ? `${nomComplet(p)}${anysPersona(p) ? ` (${anysPersona(p)})` : ''}` : 'Desconegut')}</title></path>`,
     );
     if (!p) continue;
@@ -110,7 +111,7 @@ export function ventallSvg(md: MapData, centre: string, generacions: number, par
       });
     }
   }
-  const pc = byId.get(centre)!;
+  const pc = u.persona(centre)!;
   const cc = PALETTE[pc.ll] ?? '#888';
   h.push(`<circle class="seg" data-id="${esc(centre)}" r="${R0 - 2}" fill="${cc}"><title>${esc(nomComplet(pc))}</title></circle>`);
   const tc = textOn(cc);
@@ -133,17 +134,22 @@ export function ventallSvg(md: MapData, centre: string, generacions: number, par
       h.join('') +
       peus +
       `</svg>`,
+    segs,
     coneguts: segs.filter((s) => s.id).length,
     generacions: maxK,
   };
 }
 
 export interface OpcionsVentall {
-  md(): MapData;
-  pares(id: string): string[];
+  /** Id de l'arbre obert (per al nom del fitxer). */
+  arbre(): string;
+  /** L'arbre obert sol (surt a l'instant). */
+  unio(): Unio;
+  /** El mateix amb els altres arbres on també hi ha aquesta gent, si n'hi ha i l'aparell els pot obrir. */
+  completa?(): Promise<Unio> | undefined;
   measure: Measure;
   fontCss?: string;
-  obreAlMapa(id: string): void;
+  obreAlMapa(on: ReturnType<Unio['on']>): void;
 }
 
 /** Pantalla del ventall. `obre(id)` el mostra per a aquesta persona. */
@@ -171,22 +177,25 @@ export function creaVentall(o: OpcionsVentall) {
     /* res */
   }
   let seleccionat: string | null = null;
+  let u: Unio;
+  let buscant = false;
+  let tanda = 0;
 
   function pinta() {
-    const md = o.md();
-    const p = md.persones.find((x) => x.id === centre && !x.pr);
+    const p = u.persona(centre);
     if (!p) return;
     sel.value = String(gens);
     capa.querySelector('h2')!.textContent = `Ventall d’ascendents de ${nomComplet(p)}`;
-    const v = ventallSvg(md, centre, gens, o.pares, o.measure);
+    const v = ventallSvg(u, centre, gens, o.measure);
+    const falten = !buscant && [centre, ...v.segs.flatMap((s) => (s.id && s.k < gens ? [s.id] : []))].some((id) => u.falten(id).length);
     lienzo.innerHTML = v.svg.replace(/ width="[\d.]+" height="[\d.]+"/, '');
     zoom = { k: 1, x: 0, y: 0 };
     aplicaZoom();
     const possibles = 2 ** (v.generacions + 1) - 2;
     peu.innerHTML =
       seleccionat && seleccionat !== centre
-        ? accionsDe(md, seleccionat)
-        : `${v.coneguts} avantpassats coneguts de ${possibles} possibles en ${v.generacions} generacions. Toca una persona per centrar-hi el ventall o veure-la al mapa; amb dos dits o la roda, s’apropa.`;
+        ? accionsDe(seleccionat)
+        : `${v.coneguts} avantpassats coneguts de ${possibles} possibles en ${v.generacions} generacions. Toca una persona per centrar-hi el ventall o veure-la al mapa; amb dos dits o la roda, s’apropa.${buscant ? ' <b>Buscant la resta de la família a l’altre arbre…</b>' : falten ? ' Una part de la família és en un altre arbre que no s’ha pogut obrir: cal tenir-ne el codi en aquest aparell.' : ''}`;
   }
   // Zoom i desplaçament (roda, pessic amb dos dits, arrossegar; doble toc torna a l'inici).
   let zoom = { k: 1, x: 0, y: 0 };
@@ -235,15 +244,28 @@ export function creaVentall(o: OpcionsVentall) {
   lienzo.addEventListener('pointercancel', fi);
   lienzo.addEventListener('dblclick', () => ((zoom = { k: 1, x: 0, y: 0 }), aplicaZoom()));
 
-  function accionsDe(md: MapData, id: string) {
-    const p = md.persones.find((x) => x.id === id && !x.pr) as VPerson;
-    return `<b>${esc(nomComplet(p))}</b>${anysPersona(p) ? ` (${esc(anysPersona(p))})` : ''} <button class="boto" data-centra="${esc(id)}">Centra-hi el ventall</button><button class="boto" data-mapa="${esc(id)}">Mostra-la al mapa</button>`;
+  const botoMapa = (id: string) => {
+    const on = u.on(id);
+    return `<button class="boto" data-mapa="${esc(id)}">${on.local ? 'Mostra-la al mapa' : `Mostra-la a l’arbre ${esc(on.nom)}`}</button>`;
+  };
+  function accionsDe(id: string) {
+    const p = u.persona(id) as VPerson;
+    return `<b>${esc(nomComplet(p))}</b>${anysPersona(p) ? ` (${esc(anysPersona(p))})` : ''} <button class="boto" data-centra="${esc(id)}">Centra-hi el ventall</button>${botoMapa(id)}`;
   }
   function obre(id: string) {
     centre = id;
     seleccionat = null;
     capa.hidden = false;
+    u = o.unio();
+    const n = ++tanda;
+    const mes = o.completa?.();
+    buscant = !!mes;
     pinta();
+    mes?.then((x) => n === tanda && (u = x)).catch((e) => console.warn('Ventall: no s’ha pogut llegir l’altre arbre', e)).finally(() => {
+      if (n !== tanda) return;
+      buscant = false;
+      if (!capa.hidden) pinta();
+    });
     capa.querySelector<HTMLElement>('[data-tanca]')!.focus();
   }
   const tanca = () => (capa.hidden = true);
@@ -262,14 +284,13 @@ export function creaVentall(o: OpcionsVentall) {
     const b = t.closest<HTMLElement>('button');
     if (b?.hasAttribute('data-tanca')) return tanca();
     if (b?.dataset.centra) return ((centre = b.dataset.centra), (seleccionat = null), pinta());
-    if (b?.dataset.mapa) return (tanca(), o.obreAlMapa(b.dataset.mapa));
+    if (b?.dataset.mapa) return (tanca(), o.obreAlMapa(u.on(b.dataset.mapa)));
     if (b?.hasAttribute('data-svg')) {
-      const md = o.md();
-      const p = md.persones.find((x) => x.id === centre)!;
-      const { svg } = ventallSvg(md, centre, gens, o.pares, o.measure, { fontCss: o.fontCss, titol: `Ventall d’ascendents de ${nomComplet(p)}` });
+      const p = u.persona(centre)!;
+      const { svg } = ventallSvg(u, centre, gens, o.measure, { fontCss: o.fontCss, titol: `Ventall d’ascendents de ${nomComplet(p)}` });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      a.download = `ventall-${md.arbre}-${centre}.svg`;
+      a.download = `ventall-${o.arbre()}-${centre.replace(/[^\w-]+/g, '-')}.svg`;
       document.body.append(a);
       a.click();
       setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
@@ -281,7 +302,7 @@ export function creaVentall(o: OpcionsVentall) {
       lienzo.querySelectorAll('.seg.sel').forEach((x) => x.classList.remove('sel'));
       seg.classList.add('sel');
       seleccionat = id;
-      peu.innerHTML = id === centre ? `<b>${esc(nomComplet(o.md().persones.find((x) => x.id === id)!))}</b> és al centre. <button class="boto" data-mapa="${esc(id)}">Mostra-la al mapa</button>` : accionsDe(o.md(), id);
+      peu.innerHTML = id === centre ? `<b>${esc(nomComplet(u.persona(id)!))}</b> és al centre. ${botoMapa(id)}` : accionsDe(id);
     }
   });
   return { obre };

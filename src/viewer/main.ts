@@ -5,6 +5,7 @@ import type { Layout } from '../model/types';
 import type { DadesFitxa, MapData, VPerson } from '../viz/mapData';
 import { muntaConfiguracio } from './configuracio';
 import { creaVentall } from './ventall';
+import { uneixArbres, type Unio } from '../viz/arbresUnits';
 import { muntaMenuMobil } from './menuMobil';
 import { frase, KinshipIndex, type Kinship } from '../viz/kinship';
 import { posterSvg } from '../viz/poster';
@@ -28,6 +29,8 @@ export interface OpcionsVisor {
   exportacions?: { titol: string; desc: string; fes(): void | Promise<void> }[];
   /** 4.8: fitxa gran de la persona (botó «Fitxa» del panell i doble clic a la fitxa del mapa). */
   fitxaGran?: (id: string, dobleToc?: boolean) => void;
+  /** 26/12: el ventall de qui és en més d'un arbre (visor publicat). */
+  ventall?: { unio(md: MapData): Unio; completa(md: MapData): Promise<Unio> | undefined; obre(arbre: string, persona: string): void };
 }
 
 /** 4.8: el que el mapa sap d'una persona (generació, llinatge, color) per a la fitxa gran. */
@@ -947,11 +950,13 @@ export function iniciaVisor(md: MapData, opts: OpcionsVisor): Visor {
   }
   // ---- Ventall d'ascendents (4.4) -------------------------------------------------------------
   const ventall = creaVentall({
-    md: () => md,
-    pares: (id) => kin.pares(id),
+    arbre: () => md.arbre,
+    unio: () => opts.ventall?.unio(md) ?? uneixArbres({ id: md.arbre, nom: TITOL, md }),
+    completa: () => opts.ventall?.completa(md),
     measure,
     fontCss: opts.fontCss,
-    obreAlMapa: (id) => {
+    obreAlMapa: ({ arbre, persona: id, local }) => {
+      if (!local) return opts.ventall?.obre(arbre, id);
       selecciona(id);
       encaixa([id]);
     },

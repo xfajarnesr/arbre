@@ -8,7 +8,7 @@ import { extname, join, resolve } from 'node:path';
 import { carregaGas } from '../../src/node/gas';
 import type { Cell } from '../../src/sheet/schema';
 import { buildTabs } from '../../src/sheet/toSheet';
-import { arbreMida, arbreProva, LLOCS } from './arbreProva';
+import { arbreMare, arbreMida, arbreProva, LLOCS } from './arbreProva';
 
 const PORT = +(process.env.PORT ?? 8766);
 const RETARD = +(process.env.RETARD ?? 0);
@@ -16,12 +16,17 @@ const DIST = resolve(import.meta.dirname, '../../dist');
 /** MIDA=gran|petit: només per mirar les estadístiques (4.13b); prova.py fa servir l'arbre de sempre. */
 const MIDA = process.env.MIDA as 'gran' | 'petit' | undefined;
 const t = MIDA ? arbreMida(MIDA) : arbreProva();
+/** DOS=1: un segon arbre (la família de la Laia) que comparteix la parella i els fills, per a prova_ventall.py. */
+const dos = process.env.DOS ? arbreMare() : undefined;
+const deT = (noms: string) => Object.keys(t.persones).find((k) => t.persones[k].noms === noms)!;
 const fulls = buildTabs({
-  arbres: [{ id: t.id, arrel: t.arrel, tree: t }],
+  arbres: [{ id: t.id, arrel: t.arrel, tree: t }, ...(dos ? [{ id: dos.id, arrel: dos.arrel, tree: dos }] : [])],
   layouts: [],
   llocs: LLOCS.map((l) => ({ arbre: t.id, nom: l.nom, nomLocal: l.nom, ambit: l.ambit })),
   correccions: [],
-  enllacos: [],
+  enllacos: dos
+? ['Xavier', 'Laia', 'Pau', 'Jana'].map((n, i) => ({ id: `C${i + 1}`, propietari: t.id, membres: { [t.id]: deT(n), [dos.id]: Object.keys(dos.persones).find((k) => dos.persones[k].noms === n)! } }))
+    : [],
 }) as unknown as Record<string, Cell[][]>;
 // 4.2: com un full d'abans, sense les columnes noves: les ha d'afegir preparaFull (com al full de Google).
 for (const [tab, cols] of [['Persones', ['professio', 'mort_causa', 'biografia']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
@@ -55,7 +60,7 @@ const GEO: Record<string, { lat: number; lon: number }> = {
   'Sabadell, Vallès Occidental': { lat: 41.5486, lon: 2.1074 },
   'Caldas de Montbuy': { lat: 41.6334, lon: 2.1665 },
 };
-const CODIS = { edi: { nom: 'Editor', arbres: [t.id], rol: 'editor' }, lec: { nom: 'Lector', arbres: [t.id], rol: 'lector' } };
+const CODIS = { edi: { nom: 'Editor', arbres: [t.id], rol: 'editor' }, lec: { nom: 'Lector', arbres: [t.id], rol: 'lector' }, ...(dos ? { dos: { nom: 'Tots dos', arbres: [t.id, dos.id], rol: 'editor' } } : {}) };
 const gas = carregaGas(fulls, { CODIS: JSON.stringify(CODIS), FULL_ID: 'proves', ENTORN: 'proves' }, { geocodifica: (q) => GEO[q] ?? null });
 console.log((gas.preparaFull() as string[]).join('\n'));
 console.log((gas.ubicaLlocs() as string[]).join('\n'));

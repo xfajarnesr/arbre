@@ -141,7 +141,7 @@ export class Sessio {
   nomArbre(id: string): string {
     return this.arbresInfo.find((a) => a.id === id)?.nom ?? (id === this.arbre ? this.resposta.nom : this.config(`arbre.${id}.nom`) || id);
   }
-  private membres(): Membre[] {
+  membres(): Membre[] {
     return llegeixMembres(this.resposta.fulls.Compartides);
   }
   /**

@@ -114,3 +114,16 @@ export function arbreMida(mida: 'gran' | 'petit', id = 'prova', nom = 'Prova'): 
   const g = computeGenerations(r.tree, Object.keys(r.tree.persones).find((k) => r.tree.persones[k].noms === 'Xavier')!);
   return { ...r.tree, id, nom, arrel: g.arrel, generacio: g.gen };
 }
+
+/** Família inventada de la Laia: els seus pares i avis, i la parella i els fills que també són a l'arbre de prova. */
+export function arbreMare(id = 'mare', nom = 'Mare'): TreeFile {
+  const gent: [string, string, 'M' | 'F', string][] = [
+    ['Laia', 'Sala', 'F', '2 SEP 1987'], ['Xavier', 'Vidal', 'M', '15 APR 1985'], ['Pau', 'Vidal', 'M', '10 JAN 2018'], ['Jana', 'Vidal', 'F', '2021'],
+    ['Oriol', 'Sala', 'M', '1955'], ['Berta', 'Coll', 'F', '1957'], ['Narcís', 'Sala', 'M', '1925'], ['Quima', 'Prat', 'F', '1928'], ['Bernat', 'Coll', 'M', '1930'], ['Neus', 'Rius', 'F', '1931'],
+  ];
+  const fam: [number, number, number[]][] = [[2, 1, [3, 4]], [5, 6, [1]], [7, 8, [5]], [9, 10, [6]]];
+  const L = ['0 HEAD', '1 CHAR UTF-8', ...gent.flatMap(([n, c, s, d], i) => [`0 @I${i + 1}@ INDI`, `1 NAME ${n} /${c}/`, `1 SEX ${s}`, '1 BIRT', `2 DATE ${d}`]), ...fam.flatMap(([h, w, f], i) => [`0 @F${i + 1}@ FAM`, `1 HUSB @I${h}@`, `1 WIFE @I${w}@`, ...f.map((x) => `1 CHIL @I${x}@`)]), '0 TRLR'];
+  const r = importGedcom(new TextEncoder().encode(L.join('\n')), { id, nom, fitxer: `${id}.ged`, layoutNom: 'prova' });
+  const g = computeGenerations(r.tree, Object.keys(r.tree.persones).find((k) => r.tree.persones[k].noms === 'Laia')!);
+  return { ...r.tree, id, nom, arrel: g.arrel, generacio: g.gen };
+}

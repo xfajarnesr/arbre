@@ -33,6 +33,8 @@ import { capcalera, TABS, type Cell, type Tabs } from '../sheet/schema';
 import { writeXlsx } from '../sheet/xlsxEscriu';
 import { exportGedcom } from '../export/gedcom';
 import { esc } from '../viz/theme';
+import { llegeixMembres, type Membre } from '../sheet/compartides';
+import { uneixArbres, type ArbreUnit, type Unio } from '../viz/arbresUnits';
 
 declare const __API__: string;
 declare global {
@@ -301,6 +303,47 @@ function accionsArbres(o: Obert): AccionsArbres {
   };
 }
 
+/**
+ * Ventall complet: l'arbre que es veu i tots els que hi estan enllaçats per persones compartides (també de rebot), si
+ * algun codi d'aquest aparell els obre. Els que ja són oberts no es tornen a calcular.
+ */
+const mapesUnits = new Map<string, { r: RespostaOk; md: MapData }>();
+async function arbresUnits(o: Obert, md: MapData): Promise<Unio> {
+  const membres = new Map<string, Membre>();
+  const altres = new Map<string, ArbreUnit>();
+  const vistos = new Set([o.id]);
+  const afegeix = (ms: Membre[]) => {
+    for (const m of ms) membres.set(`${m.global}|${m.arbre}|${m.persona}`, m);
+    return [...new Set(ms.map((m) => m.arbre))].filter((a) => !vistos.has(a) && (vistos.add(a), true));
+  };
+  let cua = afegeix(o.sessio.membres());
+  while (cua.length) {
+    const llegits = await Promise.all(
+      cua.map(async (id) => {
+        try {
+          const ob = oberts.get(id);
+          if (ob) return (altres.set(id, { id, nom: ob.titol, md: ob.md }), ob.sessio.membres());
+          const codi = clauer.codiPer(id);
+          if (!codi) return [];
+          const fet = mapesUnits.get(id);
+          let r = fet?.r ?? (await resposta(id, codi, false)).r;
+          // La revisió és de tot el full: si la còpia és més vella que l'arbre que es veu, es torna a baixar (sense xarxa, serveix la vella).
+          if ((r.revisio ?? 0) < o.sessio.revisio) r = await resposta(id, codi, true).then((x) => x.r, () => r);
+          const mapa = fet?.r === r ? fet.md : (await calcula(r)).md;
+          mapesUnits.set(id, { r, md: mapa });
+          altres.set(id, { id, nom: r.titol || r.nom, md: mapa });
+          return llegeixMembres(r.fulls.Compartides);
+        } catch (e) {
+          console.warn(`Ventall: no s’ha pogut llegir l’arbre ${id}`, e);
+          return [];
+        }
+      }),
+    );
+    cua = afegeix(llegits.flat());
+  }
+  return uneixArbres({ id: o.id, nom: o.titol, md }, [...altres.values()], [...membres.values()]);
+}
+
 /** Comprova (sense molestar) si la còpia d'un arbre ha quedat vella i, si cal, la renova. */
 async function verifica(o: Obert, forca = false) {
   if (o.versio !== 2 || o.sessio.desant) return;
@@ -358,6 +401,14 @@ function activa(o: Obert, persona?: string, esborrany?: Esborrany) {
       },
       fotosPoster: () => actiu!.galeria.perPoster(),
       fitxaGran: (id, dobleToc) => obreFitxaGran(id, dobleToc),
+      ventall: {
+        unio: (md) => uneixArbres({ id: actiu!.id, nom: actiu!.titol, md }, [], actiu!.sessio.membres()),
+        completa: (md) => {
+          const a = actiu!;
+          return a.sessio.membres().some((m) => m.arbre !== a.id && clauer.codiPer(m.arbre)) ? arbresUnits(a, md) : undefined;
+        },
+        obre: (arbre, id) => void canvia(arbre, id),
+      },
       // 4.5: còpia de les dades de l'arbre que es veu, feta al navegador amb la còpia de la pestanya.
       exportacions: [
         {
