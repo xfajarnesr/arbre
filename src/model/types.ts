@@ -35,6 +35,8 @@ export interface Person {
   revisar?: string[];
   /** Professions o oficis (4.2; GEDCOM OCCU, un per professió). */
   professions?: string[];
+  /** La vida de la persona en un text seguit (5.3; GEDCOM NOTE amb _BIOGRAFIA). */
+  biografia?: string;
   /** Cases on ha viscut (4.7; pestanya Adreces, GEDCOM RESI), en l'ordre de la pestanya. */
   adreces?: Residencia[];
   /** Notes de la pestanya Notes (4.7; GEDCOM NOTE amb _TITOL). `notes` és la nota d'abans (columna de Persones). */

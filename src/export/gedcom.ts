@@ -1,11 +1,12 @@
 // Model → GEDCOM 5.5.1, UTF-8, per a visors web. Professions (OCCU), causa de la mort (DEAT/CAUS) i divorci (DIV): 4.2.
 // Cases on ha viscut (RESI amb DATE «FROM … TO …», PLAC, ADDR i NOTE) i notes múltiples (NOTE): 4.7.
-// Cap etiqueta de GenoPro; només quatre etiquetes d'usuari (amb guió baix, com permet l'estàndard):
+// Cap etiqueta de GenoPro; només cinc etiquetes d'usuari (amb guió baix, com permet l'estàndard):
 //   _SURN2   segon cognom (l'estàndard només en té un camp)
 //   _TIPUS   matrimoni | parella (el GEDCOM no distingeix una parella sense matrimoni)
 //   _REVISAR motiu de revisió de la fitxa (una línia per motiu)
 //   _TITOL   (4.7) títol d'una nota de la pestanya Notes, sempre present (buit si no en té): distingeix aquestes
 //            notes de la nota d'abans (la columna «notes» de Persones), que va sense
+//   _BIOGRAFIA (5.3) marca la nota que és la biografia de la persona
 // Una data d'una adreça amb qualificador («FROM ABT 1950») no és estàndard estricte, però els lectors la toleren i torna igual.
 // Les posicions del mapa no hi viatgen: van i tornen pel full.
 import { parseDate } from '../import/common';
@@ -106,6 +107,10 @@ export function exportGedcom(tree: Tree, opcions: { fitxer?: string } = {}): str
     esdeveniment(w, 1, 'DEAT', p.defuncio, !!p.defuncio.isDead, p.defuncio.causa);
     for (const o of p.professions ?? []) w.l(1, 'OCCU', o);
     for (const a of p.adreces ?? []) residencia(w, a);
+    if (p.biografia) {
+      w.l(1, 'NOTE', p.biografia);
+      w.l(2, '_BIOGRAFIA', 'Y');
+    }
     if (p.notes) w.l(1, 'NOTE', p.notes);
     for (const n of p.notesLlista ?? []) {
       w.l(1, 'NOTE', n.text);

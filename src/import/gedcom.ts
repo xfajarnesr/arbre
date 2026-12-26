@@ -108,7 +108,7 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
       const birt = child(r, 'BIRT');
       const deat = child(r, 'DEAT');
       // 4.7: les NOTE amb _TITOL són les de la pestanya Notes; les altres, la nota d'abans (com sempre).
-      const notes = r.children.filter((c) => c.tag === 'NOTE' && !child(c, '_TITOL')).map((c) => c.value.trim());
+      const notes = r.children.filter((c) => c.tag === 'NOTE' && !child(c, '_TITOL') && !child(c, '_BIOGRAFIA')).map((c) => c.value.trim());
       const notesList = r.children.filter((c) => c.tag === 'NOTE' && child(c, '_TITOL')).map((c) => ({ title: child(c, '_TITOL')!.value.trim(), text: c.value.trim() }));
       const residences = r.children.filter((c) => c.tag === 'RESI').map((c) => {
         const [desDe, finsA] = periode(val(c, 'DATE'));
@@ -131,6 +131,7 @@ export function importGedcom(bytes: Uint8Array, meta: { id: string; nom: string;
         // Professions: «1 OCCU text» (estàndard). Una línia per professió; una que en porti diverses amb «;» es parteix.
         occupations: r.children.filter((c) => c.tag === 'OCCU').flatMap((c) => c.value.split(';')).map((x) => x.trim()).filter(Boolean),
         notes: notes.join('\n'),
+        biography: r.children.find((c) => c.tag === 'NOTE' && child(c, '_BIOGRAFIA'))?.value.trim(),
         ...(notesList.length ? { notesList } : {}),
         ...(residences.length ? { residences } : {}),
         sources: r.children.filter((c) => c.tag === 'SOUR').map((c) => c.value.trim()).filter(Boolean),

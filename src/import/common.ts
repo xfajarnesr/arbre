@@ -13,6 +13,8 @@ export interface RawIndividual {
   death?: { date?: string; place?: string; isDead?: boolean; cause?: string };
   /** Professions (GEDCOM: OCCU). */
   occupations?: string[];
+  /** 5.3: biografia (GEDCOM: NOTE amb _BIOGRAFIA). */
+  biography?: string;
   notes?: string;
   sources?: string[];
   /** Motius de revisió (GEDCOM: _REVISAR). */
@@ -157,6 +159,7 @@ export function buildResult(raw: RawDoc, meta: { id: string; nom: string; fitxer
       fonts: r.sources ?? [],
       ...(r.revisar?.length ? { revisar: r.revisar } : {}),
       ...(r.occupations?.map(clean).filter(Boolean).length ? { professions: r.occupations.map(clean).filter(Boolean) } : {}),
+      ...(r.biography?.trim() ? { biografia: r.biography.trim() } : {}),
       ...(r.residences?.length
         ? {
             adreces: r.residences.map((a) => ({

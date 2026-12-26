@@ -1,7 +1,7 @@
 // Protocol d'escriptura (3.1): què envia el visor a doPost i què rep. Compartit pel navegador i l'Apps Script.
 
 /** Camps editables d'una persona (noms de columna de Persones). Les columnes derivades de les dates les escriu el motor. */
-export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data', 'naix_lloc', 'mort_data', 'mort_lloc', 'difunt', 'notes', 'fonts', 'revisar', 'professio', 'mort_causa'] as const;
+export const CAMPS_PERSONA = ['noms', 'cognom1', 'cognom2', 'sexe', 'naix_data', 'naix_lloc', 'mort_data', 'mort_lloc', 'difunt', 'notes', 'fonts', 'revisar', 'professio', 'mort_causa', 'biografia'] as const;
 /** 4.2: «divorci» (cert o fals), «div_data» (text GEDCOM) i «div_lloc». */
 export const CAMPS_UNIO = ['tipus', 'subtipus', 'data', 'lloc', 'notes', 'fonts', 'divorci', 'div_data', 'div_lloc'] as const;
 export type CampPersona = (typeof CAMPS_PERSONA)[number];

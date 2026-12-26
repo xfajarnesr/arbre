@@ -59,6 +59,8 @@ export const COLUMNS: Record<TabName, Col[]> = {
     b('difunt'), t('notes', 320), t('fonts', 120), t('revisar', 160), eliminada,
     // 4.2: professions (diverses, separades per «;») i causa de la mort.
     op(t('professio', 200)), op(t('mort_causa', 200)),
+    // 5.3: la vida explicada en un text seguit. Les «Notes» són les de recerca.
+    op(t('biografia', 420)),
   ],
   Unions: [
     t('arbre'), t('id', 80), t('parella1', 80), t('parella2', 80), t('tipus', 90), t('subtipus', 90),

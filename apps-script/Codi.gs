@@ -1,7 +1,7 @@
 /**
  * Arbre genealògic — Apps Script (sessions 3.1–4.6: lectura, escriptura segura, fotos i coordenades dels llocs).
  * FITXER GENERAT amb `npm run gas` a partir de src/gas/main.ts i src/edit/: NO L'EDITIS A MÀ.
- * Versió del codi: 2d4f5d79. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
+ * Versió del codi: db9e7791. Enganxa'l sencer a Codi.gs de cada projecte i fes «Gestiona les implementacions → Versió nova».
  */
 "use strict";
 var Arbre = (() => {
@@ -138,7 +138,9 @@ var Arbre = (() => {
       eliminada,
       // 4.2: professions (diverses, separades per «;») i causa de la mort.
       op(t("professio", 200)),
-      op(t("mort_causa", 200))
+      op(t("mort_causa", 200)),
+      // 5.3: la vida explicada en un text seguit. Les «Notes» són les de recerca.
+      op(t("biografia", 420))
     ],
     Unions: [
       t("arbre"),
@@ -289,7 +291,7 @@ var Arbre = (() => {
   }
 
   // src/edit/protocol.ts
-  var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar", "professio", "mort_causa"];
+  var CAMPS_PERSONA = ["noms", "cognom1", "cognom2", "sexe", "naix_data", "naix_lloc", "mort_data", "mort_lloc", "difunt", "notes", "fonts", "revisar", "professio", "mort_causa", "biografia"];
   var CAMPS_UNIO = ["tipus", "subtipus", "data", "lloc", "notes", "fonts", "divorci", "div_data", "div_lloc"];
   var CAMPS_LLOC = ["nom_local", "comarca_o_provincia", "pais", "lat", "lon", "per_revisar", "notes"];
   var REFERENCIES_LLOC = { Persones: ["naix_lloc", "mort_lloc"], Unions: ["lloc", "div_lloc"], Adreces: ["lloc"] };
@@ -1827,7 +1829,7 @@ var Arbre = (() => {
       usuari: acces.nom,
       revisio: Number(config.revisio || 0),
       entorn: prop("ENTORN") || "",
-      codiVersio: "2d4f5d79",
+      codiVersio: "db9e7791",
       generat: (/* @__PURE__ */ new Date()).toISOString(),
       fulls
     };
@@ -1991,7 +1993,7 @@ var Arbre = (() => {
     const r = llegeixArbre({ codi });
     const mida = JSON.stringify(r).length;
     const resum = [...TABS, ...TABS_OPCIONALS].filter((p) => r.fulls[p]).map((p) => `${p} ${r.fulls[p].length - 1}`).join(", ");
-    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"2d4f5d79"}`);
+    console.log(`arbre ${r.arbre} · revisió ${r.revisio} · ${resum} · ${Math.round(mida / 1024)} kB · ${Date.now() - t0} ms · codi ${"db9e7791"}`);
   }
   function provaEscriptura() {
     var _a, _b;

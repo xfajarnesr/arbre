@@ -71,7 +71,7 @@ export function buildTabs(input: FullInput): Tabs {
         ...dateCells(p.naixement.date), lloc(p.naixement.place),
         ...dateCells(p.defuncio.date), lloc(p.defuncio.place),
         !!p.defuncio.isDead, buit(p.notes), llista(p.fonts, `${p.id}.fonts`), llista(p.revisar, `${p.id}.revisar`), false,
-        llista(p.professions, `${p.id}.professio`), buit(p.defuncio.causa),
+        llista(p.professions, `${p.id}.professio`), buit(p.defuncio.causa), buit(p.biografia),
       ]);
     }
     for (const u of Object.values(tree.unions)) {

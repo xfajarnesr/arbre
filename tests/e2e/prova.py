@@ -92,7 +92,7 @@ with sync_playwright() as p:
     caixa = pg.locator('#editor .caixa')
     bb = caixa.bounding_box()
     ok(pg.is_visible('#editor') and bb['width'] >= (380 if mobil else 900), f'finestra gran ({int(bb["width"])}×{int(bb["height"])})')
-    grups = ['Nom i sexe', 'Naixement', 'Defunció', 'Vida', 'Cases on ha viscut', 'Notes', 'Fonts i revisió']
+    grups = ['Nom i sexe', 'Naixement', 'Defunció', 'Vida', 'Biografia', 'Cases on ha viscut', 'Notes de recerca', 'Fonts i revisió']
     ok(all(pg.locator(f'#editor fieldset.grup legend', has_text=t).count() >= 1 for t in grups), 'camps agrupats (' + ' · '.join(grups) + ')')
     if not mobil:
         vis = pg.evaluate("() => { const c = document.querySelector('#editor .cosf'), g = document.querySelector('#editor .g-vida'); return g.getBoundingClientRect().bottom <= c.getBoundingClientRect().bottom + 4 }")
@@ -111,13 +111,15 @@ with sync_playwright() as p:
     pg.fill('#editor textarea[data-k="nota.1.text"]', 'A Melilla, 1976.')
     ok(pg.locator('#editor [data-llista=nota] .targeta').count() == 3, 'notes: n’apareix una altra de buida')
     pg.fill('#editor input[data-k=professio]', 'pagès; teixidor')
+    pg.fill('#editor textarea[data-k=biografia]', 'L’Enric va fer de pagès i de teixidor a Caldes.\n\nEls diumenges tocava l’acordió a la plaça.')
     pg.fill('#editor input[data-k=mort_causa]', 'Accident')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     ok(pg.is_visible('#editor') and 'sense desar' in pg.inner_text('#editor .resum'), 'Esc amb canvis avisa i no tanca')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-edita.png')
     desa()
-    txt = pg.inner_text('#panelcos')
+    txt = pg.inner_text('#panelcos') + (pg.text_content('#panelcos .recerca') if pg.locator('#panelcos .recerca').count() else '')
     ok('Professió' in txt and 'teixidor' in txt and 'Causa de la mort' in txt and 'Accident' in txt, 'fitxa: professió i causa de la mort')
+    ok('tocava l’acordió' in txt and not pg.evaluate("document.querySelector('#panelcos .recerca').open"), 'fitxa: biografia, i les notes de recerca plegades')
     ok('Cases on ha viscut' in txt and 'c/ Major, 3' in txt and 'des de cap a 1980' in txt, 'fitxa: cases on ha viscut')
     ok('Servei militar' in txt and 'Pagès a Caldes' in txt, 'fitxa: la nota d’abans i la nova, amb títol')
     # la nota d'abans, amb títol, passa a la pestanya Notes; treure una adreça i desfer-ho
@@ -128,10 +130,10 @@ with sync_playwright() as p:
     ok(pg.locator('#editor [data-llista=adr] .targeta').count() == 1 and pg.input_value('#editor input[data-k="nota.0.titol"]') == 'Feina', '× treu la casa (es conserva el que s’ha escrit)')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-adreces.png')
     desa()
-    txt = pg.inner_text('#panelcos')
+    txt = pg.inner_text('#panelcos') + (pg.text_content('#panelcos .recerca') if pg.locator('#panelcos .recerca').count() else '')
     ok('Cases on ha viscut' not in txt and 'Feina' in txt, 'casa treta; la nota d’abans ara té títol')
     pg.click('#panelcos .estat [data-d=desfes]'); pg.wait_for_selector('#panelcos .estat.fet', timeout=15000); pg.wait_for_timeout(300)
-    txt = pg.inner_text('#panelcos')
+    txt = pg.inner_text('#panelcos') + (pg.text_content('#panelcos .recerca') if pg.locator('#panelcos .recerca').count() else '')
     ok('c/ Major, 3' in txt and 'Feina' not in txt and 'Pagès a Caldes' in txt, 'Desfés torna la casa i la nota com era')
     # divorci des de «Edita la unió»
     pg.locator('#panelcos .unio', has_text='Glòria').locator('[data-d=editaunio]').click(); pg.wait_for_timeout(300)
@@ -392,6 +394,10 @@ with sync_playwright() as p:
     ok(pg.locator('#panelcos [data-acc=fitxagran]').count() == 1, 'botó «Fitxa» al panell')
     pg.click('#panelcos [data-acc=fitxagran]')
     pg.wait_for_selector('#fitxagran .caixa', timeout=5000); pg.wait_for_timeout(500)
+    ok(not pg.evaluate("document.querySelector('#fitxagran .bl-notes').open") and 'Notes de recerca' in pg.inner_text('#fitxagran .bl-notes summary'), 'fitxa gran: notes de recerca, plegades')
+    ok('tocava l’acordió' in pg.inner_text('#fitxagran .bl-bio') and pg.locator('#fitxagran .frase').count() == 0, 'fitxa gran: biografia, sense la frase automàtica')
+    pg.screenshot(path=f'{OUT}/e2e-{MODE}-biografia.png')
+    pg.click('#fitxagran .bl-notes summary'); pg.wait_for_timeout(200)
     fg = pg.inner_text('#fitxagran')
     fgl = fg.lower()
     bb = pg.locator('#fitxagran .caixa').bounding_box()
@@ -412,8 +418,8 @@ with sync_playwright() as p:
     except Exception:
         ok(False, 'minimapa amb els seus llocs')
     if mobil:
-        ordre = pg.evaluate("['bl-familia','bl-linia','bl-vida','bl-cases','bl-llocs','bl-notes','bl-fonts'].map(c => document.querySelector('#fitxagran .' + c)?.getBoundingClientRect().top ?? -1)")
-        ok(all(a < b for a, b in zip([o for o in ordre if o >= 0], [o for o in ordre if o >= 0][1:])), 'al mòbil, una columna: família, línia, dades, cases, llocs, notes, fonts')
+        ordre = pg.evaluate("['bl-bio','bl-familia','bl-linia','bl-vida','bl-cases','bl-llocs','bl-fonts','bl-notes'].map(c => document.querySelector('#fitxagran .' + c)?.getBoundingClientRect().top ?? -1)")
+        ok(all(a < b for a, b in zip([o for o in ordre if o >= 0], [o for o in ordre if o >= 0][1:])), 'al mòbil, una columna: biografia, família, línia, dades, cases, llocs, fonts, notes de recerca')
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran.png')
     pg.locator('#fitxagran .caixa .cosg').evaluate('e => e.scrollTo(0, e.scrollHeight)'); pg.wait_for_timeout(300)
     pg.screenshot(path=f'{OUT}/e2e-{MODE}-fitxagran-baix.png')

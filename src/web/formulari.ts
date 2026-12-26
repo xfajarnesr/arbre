@@ -72,6 +72,8 @@ export interface Valors {
   /** 4.2: causa de la mort i professions (separades per «;»). */
   mort_causa: string;
   professio: string;
+  /** 5.3: la vida en un text seguit. */
+  biografia: string;
   notes: string;
   /** Una per línia. */
   fonts: string;
@@ -103,7 +105,7 @@ export function valorsDe(t: Tree, id: string, llistes: { adreces?: FilaAdreca[];
     noms: p.noms, cognom1: p.cognom1, cognom2: p.cognom2, sexe: p.sexe,
     naix_data: dataPerEditar(p.naixement.date), naix_lloc: p.naixement.place ?? '',
     difunt: !!p.defuncio.isDead, mort_data: dataPerEditar(p.defuncio.date), mort_lloc: p.defuncio.place ?? '', mort_causa: p.defuncio.causa ?? '',
-    professio: (p.professions ?? []).join('; '),
+    professio: (p.professions ?? []).join('; '), biografia: p.biografia ?? '',
     notes: p.notes, fonts: linies(p.fonts), marcaRevisar: !!p.revisar?.length, revisar: linies(p.revisar),
     unions: unionsDe(t, id).map((u) => ({
       id: u.id, tipus: u.tipus, data: dataPerEditar(u.data?.date), lloc: u.data?.place ?? '', notes: u.notes ?? '',
@@ -197,7 +199,7 @@ export function operacions(id: string, inicial: Valors, ara: Valors, llocs: Lloc
   };
 
   const camps: CampsPersona = {};
-  for (const k of ['noms', 'cognom1', 'cognom2', 'notes', 'mort_causa'] as const) if (text(ara[k] ?? '') !== text(inicial[k] ?? '')) camps[k] = text(ara[k] ?? '');
+  for (const k of ['noms', 'cognom1', 'cognom2', 'notes', 'mort_causa', 'biografia'] as const) if (text(ara[k] ?? '') !== text(inicial[k] ?? '')) camps[k] = text(ara[k] ?? '');
   if (professions(ara.professio ?? '') !== professions(inicial.professio ?? '')) camps.professio = professions(ara.professio ?? '');
   if (ara.sexe !== inicial.sexe) camps.sexe = ara.sexe;
   for (const k of ['naix_data', 'mort_data'] as const) if (text(ara[k]) !== text(inicial[k])) camps[k] = data(ara[k], k);

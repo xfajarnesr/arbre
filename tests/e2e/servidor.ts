@@ -24,7 +24,7 @@ const fulls = buildTabs({
   enllacos: [],
 }) as unknown as Record<string, Cell[][]>;
 // 4.2: com un full d'abans, sense les columnes noves: les ha d'afegir preparaFull (com al full de Google).
-for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
+for (const [tab, cols] of [['Persones', ['professio', 'mort_causa', 'biografia']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
   for (const c of cols) {
     const k = fulls[tab][0].indexOf(c);
     for (const r of fulls[tab]) r.splice(k, 1);

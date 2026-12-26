@@ -52,7 +52,7 @@ export interface AccionsArbres {
 }
 
 const buit = (): Valors => ({
-  noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', mort_causa: '', professio: '',
+  noms: '', cognom1: '', cognom2: '', sexe: 'U', naix_data: '', naix_lloc: '', difunt: false, mort_data: '', mort_lloc: '', mort_causa: '', professio: '', biografia: '',
   notes: '', fonts: '', marcaRevisar: false, revisar: '', unions: [], adreces: [adrecaBuida()], notesLl: [notaBuida()],
 });
 
@@ -101,7 +101,7 @@ const CAMPS: Record<string, string> = {
   mort_data: 'Data de defunció', mort_lloc: 'Lloc de defunció', difunt: 'Difunt', notes: 'Notes', fonts: 'Fonts', revisar: 'Per revisar',
   tipus: 'Tipus', subtipus: 'Subtipus', data: 'Data', lloc: 'Lloc', eliminada: 'Eliminada', parella1: 'Parella', parella2: 'Parella', ordre: 'Ordre',
   peu: 'Peu de foto', principal: 'Principal',
-  professio: 'Professió', mort_causa: 'Causa de la mort', divorci: 'Divorci', div_data: 'Data del divorci', div_lloc: 'Lloc del divorci',
+  professio: 'Professió', biografia: 'Biografia', mort_causa: 'Causa de la mort', divorci: 'Divorci', div_data: 'Data del divorci', div_lloc: 'Lloc del divorci',
   carrer: 'Carrer i número', des_de: 'Des de', fins_a: 'Fins a', nota: 'Nota', titol: 'Títol', text: 'Text', quan: 'Edat o any',
 };
 
@@ -171,13 +171,14 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       (p.defuncio.causa ? `<dt>Causa de la mort</dt><dd>${esc(p.defuncio.causa)}</dd>` : '') +
       (p.professions?.length ? `<dt>Professió</dt><dd>${p.professions.map(esc).join('<br>')}</dd>` : '') +
       `</dl>` +
+      bloc('Biografia', p.biografia ? `<p class="notes biografia">${textHtml(p.biografia)}</p>` : '') +
       bloc('Parelles', parelles) +
       eines.llista('Pares', eines.pares(persona)) +
       eines.llista('Germans', eines.germans(persona)) +
       eines.llista('Fills', eines.fills(persona)) +
       bloc('Cases on ha viscut', adrecesHtml(p.adreces ?? [])) +
-      bloc('Notes', notesHtml(p.notes, p.notesLlista ?? [])) +
       bloc('Fonts', p.fonts.length ? `<ul class="fonts">${fontsHtml(p.fonts.map((f) => sessio.font(f)))}</ul>` : '') +
+      notesPlegades(p) +
       (sessio.editor ? historialHtml() + `<h3>Eliminar</h3><div class="accions"><button data-d="elimina" class="perill"${sessio.desant || persona === sessio.arrel ? ' disabled' : ''}>Elimina ${esc(nomDe(persona))}…</button></div>${persona === sessio.arrel ? '<p class="nota">És l’arrel de l’arbre: no es pot eliminar.</p>' : ''}` : '')
     );
   }
@@ -192,6 +193,11 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
         return `<li>${cap}${quan ? `<br><small>${esc(quan)}</small>` : ''}${a.nota ? `<p class="notes">${esc(a.nota)}</p>` : ''}</li>`;
       })
       .join('')}</ul>`;
+  }
+  /** 5.3: les notes són de recerca: plegades i al final, amb el nombre. */
+  function notesPlegades(p: Tree['persones'][string]): string {
+    const n = (p.notes ? 1 : 0) + (p.notesLlista?.length ?? 0);
+    return n ? `<details class="recerca"><summary>Notes de recerca <small>${n}</small></summary>${notesHtml(p.notes, p.notesLlista ?? [])}</details>` : '';
   }
   function notesHtml(antiga: string, ns: NonNullable<Tree['persones'][string]['notesLlista']>): string {
     const totes = [...(antiga ? [{ text: antiga }] : []), ...ns] as { titol?: string; text: string }[];
@@ -495,7 +501,7 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
       camp(k('titol'), 'Títol <small>(opcional)</small>', n.titol) + area(k('text'), 'Text', n.text, 3) +
       (n.id === NOTA_ANTIGA ? `<p class="interp">Si la canvies, passarà a la llista de notes.</p>` : '') + `</div>`;
   };
-  /** Els camps d'una persona, agrupats: Nom i sexe · Naixement · Defunció · Vida · Cases · Notes · Fonts. */
+  /** Els camps d'una persona, agrupats: Nom i sexe · Naixement · Defunció · Vida · Biografia · Cases · Notes de recerca · Fonts. */
   const grupsPersona = (v: Valors) =>
     `<div class="grups persona">` +
     grup('Nom i sexe', camp('noms', 'Noms', v.noms) + `<p class="interp error" data-i="noms"></p>` + `<div class="parell">${camp('cognom1', 'Primer cognom', v.cognom1)}${camp('cognom2', 'Segon cognom', v.cognom2)}</div>` +
@@ -504,8 +510,9 @@ export function creaFitxa(sessio: Sessio, obre: (id: string) => void, nomDe: (id
     grup('Defunció', marca('difunt', 'És difunt', v.difunt) + campData('mort_data', 'Data', v.mort_data) + campLloc('mort_lloc', 'Lloc', v.mort_lloc) +
       camp('mort_causa', 'Causa de la mort', v.mort_causa, 'placeholder="p. ex. pulmonia, accident"'), 'g-mort') +
     grup('Vida', camp('professio', 'Professió', v.professio, 'placeholder="p. ex. pagès; teixidor"') + `<p class="interp">Si en va tenir diverses, separa-les amb «;».</p>`, 'g-vida') +
+    grup('Biografia', `<label class="camp"><textarea data-k="biografia" rows="7" aria-label="Biografia" placeholder="La seva vida, explicada: d’on era, què feia, anècdotes…">${esc(v.biografia)}</textarea></label><p class="interp">Les pistes i els dubtes van a «Notes de recerca».</p>`, 'ample g-bio') +
     grup('Cases on ha viscut', `<div class="llista" data-llista="adr">${v.adreces.map((a, i) => targetaAdreca(a, i)).join('')}</div>`, 'ample g-adreces') +
-    grup('Notes', `<div class="llista" data-llista="nota">${v.notesLl.map((n, i) => targetaNota(n, i)).join('')}</div>`, 'ample g-notesll') +
+    grup('Notes de recerca', `<div class="llista" data-llista="nota">${v.notesLl.map((n, i) => targetaNota(n, i)).join('')}</div>`, 'ample g-notesll') +
     grup('Fonts i revisió', `<div class="parell">${area('fonts', 'Fonts (una per línia)', v.fonts, 3)}<div class="revisio">${marca('marcaRevisar', 'Marcada «per revisar»', v.marcaRevisar)}${area('revisar', 'Motius (un per línia)', v.revisar, 1)}</div></div>`, 'ample g-notes') +
     `</div>`;
 

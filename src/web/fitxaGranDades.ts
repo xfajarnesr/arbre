@@ -52,6 +52,7 @@ export interface DadesFG {
   naixement: { data?: string; lloc?: string };
   defuncio: { data?: string; lloc?: string; causa?: string; difunta: boolean };
   professions: string[];
+  biografia: string;
   parelles: ParellaFG[];
   pares: string[];
   /** Germans i mig germans (`mig`: només comparteixen un dels pares). */
@@ -177,7 +178,7 @@ export function dadesFitxaGran(t: Tree, id: string, llocs: { nom: string; lat?: 
       ...(p.defuncio.date ? { data: dataCa(p.defuncio) } : {}), ...(p.defuncio.place ? { lloc: p.defuncio.place } : {}),
       ...(p.defuncio.causa ? { causa: p.defuncio.causa } : {}), difunta: !e.viva,
     },
-    professions: p.professions ?? [], parelles, pares, germans, fills, avis: perNaixement(t, avis), nets, besnets, cases, notes,
+    professions: p.professions ?? [], biografia: p.biografia ?? '', parelles, pares, germans, fills, avis: perNaixement(t, avis), nets, besnets, cases, notes,
     llocs: [...perLloc.values()], senseCoordenades: sense,
   };
 }

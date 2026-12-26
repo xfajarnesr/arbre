@@ -31,7 +31,7 @@ function arbre(): Tree {
 /** Un full d'abans de la 4.2: sense les columnes noves (les ha d'afegir preparaFull). */
 function fullAntic(): Record<string, Cell[][]> {
   const t = buildTabs({ arbres: [{ id: 'aa', arrel: 'A4', tree: arbre() }], layouts: [], llocs: [{ arbre: 'aa', nom: 'Vic (Osona)', nomLocal: 'Vic', ambit: 'Osona' }], correccions: [], enllacos: [] }) as unknown as Record<string, Cell[][]>;
-  for (const [tab, cols] of [['Persones', ['professio', 'mort_causa']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
+  for (const [tab, cols] of [['Persones', ['professio', 'mort_causa', 'biografia']], ['Unions', ['divorci', 'div_data', 'div_lloc']]] as const)
     for (const c of cols) {
       const k = t[tab][0].indexOf(c);
       for (const r of t[tab]) r.splice(k, 1);
@@ -74,7 +74,7 @@ describe('4.2 al full i al motor', () => {
     const abans = fulls.Persones.map((r) => r.slice());
     const fet = gas.preparaFull() as string[];
     expect(fet).toEqual(expect.arrayContaining([expect.stringMatching(/Persones: columna «professio»/), expect.stringMatching(/Persones: columna «mort_causa»/), expect.stringMatching(/Unions: columna «divorci»/), expect.stringMatching(/Unions: columna «div_lloc»/)]));
-    expect(fulls.Persones[0].slice(-3)).toEqual(['eliminada', 'professio', 'mort_causa']);
+    expect(fulls.Persones[0].slice(-4)).toEqual(['eliminada', 'professio', 'mort_causa', 'biografia']);
     expect(fulls.Unions[0].slice(-4)).toEqual(['eliminada', 'divorci', 'div_data', 'div_lloc']);
     for (let i = 1; i < abans.length; i++) expect(fulls.Persones[i].slice(0, abans[i].length)).toEqual(abans[i]);
     expect(gas.preparaFull()).toEqual([]);
@@ -166,7 +166,7 @@ describe('4.2 al visor (sense DOM)', () => {
     const acces = { nom: 'Xavi', arbres: ['aa'], rol: 'editor' as const };
     expect(aplicaLocal(structuredClone(vella), pet, acces)).toMatchObject({ ok: false, error: 'config' });
     completaColumnes(vella);
-    expect(vella.Persones[0].slice(-2)).toEqual(['professio', 'mort_causa']);
+    expect(vella.Persones[0].slice(-3)).toEqual(['professio', 'mort_causa', 'biografia']);
     expect(aplicaLocal(vella, pet, acces)).toMatchObject({ ok: true });
   });
   it('parteix el text d’un lloc nou', () => {

@@ -57,6 +57,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
   let persona: string | null = null;
   let abans: Element | null = null;
   let mapa: { remove(): void } | null = null;
+  let recercaOberta = false;
 
   // ── Peces ───────────────────────────────────────────────────────────────
   const nomDe = (id: string) => {
@@ -83,7 +84,8 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
   function capcalera(d: DadesFG, i: InfoPersona | null) {
     const s = o.sessio(), c = i?.color ?? '#5B2BB5', edita = pot(d.id);
     const foto = o.fotos()?.vistes(d.id).find((f) => f.principal) ?? o.fotos()?.vistes(d.id).find((f) => f.tipus === 'carnet');
-    const frase = fraseVida(s.tree, d);
+    // amb biografia, la frase automàtica sobra: diria el mateix dues vegades
+    const frase = d.biografia ? '' : fraseVida(s.tree, d);
     // l'edat de la mort ja la diu la frase
     const linia = [d.anys, d.viva || !/, als \d/.test(frase) ? d.edat : '', i?.llinatge ? `llinatge ${i.llinatge}` : ''].filter((x): x is string => !!x).map(esc).join(' · ');
     const inicials = `<span>${esc((d.noms || '?').slice(0, 1))}${esc(d.cognoms.slice(0, 1))}</span>`;
@@ -259,9 +261,14 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     const s = o.sessio(), f = s.tree.persones[d.id]!.fonts;
     return f.length ? bloc('fonts', 'Fonts', `<ul class="fonts">${fontsHtml(f.map((x) => s.font(x)))}</ul>`, pot(d.id) ? mes('fonts', 'Font') : '') : '';
   }
+  function biografia(d: DadesFG) {
+    return d.biografia ? bloc('bio', 'Biografia', `<p class="notes biografia">${textHtml(d.biografia)}</p>`, pot(d.id) ? `<button class="mes" data-fga="edita" data-camp="biografia"${inactiu()}>Edita-la</button>` : '') : '';
+  }
+  /** 5.3: les notes són de recerca: plegades (es recorda si s'han obert mentre es mira la mateixa persona). */
   function notes(d: DadesFG) {
     if (!d.notes.length) return '';
-    return bloc('notes', 'Notes', d.notes.map((n) => `<article class="notag">${n.titol ? `<h4>${esc(n.titol)}</h4>` : ''}<p class="notes">${textHtml(n.text)}</p></article>`).join(''), pot(d.id) ? mes('nota', 'Nota') : '');
+    const html = d.notes.map((n) => `<article class="notag">${n.titol ? `<h4>${esc(n.titol)}</h4>` : ''}<p class="notes">${textHtml(n.text)}</p></article>`).join('');
+    return `<details class="bl bl-notes"${recercaOberta ? ' open' : ''}><summary><h3>Notes de recerca <small>${d.notes.length}</small></h3></summary>${html}${pot(d.id) ? `<p class="mesos">${mes('nota', 'Nota')}</p>` : ''}</details>`;
   }
   /** El que encara no té: una sola fila de «+» en lloc d'apartats buits. */
   function falta(d: DadesFG) {
@@ -269,8 +276,9 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     const p = o.sessio().tree.persones[d.id]!;
     const xs = [
       ambFotos() && !(o.fotos()?.vistes(d.id).length) ? mesFoto('carnet', 'Foto de carnet') + mesFoto('cos', 'Foto de cos sencer') : '',
+      d.biografia ? '' : mes('biografia', 'Biografia'),
       d.cases.length ? '' : mes('adr', d.viva ? 'Casa on ha viscut' : 'Casa on va viure'),
-      d.notes.length ? '' : mes('nota', 'Nota'),
+      d.notes.length ? '' : mes('nota', 'Nota de recerca'),
       p.fonts.length ? '' : mes('fonts', 'Font'),
       d.defuncio.causa || !d.defuncio.difunta ? '' : mes('mort_causa', 'Causa de la mort'),
     ].join('');
@@ -309,11 +317,12 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
       return;
     }
     const i = o.info(persona), vida = vidaDe(o.sessio().tree, d);
+    recercaOberta = !!caixa.querySelector<HTMLDetailsElement>('.bl-notes')?.open;
     const dalt = caixa.querySelector('.cosg')?.scrollTop ?? 0;
     caixa.innerHTML =
       capcalera(d, i) +
-      `<div class="cosg">${compartida(d.id)}${fotos(d)}${familia(d)}${vida ? bloc('linia', 'La vida', '<div class="vidal"></div>') : ''}` +
-      `<div class="cols"><div class="col esq">${dades(d, i)}${notes(d)}${fonts(d)}</div><div class="col dre">${cases(d)}${llocs(d)}</div></div>${falta(d)}</div>`;
+      `<div class="cosg">${compartida(d.id)}${biografia(d)}${fotos(d)}${familia(d)}${vida ? bloc('linia', 'La vida', '<div class="vidal"></div>') : ''}` +
+      `<div class="cols"><div class="col esq">${dades(d, i)}${fonts(d)}${notes(d)}</div><div class="col dre">${cases(d)}${llocs(d)}</div></div>${falta(d)}</div>`;
     dibuixa(d, vida, i?.color);
     const cos = caixa.querySelector('.cosg');
     if (cos) cos.scrollTop = dalt;
@@ -379,6 +388,7 @@ export function creaFitxaGran(o: OpcionsFitxaGran): FitxaGran {
     capa.hidden = false;
     document.body.classList.add('ambfitxagran');
     if (canvi) caixa.querySelector('.cosg')?.scrollTo({ top: 0 });
+    if (canvi) caixa.querySelector('.bl-notes')?.removeAttribute('open');
     pinta();
     if (canvi) caixa.querySelector('.cosg')?.scrollTo({ top: 0 });
     caixa.querySelector<HTMLElement>('[data-fga=tanca]')?.focus({ preventScroll: true });

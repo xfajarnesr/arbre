@@ -255,6 +255,8 @@ footer { position:relative; border-top:1px solid var(--rule); background:var(--p
 #fitxagran .notag h4 { margin:8px 0 2px; }
 #fitxagran .notag + .notag { border-top:1px solid var(--rule); margin-top:8px; }
 #fitxagran .notes { white-space:pre-wrap; margin:4px 0 0; }
+#fitxagran .biografia { font-size:17px; line-height:1.6; max-width:72ch; text-wrap:pretty; }
+#fitxagran details.bl { padding:0 16px; } #fitxagran details.bl[open] { padding-bottom:16px; } #fitxagran .bl-notes summary { min-height:48px; display:flex; align-items:center; cursor:pointer; } #fitxagran .bl-notes summary h3 { margin:0; font-size:17px; flex:1; } #fitxagran .bl-notes summary h3 small { font-size:14px; font-weight:400; color:var(--soft); margin-left:6px; } #fitxagran .bl-notes summary::after { content:'+'; font-size:22px; color:var(--lila); } #fitxagran .bl-notes[open] summary::after { content:'−'; } #fitxagran .bl-notes .mesos { margin-top:12px; }
 #fitxagran .minimapa { height:260px; background:#EEF0F2; position:relative; z-index:0; }
 #fitxagran .fonsclar { filter:grayscale(1) brightness(1.07) contrast(.82); }
 #fitxagran .llegendag { display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 0; font-size:13px; }
@@ -273,12 +275,12 @@ footer { position:relative; border-top:1px solid var(--rule); background:var(--p
   #fitxagran .botsg { gap:0; } #fitxagran .botsg .principal { padding:0 14px; }
   #fitxagran .marques { margin-top:6px; }
   #fitxagran .cosg { padding:0 10px 24px; }
-  /* una columna: fotos, família, vida, dades, cases, llocs, notes, fonts */
+  /* una columna: fotos, família, vida, dades, cases, llocs, fonts, notes de recerca */
   #fitxagran .bl { padding:4px 12px 12px; } #fitxagran .mes { min-height:40px; } #fitxagran .nf { padding:2px 6px; } #fitxagran .nf b { font-size:14px; } #fitxagran .nf small { font-size:11.5px; }
   #fitxagran .cols { display:flex; flex-direction:column; align-items:stretch; }
   #fitxagran .col { display:contents; }
   #fitxagran .bl-vida { order:2; }
-  #fitxagran .bl-cases { order:4; } #fitxagran .bl-llocs { order:5; } #fitxagran .bl-notes { order:6; } #fitxagran .bl-fonts { order:7; }
+  #fitxagran .bl-cases { order:4; } #fitxagran .bl-llocs { order:5; } #fitxagran .bl-fonts { order:6; } #fitxagran .bl-notes { order:7; } #fitxagran .biografia { font-size:16px; }
   #fitxagran .tira figure { width:96px; } #fitxagran .tira figure.cos { width:84px; }
   #fitxagran .minimapa { height:220px; }
   #fitxagran .chips { grid-template-columns:1fr; }
@@ -298,9 +300,9 @@ footer { position:relative; border-top:1px solid var(--rule); background:var(--p
 #editor .caixa:has(form.unioform) { width:min(780px, 100%); }
 #editor form.unioform .grups { grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); }
 @media (min-width: 1000px) {
-  #editor .grups.persona { grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-areas:"nom naix mort" "nom vida mort" "adr adr adr" "nll nll nll" "notes notes notes"; }
+  #editor .grups.persona { grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-areas:"nom naix mort" "nom vida mort" "bio bio bio" "adr adr adr" "nll nll nll" "notes notes notes"; }
   #editor .g-nom { grid-area:nom; } #editor .g-naix { grid-area:naix; } #editor .g-vida { grid-area:vida; } #editor .g-mort { grid-area:mort; } #editor .g-notes { grid-area:notes; }
-  #editor .g-adreces { grid-area:adr; } #editor .g-notesll { grid-area:nll; }
+  #editor .g-bio { grid-area:bio; } #editor .g-adreces { grid-area:adr; } #editor .g-notesll { grid-area:nll; }
 }
 @media (min-width: 761px) and (max-width: 999px) {
   #editor .grups.persona { grid-template-columns:repeat(2, minmax(0,1fr)); }
@@ -801,6 +803,7 @@ header .eines > .nomes-menu { display:none !important; }
 #panelcos .adreces li, #panelcos .notesll li { border-left:3px solid var(--rule); padding:2px 0 2px 10px; }
 #panelcos .adreces small, #panelcos .notesll small { color:var(--soft); }
 #panelcos .notesll b { display:block; }
+#panelcos .recerca summary { cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center; gap:6px; } #panelcos .recerca summary::before { content:'+'; color:var(--lila); width:12px; } #panelcos .recerca[open] summary::before { content:'−'; } #panelcos .recerca summary small { font-weight:400; color:var(--soft); }
 #pujafoto .previa canvas { width:auto; height:auto; max-width:120px; }
 
 #print { display:none; }

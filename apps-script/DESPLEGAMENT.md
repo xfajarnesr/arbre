@@ -217,3 +217,13 @@ Què canvia al visor:
 - **Llocs**: reanomenar o fusionar un lloc també canvia les adreces; la llista diu quantes adreces el fan servir.
 - **GEDCOM**: cada casa és un `RESI` (`DATE FROM … TO …`, `PLAC`, `ADDR`, `NOTE`); cada nota de la pestanya, un
   `NOTE` amb `_TITOL`. **Excel**: les pestanyes Adreces i Notes, si n'hi ha.
+
+## 5.3 — Biografia
+
+1. Enganxa `Codi.gs` i desa. Abans, al full bo, `copiaManual`.
+2. Executa `preparaFull`: afegeix la columna **biografia** al final de **Persones**. No toca res més.
+3. «Versión nueva» de la implementació, i després publicar el visor (en aquest ordre: el visor nou dona error en desar
+   una biografia si el full encara no té la columna).
+
+Al visor: apartat **Biografia** a dalt de la fitxa (substitueix la frase automàtica), i les notes passen a dir-se
+**Notes de recerca**, plegades al final. GEDCOM: `NOTE` amb `_BIOGRAFIA`.

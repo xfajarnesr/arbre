@@ -66,6 +66,7 @@ function persona(r: Fila): Person {
   const revisar = llista(r.revisar);
   const professions = llista(r.professio ?? '');
   const causa = (r.mort_causa ?? '').trim();
+  const biografia = (r.biografia ?? '').trim();
   return {
     id: r.id,
     noms: r.noms,
@@ -78,6 +79,7 @@ function persona(r: Fila): Person {
     fonts: llista(r.fonts),
     ...(revisar.length ? { revisar } : {}),
     ...(professions.length ? { professions } : {}),
+    ...(biografia ? { biografia } : {}),
   };
 }
 
